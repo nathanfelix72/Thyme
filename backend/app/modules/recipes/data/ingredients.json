@@ -1,293 +1,85 @@
 [
   {
-    "id": "chicken_breast",
+    "id": "4_5_oz_can_albacore_tuna_drained",
     "aliases": [
-      "chicken breast",
-      "chicken breasts",
-      "boneless chicken breast",
-      "boneless skinless chicken breast"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": "poultry"
-  },
-  {
-    "id": "vegetable_oil",
-    "aliases": [
-      "vegetable oil",
-      "veg oil",
-      "canola oil"
-    ],
-    "allergens": [],
-    "pantry_staple": true,
-    "substitutes": [],
-    "category": "oil"
-  },
-  {
-    "id": "soy_sauce",
-    "aliases": [
-      "soy sauce",
-      "tamari",
-      "shoyu"
-    ],
-    "allergens": [
-      "soy",
-      "wheat"
-    ],
-    "pantry_staple": true,
-    "substitutes": [],
-    "category": "condiment"
-  },
-  {
-    "id": "mixed_vegetables",
-    "aliases": [
-      "mixed vegetables",
-      "frozen mixed vegetables",
-      "stir-fry vegetables"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": "vegetable"
-  },
-  {
-    "id": "onion",
-    "aliases": [
-      "onion",
-      "onions",
-      "yellow onion",
-      "white onion"
-    ],
-    "allergens": [],
-    "pantry_staple": true,
-    "substitutes": [],
-    "category": "vegetable"
-  },
-  {
-    "id": "canned_tomatoes",
-    "aliases": [
-      "canned tomatoes",
-      "crushed tomatoes",
-      "diced tomatoes",
-      "tomatoes, canned"
-    ],
-    "allergens": [],
-    "pantry_staple": true,
-    "substitutes": [],
-    "category": "vegetable"
-  },
-  {
-    "id": "vegetable_broth",
-    "aliases": [
-      "vegetable broth",
-      "veggie broth",
-      "vegetable stock"
-    ],
-    "allergens": [],
-    "pantry_staple": true,
-    "substitutes": [],
-    "category": "broth"
-  },
-  {
-    "id": "salt",
-    "aliases": [
-      "salt",
-      "table salt",
-      "sea salt",
-      "kosher salt"
-    ],
-    "allergens": [],
-    "pantry_staple": true,
-    "substitutes": [],
-    "category": "seasoning"
-  },
-  {
-    "id": "black_pepper",
-    "aliases": [
-      "black pepper",
-      "pepper",
-      "ground black pepper"
-    ],
-    "allergens": [],
-    "pantry_staple": true,
-    "substitutes": [],
-    "category": "seasoning"
-  },
-  {
-    "id": "noodles",
-    "aliases": [
-      "noodles",
-      "pasta noodles",
-      "wheat noodles"
-    ],
-    "allergens": [
-      "wheat"
-    ],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": "grain"
-  },
-  {
-    "id": "butter",
-    "aliases": [
-      "butter",
-      "unsalted butter",
-      "salted butter"
-    ],
-    "allergens": [
-      "dairy"
-    ],
-    "pantry_staple": true,
-    "substitutes": [],
-    "category": "dairy"
-  },
-  {
-    "id": "garlic",
-    "aliases": [
-      "garlic",
-      "garlic cloves",
-      "minced garlic",
-      "garlic clove"
-    ],
-    "allergens": [],
-    "pantry_staple": true,
-    "substitutes": [],
-    "category": "vegetable"
-  },
-  {
-    "id": "fresh_herbs",
-    "aliases": [
-      "fresh herbs",
-      "mixed herbs",
-      "chopped herbs"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": "herb"
-  },
-  {
-    "id": "ground_beef",
-    "aliases": [
-      "ground beef",
-      "beef mince",
-      "minced beef"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": "beef"
-  },
-  {
-    "id": "taco_seasoning",
-    "aliases": [
-      "taco seasoning",
-      "taco seasoning packet",
-      "taco spice mix"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": "seasoning"
-  },
-  {
-    "id": "corn_tortillas",
-    "aliases": [
-      "corn tortillas",
-      "corn tortilla",
-      "small corn tortillas"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": "grain"
-  },
-  {
-    "id": "cheddar_cheese",
-    "aliases": [
-      "cheddar cheese",
-      "shredded cheddar",
-      "shredded cheddar cheese"
-    ],
-    "allergens": [
-      "dairy"
-    ],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": "cheese"
-  },
-  {
-    "id": "sour_cream",
-    "aliases": [
-      "sour cream"
-    ],
-    "allergens": [
-      "dairy"
-    ],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": "dairy"
-  },
-  {
-    "id": "lettuce",
-    "aliases": [
-      "lettuce",
-      "shredded lettuce",
-      "iceberg lettuce"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": "vegetable"
-  },
-  {
-    "id": "worcestershire_sauce",
-    "aliases": [
-      "worcestershire sauce",
-      "worcestershire"
+      "4.5 oz. can Albacore Tuna (drained)",
+      "4.5 oz can Albacore Tuna (drained)",
+      "4.5 oz can of Albacore Tuna (drained)",
+      "4.5 oz can Albacore Tuna, drained",
+      "4.5 oz can of Albacore Tuna, drained"
     ],
     "allergens": [
       "fish"
     ],
     "pantry_staple": false,
     "substitutes": [],
-    "category": "condiment"
+    "category": "none",
+    "status": "draft"
   },
   {
-    "id": "honey",
+    "id": "4_5_oz_can_albacore_tuna_drained_2",
     "aliases": [
-      "honey"
-    ],
-    "allergens": [],
-    "pantry_staple": true,
-    "substitutes": [],
-    "category": "sweetener"
-  },
-  {
-    "id": "sesame_oil",
-    "aliases": [
-      "sesame oil",
-      "toasted sesame oil"
+      "4.5 oz. can Albacore Tuna (drained)",
+      "4.5 oz can Albacore Tuna (drained)",
+      "4.5oz can Albacore Tuna (drained)",
+      "albacore tuna (drained, 4.5 oz can)",
+      "albacore tuna (drained, 4.5oz can)"
     ],
     "allergens": [
-      "sesame"
+      "fish"
     ],
-    "pantry_staple": true,
+    "pantry_staple": false,
     "substitutes": [],
-    "category": "oil"
+    "category": "canned_fish",
+    "status": "draft"
   },
   {
-    "id": "olive_oil",
+    "id": "4_cheese_ravioli",
     "aliases": [
-      "olive oil",
-      "extra virgin olive oil",
-      "evoo"
+      "4 Cheese Ravioli"
+    ],
+    "allergens": [
+      "dairy"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "dairy",
+    "status": "draft"
+  },
+  {
+    "id": "4_cheese_ravioli_2",
+    "aliases": [
+      "4 Cheese Ravioli"
+    ],
+    "allergens": [
+      "dairy"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "pasta",
+    "status": "draft"
+  },
+  {
+    "id": "8_ounce_can_pineapple_chunks",
+    "aliases": [
+      "8 ounce can pineapple chunks"
     ],
     "allergens": [],
-    "pantry_staple": true,
+    "pantry_staple": false,
     "substitutes": [],
-    "category": "oil"
+    "category": "produce",
+    "status": "draft"
+  },
+  {
+    "id": "8_ounce_can_pineapple_chunks_2",
+    "aliases": [
+      "8 ounce can pineapple chunks"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "produce",
+    "status": "draft"
   },
   {
     "id": "all_purpose_flour",
@@ -301,271 +93,28 @@
     ],
     "pantry_staple": true,
     "substitutes": [],
-    "category": "baking"
-  },
-  {
-    "id": "granulated_sugar",
-    "aliases": [
-      "sugar",
-      "granulated sugar",
-      "white sugar"
-    ],
-    "allergens": [],
-    "pantry_staple": true,
-    "substitutes": [],
-    "category": "sweetener"
-  },
-  {
-    "id": "brown_sugar",
-    "aliases": [
-      "brown sugar",
-      "light brown sugar",
-      "dark brown sugar"
-    ],
-    "allergens": [],
-    "pantry_staple": true,
-    "substitutes": [],
-    "category": "sweetener"
-  },
-  {
-    "id": "eggs",
-    "aliases": [
-      "eggs",
-      "egg",
-      "large eggs"
-    ],
-    "allergens": [
-      "egg"
-    ],
-    "pantry_staple": true,
-    "substitutes": [],
-    "category": "egg"
-  },
-  {
-    "id": "milk",
-    "aliases": [
-      "milk",
-      "whole milk",
-      "2% milk"
-    ],
-    "allergens": [
-      "dairy"
-    ],
-    "pantry_staple": true,
-    "substitutes": [],
-    "category": "dairy"
-  },
-  {
-    "id": "heavy_cream",
-    "aliases": [
-      "heavy cream",
-      "whipping cream",
-      "heavy whipping cream"
-    ],
-    "allergens": [
-      "dairy"
-    ],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": "dairy"
-  },
-  {
-    "id": "plain_yogurt",
-    "aliases": [
-      "yogurt",
-      "plain yogurt",
-      "greek yogurt"
-    ],
-    "allergens": [
-      "dairy"
-    ],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": "dairy"
-  },
-  {
-    "id": "mayonnaise",
-    "aliases": [
-      "mayonnaise",
-      "mayo"
-    ],
-    "allergens": [
-      "egg"
-    ],
-    "pantry_staple": true,
-    "substitutes": [],
-    "category": "condiment"
-  },
-  {
-    "id": "mustard",
-    "aliases": [
-      "mustard",
-      "yellow mustard",
-      "dijon mustard"
-    ],
-    "allergens": [],
-    "pantry_staple": true,
-    "substitutes": [],
-    "category": "condiment"
-  },
-  {
-    "id": "ketchup",
-    "aliases": [
-      "ketchup",
-      "tomato ketchup"
-    ],
-    "allergens": [],
-    "pantry_staple": true,
-    "substitutes": [],
-    "category": "condiment"
-  },
-  {
-    "id": "white_vinegar",
-    "aliases": [
-      "vinegar",
-      "white vinegar",
-      "distilled vinegar"
-    ],
-    "allergens": [],
-    "pantry_staple": true,
-    "substitutes": [],
-    "category": "condiment"
-  },
-  {
-    "id": "lemon_juice",
-    "aliases": [
-      "lemon juice",
-      "fresh lemon juice"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": "fruit"
-  },
-  {
-    "id": "ground_cumin",
-    "aliases": [
-      "cumin",
-      "ground cumin"
-    ],
-    "allergens": [],
-    "pantry_staple": true,
-    "substitutes": [],
-    "category": "spice"
-  },
-  {
-    "id": "paprika",
-    "aliases": [
-      "paprika",
-      "smoked paprika"
-    ],
-    "allergens": [],
-    "pantry_staple": true,
-    "substitutes": [],
-    "category": "spice"
-  },
-  {
-    "id": "dried_oregano",
-    "aliases": [
-      "oregano",
-      "dried oregano"
-    ],
-    "allergens": [],
-    "pantry_staple": true,
-    "substitutes": [],
-    "category": "herb"
-  },
-  {
-    "id": "ground_cinnamon",
-    "aliases": [
-      "cinnamon",
-      "ground cinnamon"
-    ],
-    "allergens": [],
-    "pantry_staple": true,
-    "substitutes": [],
-    "category": "spice"
-  },
-  {
-    "id": "cornstarch",
-    "aliases": [
-      "cornstarch",
-      "corn starch"
-    ],
-    "allergens": [],
-    "pantry_staple": true,
-    "substitutes": [],
-    "category": "starch"
-  },
-  {
-    "id": "peanut_butter",
-    "aliases": [
-      "peanut butter"
-    ],
-    "allergens": [
-      "peanut"
-    ],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": "nut_butter"
+    "category": "baking",
+    "status": null
   },
   {
     "id": "almonds",
     "aliases": [
       "almonds",
-      "almond",
-      "sliced almonds"
+      "sliced almonds",
+      "almond"
     ],
     "allergens": [
       "tree_nut"
     ],
     "pantry_staple": false,
     "substitutes": [],
-    "category": "nut"
+    "category": "nut",
+    "status": null
   },
   {
-    "id": "shrimp",
+    "id": "american_heritage_finely_grated_baking_chocolate",
     "aliases": [
-      "shrimp",
-      "prawns"
-    ],
-    "allergens": [
-      "shellfish"
-    ],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": "seafood"
-  },
-  {
-    "id": "tofu",
-    "aliases": [
-      "tofu",
-      "firm tofu",
-      "soft tofu"
-    ],
-    "allergens": [
-      "soy"
-    ],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": "soy"
-  },
-  {
-    "id": "white_rice",
-    "aliases": [
-      "rice",
-      "white rice",
-      "long grain rice"
-    ],
-    "allergens": [],
-    "pantry_staple": true,
-    "substitutes": [],
-    "category": "grain"
-  },
-  {
-    "id": "vanilla_extract",
-    "aliases": [
-      "vanilla extract"
+      "american heritage\u00ae finely grated baking chocolate"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -574,9 +123,9 @@
     "status": "draft"
   },
   {
-    "id": "baking_soda",
+    "id": "apple_blossoms",
     "aliases": [
-      "baking soda"
+      "Apple blossoms"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -585,9 +134,9 @@
     "status": "draft"
   },
   {
-    "id": "baking_powder",
+    "id": "apple_blossoms_2",
     "aliases": [
-      "baking powder"
+      "Apple blossoms"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -596,9 +145,9 @@
     "status": "draft"
   },
   {
-    "id": "vanilla",
+    "id": "arugula",
     "aliases": [
-      "vanilla"
+      "arugula"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -607,46 +156,22 @@
     "status": "draft"
   },
   {
-    "id": "water",
+    "id": "asiago_cheese_shaved_with_a_vegetable_peeler_or_shredded",
     "aliases": [
-      "water"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "cream_cheese",
-    "aliases": [
-      "cream cheese"
+      "Asiago cheese (shaved with a vegetable peeler (or shredded))"
     ],
     "allergens": [
       "dairy"
     ],
     "pantry_staple": false,
     "substitutes": [],
-    "category": null,
+    "category": "dairy",
     "status": "draft"
   },
   {
-    "id": "parmesan_cheese",
+    "id": "asian_stir_fry_veggies",
     "aliases": [
-      "parmesan cheese"
-    ],
-    "allergens": [
-      "dairy"
-    ],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "chili_powder",
-    "aliases": [
-      "chili powder"
+      "asian stir-fry veggies"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -655,9 +180,9 @@
     "status": "draft"
   },
   {
-    "id": "oil",
+    "id": "asian_style_vegetable_stir_fry",
     "aliases": [
-      "oil"
+      "asian style vegetable stir fry"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -666,88 +191,9 @@
     "status": "draft"
   },
   {
-    "id": "cooking_spray",
+    "id": "asparagus",
     "aliases": [
-      "cooking spray"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "buttermilk",
-    "aliases": [
-      "buttermilk"
-    ],
-    "allergens": [
-      "dairy"
-    ],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "lemon",
-    "aliases": [
-      "lemon"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "cilantro",
-    "aliases": [
-      "cilantro"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "parsley",
-    "aliases": [
-      "parsley"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "chicken_broth",
-    "aliases": [
-      "chicken broth"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "ground_ginger",
-    "aliases": [
-      "ground ginger"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "dried_basil",
-    "aliases": [
-      "dried basil"
+      "asparagus"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -767,9 +213,10 @@
     "status": "draft"
   },
   {
-    "id": "broccoli_florets",
+    "id": "avocados",
     "aliases": [
-      "broccoli florets"
+      "avocados",
+      "medium avocados"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -778,71 +225,14 @@
     "status": "draft"
   },
   {
-    "id": "chopped_cilantro",
+    "id": "baby_beets",
     "aliases": [
-      "chopped cilantro"
+      "Baby Beets"
     ],
     "allergens": [],
     "pantry_staple": false,
     "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "instant_yeast",
-    "aliases": [
-      "instant yeast"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "shredded_mozzarella_cheese",
-    "aliases": [
-      "shredded mozzarella cheese"
-    ],
-    "allergens": [
-      "dairy"
-    ],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "dried_thyme",
-    "aliases": [
-      "dried thyme"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "fresh_lime_juice",
-    "aliases": [
-      "fresh lime juice"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "warm_water",
-    "aliases": [
-      "warm water"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
+    "category": "produce",
     "status": "draft"
   },
   {
@@ -857,6 +247,38 @@
     "status": "draft"
   },
   {
+    "id": "baby_potatoes",
+    "aliases": [
+      "baby potatoes"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "baby_shanghai_bok_choy",
+    "aliases": [
+      "Baby Shanghai Bok Choy",
+      "baby bok choy",
+      "bok choy",
+      "shanghai bok choy",
+      "baby shanghai bokchoy",
+      "baby bok choi",
+      "bok choi",
+      "shanghai bok choi",
+      "baby bok choy leaves",
+      "baby bok choi leaves",
+      "shanghai bok choy leaves"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "vegetable",
+    "status": "draft"
+  },
+  {
     "id": "baby_spinach",
     "aliases": [
       "baby spinach"
@@ -868,9 +290,802 @@
     "status": "draft"
   },
   {
-    "id": "crumbled_feta_cheese",
+    "id": "bacon",
     "aliases": [
-      "crumbled feta cheese"
+      "bacon"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "baking_powder",
+    "aliases": [
+      "baking powder"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "baking_soda",
+    "aliases": [
+      "baking soda"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "balsamic_glaze",
+    "aliases": [
+      "balsamic glaze"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "balsamic_vinaigrette",
+    "aliases": [
+      "Balsamic Vinaigrette"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "dairy",
+    "status": "draft"
+  },
+  {
+    "id": "basil",
+    "aliases": [
+      "basil",
+      "dried basil"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "bbq_teriyaki_chicken",
+    "aliases": [
+      "BBQ Teriyaki Chicken"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "beef_birria",
+    "aliases": [
+      "beef birria"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "beef_bulgogi",
+    "aliases": [
+      "Beef Bulgogi"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "meat",
+    "status": "draft"
+  },
+  {
+    "id": "black_beans",
+    "aliases": [
+      "black beans"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "black_pepper",
+    "aliases": [
+      "black pepper",
+      "pepper",
+      "ground black pepper"
+    ],
+    "allergens": [],
+    "pantry_staple": true,
+    "substitutes": [],
+    "category": "seasoning",
+    "status": null
+  },
+  {
+    "id": "breadcrumbs",
+    "aliases": [
+      "breadcrumbs"
+    ],
+    "allergens": [
+      "wheat"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "breaded_chicken_for_4_sandwiches",
+    "aliases": [
+      "Breaded Chicken for 4 sandwiches"
+    ],
+    "allergens": [
+      "wheat"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "breaded_chicken_for_4_sandwiches_2",
+    "aliases": [
+      "Breaded Chicken for 4 sandwiches"
+    ],
+    "allergens": [
+      "wheat"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "breaded_chicken_tenderloin_breasts",
+    "aliases": [
+      "Breaded Chicken Tenderloin Breasts",
+      "breaded chicken tenders",
+      "tenderloin breasts"
+    ],
+    "allergens": [
+      "wheat"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "main",
+    "status": "draft"
+  },
+  {
+    "id": "breaded_chicken_tenderloin_breasts_2",
+    "aliases": [
+      "Breaded Chicken Tenderloin Breasts",
+      "Breaded Chicken Tenders",
+      "Chicken Tenderloin Breasts",
+      "Chicken Tenders"
+    ],
+    "allergens": [
+      "wheat"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "main_dish",
+    "status": "draft"
+  },
+  {
+    "id": "brioche_buns",
+    "aliases": [
+      "brioche buns"
+    ],
+    "allergens": [
+      "wheat"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "broccoli_florets",
+    "aliases": [
+      "broccoli florets"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "brown_sugar",
+    "aliases": [
+      "brown sugar",
+      "light brown sugar",
+      "dark brown sugar"
+    ],
+    "allergens": [],
+    "pantry_staple": true,
+    "substitutes": [],
+    "category": "sweetener",
+    "status": null
+  },
+  {
+    "id": "bruschetta_jarred_or_fresh",
+    "aliases": [
+      "Bruschetta (jarred or fresh)"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "produce",
+    "status": "draft"
+  },
+  {
+    "id": "bruschetta_jarred_or_fresh_2",
+    "aliases": [
+      "Bruschetta (jarred or fresh)"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "produce",
+    "status": "draft"
+  },
+  {
+    "id": "bruschetta_sauce",
+    "aliases": [
+      "bruschetta sauce"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "butter",
+    "aliases": [
+      "butter",
+      "unsalted butter",
+      "salted butter"
+    ],
+    "allergens": [
+      "dairy"
+    ],
+    "pantry_staple": true,
+    "substitutes": [],
+    "category": "dairy",
+    "status": null
+  },
+  {
+    "id": "buttermilk",
+    "aliases": [
+      "buttermilk"
+    ],
+    "allergens": [
+      "dairy"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "butternut_squash_cubes",
+    "aliases": [
+      "butternut squash cubes",
+      "buttercup squash cubes"
+    ],
+    "allergens": [
+      "dairy"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "vegetable",
+    "status": "draft"
+  },
+  {
+    "id": "canned_tomatoes",
+    "aliases": [
+      "canned tomatoes",
+      "crushed tomatoes",
+      "diced tomatoes",
+      "tomatoes, canned"
+    ],
+    "allergens": [],
+    "pantry_staple": true,
+    "substitutes": [],
+    "category": "vegetable",
+    "status": null
+  },
+  {
+    "id": "capellini_pasta",
+    "aliases": [
+      "capellini pasta",
+      "Capellini"
+    ],
+    "allergens": [
+      "wheat"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "carnitas",
+    "aliases": [
+      "Carnitas"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "meat",
+    "status": "draft"
+  },
+  {
+    "id": "carnitas_2",
+    "aliases": [
+      "Carnitas"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "meat",
+    "status": "draft"
+  },
+  {
+    "id": "carolina_gold_bbq_sauce",
+    "aliases": [
+      "Carolina Gold BBQ Sauce"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "carolina_gold_bbq_sauce_2",
+    "aliases": [
+      "Carolina Gold BBQ Sauce"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "carrots",
+    "aliases": [
+      "Carrots",
+      "baby carrots",
+      "grated carrots",
+      "shredded carrots",
+      "carrots, raw",
+      "carrots, cooked",
+      "carrot sticks"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "vegetables",
+    "status": "draft"
+  },
+  {
+    "id": "carrots_2",
+    "aliases": [
+      "Carrots",
+      "Baby Carrots",
+      "Roasted Carrots",
+      "Carrot Sticks"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "Vegetable",
+    "status": "draft"
+  },
+  {
+    "id": "cauliflower",
+    "aliases": [
+      "cauliflower",
+      "Riced Cauliflower Stir fry",
+      "Riced Cauliflower",
+      "Cauliflower Rice",
+      "Stir fry Cauliflower",
+      "Cauliflower Stir Fry"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "ingredients",
+    "status": "draft"
+  },
+  {
+    "id": "cheddar_cheese",
+    "aliases": [
+      "cheddar cheese",
+      "shredded cheddar",
+      "shredded cheddar cheese"
+    ],
+    "allergens": [
+      "dairy"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "cheese",
+    "status": null
+  },
+  {
+    "id": "cheese_tortellini",
+    "aliases": [
+      "cheese tortellini"
+    ],
+    "allergens": [
+      "dairy",
+      "wheat"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "cherry_or_grape_tomatoes_3_49",
+    "aliases": [
+      "cherry or grape tomatoes ($3.49)",
+      "cherry tomatoes",
+      "grape tomatoes",
+      "cherry or grape tomatoes"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "vegetables",
+    "status": "draft"
+  },
+  {
+    "id": "chicken_breast",
+    "aliases": [
+      "chicken breast",
+      "chicken breasts",
+      "boneless chicken breast",
+      "boneless skinless chicken breast"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "poultry",
+    "status": null
+  },
+  {
+    "id": "chicken_broth",
+    "aliases": [
+      "chicken broth"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "chicken_broth_or_stock",
+    "aliases": [
+      "chicken broth or stock"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "chicken_cilantro_mini_wontons",
+    "aliases": [
+      "chicken cilantro mini wontons"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "chicken_meatballs_refrigerated_pre_cooked",
+    "aliases": [
+      "Chicken Meatballs (refrigerated, pre-cooked)",
+      "Chicken Meatballs, refrigerated, pre-cooked",
+      "Pre-cooked Chicken Meatballs, refrigerated",
+      "Refrigerated, pre-cooked Chicken Meatballs"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "meatballs",
+    "status": "draft"
+  },
+  {
+    "id": "chicken_sausages",
+    "aliases": [
+      "Chicken Sausages"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "meat",
+    "status": "draft"
+  },
+  {
+    "id": "chicken_thighs_no_skin",
+    "aliases": [
+      "chicken thighs no skin",
+      "boneless, skinless chicken thighs",
+      "Boneless, Skinless Chicken"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "chile_rellenos",
+    "aliases": [
+      "chile rellenos"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "chili_powder",
+    "aliases": [
+      "chili powder"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "chimichurri_sauce",
+    "aliases": [
+      "chimichurri sauce"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "chocolate_chips",
+    "aliases": [
+      "chocolate chips"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "chopped_deli_ham",
+    "aliases": [
+      "chopped deli ham",
+      "Uncured Black Forest Ham",
+      "Uncured Black Forest Hams",
+      "Black Forest Ham",
+      "Black Forest Hams"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "meat",
+    "status": "draft"
+  },
+  {
+    "id": "chopped_pecans",
+    "aliases": [
+      "chopped pecans"
+    ],
+    "allergens": [
+      "tree_nut"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "chopped_toasted_cashews",
+    "aliases": [
+      "chopped (toasted cashews)"
+    ],
+    "allergens": [
+      "tree_nut"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "nuts and seeds",
+    "status": "draft"
+  },
+  {
+    "id": "chunky_spicy_guacamole_autentico",
+    "aliases": [
+      "chunky spicy guacamole autentico"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "ciabatta_rolls_sliced",
+    "aliases": [
+      "Ciabatta Rolls (sliced)"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "breads",
+    "status": "draft"
+  },
+  {
+    "id": "ciabatta_rolls_sliced_2",
+    "aliases": [
+      "Ciabatta Rolls (sliced)"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "bread",
+    "status": "draft"
+  },
+  {
+    "id": "cilantro",
+    "aliases": [
+      "cilantro",
+      "chopped cilantro"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "cooking_oil",
+    "aliases": [
+      "cooking oil"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "cooking_spray",
+    "aliases": [
+      "cooking spray"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "corn_tortillas",
+    "aliases": [
+      "corn tortillas",
+      "corn tortilla",
+      "small corn tortillas"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "grain",
+    "status": null
+  },
+  {
+    "id": "cornstarch",
+    "aliases": [
+      "cornstarch",
+      "corn starch"
+    ],
+    "allergens": [],
+    "pantry_staple": true,
+    "substitutes": [],
+    "category": "starch",
+    "status": null
+  },
+  {
+    "id": "cotija_cheese",
+    "aliases": [
+      "cotija cheese"
+    ],
+    "allergens": [
+      "dairy"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "cowboy_caviar",
+    "aliases": [
+      "cowboy caviar"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "cream",
+    "aliases": [
+      "cream"
+    ],
+    "allergens": [
+      "dairy"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "cream_cheese",
+    "aliases": [
+      "cream cheese"
+    ],
+    "allergens": [
+      "dairy"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "creamy_dill_dressing",
+    "aliases": [
+      "Creamy Dill Dressing"
+    ],
+    "allergens": [
+      "dairy"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "creamy_dill_dressing_2",
+    "aliases": [
+      "Creamy Dill Dressing"
     ],
     "allergens": [
       "dairy"
@@ -894,56 +1109,13 @@
     "status": "draft"
   },
   {
-    "id": "asparagus",
+    "id": "crumbled_feta_cheese",
     "aliases": [
-      "asparagus"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "semisweet_chocolate_chips",
-    "aliases": [
-      "semisweet chocolate chips"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "neutral_flavored_oil",
-    "aliases": [
-      "neutral-flavored oil"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "ground_nutmeg",
-    "aliases": [
-      "ground nutmeg"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "sourdough_bread",
-    "aliases": [
-      "sourdough bread"
+      "crumbled feta cheese",
+      "Feta crumbled"
     ],
     "allergens": [
-      "wheat"
+      "dairy"
     ],
     "pantry_staple": false,
     "substitutes": [],
@@ -951,20 +1123,9 @@
     "status": "draft"
   },
   {
-    "id": "spinach",
+    "id": "cucumber",
     "aliases": [
-      "spinach"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "salsa",
-    "aliases": [
-      "salsa"
+      "cucumber"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -973,9 +1134,9 @@
     "status": "draft"
   },
   {
-    "id": "ground_allspice",
+    "id": "dark_karo_syrup",
     "aliases": [
-      "ground allspice"
+      "dark Karo syrup"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -984,9 +1145,47 @@
     "status": "draft"
   },
   {
-    "id": "instant_or_active_dry_yeast",
+    "id": "dill_pickle_chips_desired_amount",
     "aliases": [
-      "instant or active dry yeast"
+      "Dill Pickle Chips, desired amount"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "snacks",
+    "status": "draft"
+  },
+  {
+    "id": "dill_pickle_chips_desired_amount_2",
+    "aliases": [
+      "Dill Pickle Chips, desired amount",
+      "Dill Pickle Chips",
+      "Pickle Chips",
+      "Pickle Chips, desired amount",
+      "Pickles"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "snacks",
+    "status": "draft"
+  },
+  {
+    "id": "dried_oregano",
+    "aliases": [
+      "oregano",
+      "dried oregano"
+    ],
+    "allergens": [],
+    "pantry_staple": true,
+    "substitutes": [],
+    "category": "herb",
+    "status": null
+  },
+  {
+    "id": "dried_thyme",
+    "aliases": [
+      "dried thyme"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -995,20 +1194,82 @@
     "status": "draft"
   },
   {
-    "id": "old_fashioned_rolled_oats",
+    "id": "drizzle_caramel_sauce",
     "aliases": [
-      "old-fashioned rolled oats"
+      "drizzle Caramel Sauce"
     ],
     "allergens": [],
     "pantry_staple": false,
     "substitutes": [],
-    "category": null,
+    "category": "dairy",
     "status": "draft"
   },
   {
-    "id": "balsamic_glaze",
+    "id": "drizzle_caramel_sauce_2",
     "aliases": [
-      "balsamic glaze"
+      "drizzle Caramel Sauce"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "dairy",
+    "status": "draft"
+  },
+  {
+    "id": "edamame",
+    "aliases": [
+      "Edamame",
+      "edamame beans"
+    ],
+    "allergens": [
+      "soy"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "vegetables",
+    "status": "draft"
+  },
+  {
+    "id": "eggs",
+    "aliases": [
+      "eggs",
+      "large eggs",
+      "egg"
+    ],
+    "allergens": [
+      "egg"
+    ],
+    "pantry_staple": true,
+    "substitutes": [],
+    "category": "egg",
+    "status": null
+  },
+  {
+    "id": "elote_chopped_salad_kit",
+    "aliases": [
+      "Elote Chopped Salad Kit"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "produce",
+    "status": "draft"
+  },
+  {
+    "id": "elote_chopped_salad_kit_2",
+    "aliases": [
+      "Elote Chopped Salad Kit"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "produce",
+    "status": "draft"
+  },
+  {
+    "id": "everyday_seasoning",
+    "aliases": [
+      "Everyday Seasoning"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -1028,9 +1289,9 @@
     "status": "draft"
   },
   {
-    "id": "bruschetta_sauce",
+    "id": "everything_but_the_elote_seasoning",
     "aliases": [
-      "bruschetta sauce"
+      "Everything but the Elote Seasoning"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -1039,9 +1300,9 @@
     "status": "draft"
   },
   {
-    "id": "grass_fed_beef_sirloin_roast",
+    "id": "everything_but_the_elote_seasoning_2",
     "aliases": [
-      "grass fed beef sirloin roast"
+      "Everything but the Elote Seasoning"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -1050,241 +1311,96 @@
     "status": "draft"
   },
   {
-    "id": "mini_tomatoes",
+    "id": "farfalle_pasta_1_29",
     "aliases": [
-      "mini tomatoes"
+      "Farfalle Pasta ($1.29)",
+      "spaghetti",
+      "spaghetti pasta",
+      "spaghetti noodles"
     ],
-    "allergens": [],
+    "allergens": [
+      "wheat"
+    ],
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
     "status": "draft"
   },
   {
-    "id": "arugula",
+    "id": "feta",
     "aliases": [
-      "arugula"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "basil",
-    "aliases": [
-      "basil"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "green_beans",
-    "aliases": [
-      "green beans"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "sweet_potato",
-    "aliases": [
-      "sweet potato"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "goat_cheese",
-    "aliases": [
-      "goat cheese"
+      "Feta"
     ],
     "allergens": [
       "dairy"
     ],
     "pantry_staple": false,
     "substitutes": [],
-    "category": null,
+    "category": "cheese",
     "status": "draft"
   },
   {
-    "id": "refried_beans",
+    "id": "fettuccine_alfredo",
     "aliases": [
-      "refried beans"
+      "Fettuccine Alfredo"
     ],
     "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "pasta",
+    "status": "draft"
+  },
+  {
+    "id": "finely_chopped_pecans",
+    "aliases": [
+      "finely chopped pecans"
+    ],
+    "allergens": [
+      "tree_nut"
+    ],
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
     "status": "draft"
   },
   {
-    "id": "cold_water",
+    "id": "food_coloring_optional",
     "aliases": [
-      "cold water"
+      "food coloring (optional)",
+      "food coloring",
+      "edible food coloring (optional)"
     ],
     "allergens": [],
     "pantry_staple": false,
     "substitutes": [],
-    "category": null,
+    "category": "Miscellaneous",
     "status": "draft"
   },
   {
-    "id": "shredded_carrots",
+    "id": "french_baguette",
     "aliases": [
-      "shredded carrots"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "sriracha",
-    "aliases": [
-      "sriracha"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "frozen_mashed_potatoes",
-    "aliases": [
-      "frozen mashed potatoes"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "brioche_buns",
-    "aliases": [
-      "brioche buns"
+      "French Baguette"
     ],
     "allergens": [
       "wheat"
     ],
     "pantry_staple": false,
     "substitutes": [],
-    "category": null,
+    "category": "bread",
     "status": "draft"
   },
   {
-    "id": "umami_seasoning",
+    "id": "french_baguette_2",
     "aliases": [
-      "umami seasoning"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "thai_style_yellow_curry_sauce",
-    "aliases": [
-      "thai style yellow curry sauce"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "cheese_tortellini",
-    "aliases": [
-      "cheese tortellini"
+      "French Baguette",
+      "baguette"
     ],
     "allergens": [
-      "dairy",
       "wheat"
     ],
     "pantry_staple": false,
     "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "lime",
-    "aliases": [
-      "lime"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "pesto",
-    "aliases": [
-      "pesto"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "light_corn_syrup",
-    "aliases": [
-      "light corn syrup"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "shortening",
-    "aliases": [
-      "shortening"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "chocolate_chips",
-    "aliases": [
-      "chocolate chips"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "green_chiles",
-    "aliases": [
-      "green chiles"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
+    "category": "bread",
     "status": "draft"
   },
   {
@@ -1299,9 +1415,22 @@
     "status": "draft"
   },
   {
-    "id": "ground_cloves",
+    "id": "fresh_herbs",
     "aliases": [
-      "ground cloves"
+      "fresh herbs",
+      "mixed herbs",
+      "chopped herbs"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "herb",
+    "status": null
+  },
+  {
+    "id": "fresh_lemon_zest",
+    "aliases": [
+      "fresh lemon zest"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -1310,9 +1439,9 @@
     "status": "draft"
   },
   {
-    "id": "unsweetened_applesauce",
+    "id": "fresh_lime_juice",
     "aliases": [
-      "unsweetened applesauce"
+      "fresh lime juice"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -1321,11 +1450,39 @@
     "status": "draft"
   },
   {
-    "id": "tomato_sauce",
+    "id": "fresh_mozzarella_per_sandwich",
     "aliases": [
-      "tomato sauce"
+      "Fresh Mozzarella per sandwich"
     ],
-    "allergens": [],
+    "allergens": [
+      "dairy"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "cheese",
+    "status": "draft"
+  },
+  {
+    "id": "fresh_mozzarella_per_sandwich_2",
+    "aliases": [
+      "Fresh Mozzarella per sandwich"
+    ],
+    "allergens": [
+      "dairy"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "dairy",
+    "status": "draft"
+  },
+  {
+    "id": "freshly_grated_parmesan",
+    "aliases": [
+      "freshly grated parmesan"
+    ],
+    "allergens": [
+      "dairy"
+    ],
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
@@ -1345,22 +1502,20 @@
     "status": "draft"
   },
   {
-    "id": "cream",
+    "id": "frozen_falafel",
     "aliases": [
-      "cream"
+      "Frozen Falafel"
     ],
-    "allergens": [
-      "dairy"
-    ],
+    "allergens": [],
     "pantry_staple": false,
     "substitutes": [],
-    "category": null,
+    "category": "produce",
     "status": "draft"
   },
   {
-    "id": "pumpkin_puree",
+    "id": "frozen_mashed_potatoes",
     "aliases": [
-      "pumpkin puree"
+      "frozen mashed potatoes"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -1369,64 +1524,14 @@
     "status": "draft"
   },
   {
-    "id": "shredded_monterey_jack_cheese",
+    "id": "frozen_peas",
     "aliases": [
-      "shredded monterey jack cheese"
-    ],
-    "allergens": [
-      "dairy"
-    ],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "mozzarella_cheese",
-    "aliases": [
-      "mozzarella cheese"
-    ],
-    "allergens": [
-      "dairy"
-    ],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "sliced_prosciutto",
-    "aliases": [
-      "sliced prosciutto"
+      "Frozen Peas"
     ],
     "allergens": [],
     "pantry_staple": false,
     "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "capellini_pasta",
-    "aliases": [
-      "capellini pasta"
-    ],
-    "allergens": [
-      "wheat"
-    ],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "natural_unsweetened_cocoa_powder",
-    "aliases": [
-      "natural unsweetened cocoa powder"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
+    "category": "produce",
     "status": "draft"
   },
   {
@@ -1441,9 +1546,31 @@
     "status": "draft"
   },
   {
-    "id": "pure_maple_syrup",
+    "id": "fully_cooked_pork_belly",
     "aliases": [
-      "pure maple syrup"
+      "Fully Cooked Pork Belly"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "meat",
+    "status": "draft"
+  },
+  {
+    "id": "fully_cooked_pork_belly_2",
+    "aliases": [
+      "Fully Cooked Pork Belly"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "meat",
+    "status": "draft"
+  },
+  {
+    "id": "furikake",
+    "aliases": [
+      "Furikake"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -1452,9 +1579,89 @@
     "status": "draft"
   },
   {
-    "id": "pomegranate_arils",
+    "id": "garlic",
     "aliases": [
-      "pomegranate arils"
+      "garlic",
+      "garlic cloves",
+      "minced garlic",
+      "garlic clove"
+    ],
+    "allergens": [],
+    "pantry_staple": true,
+    "substitutes": [],
+    "category": "vegetable",
+    "status": null
+  },
+  {
+    "id": "general_tsao_sauce",
+    "aliases": [
+      "General Tsao Sauce",
+      "general_tsao_sauce",
+      "general_tsao_sauce_2"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "general_tsao_stir_fry_sauce",
+    "aliases": [
+      "general tsao stir fry sauce"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "giant_baked_beans",
+    "aliases": [
+      "Giant baked beans",
+      "Giant Baked Beans, Giant Baked Beans, Giant Baked Beans with Ham and Peanuts",
+      "Giant Baked Beans with Ham and Peanuts",
+      "Giant Baked Beans with Ham and Peanuts, Giant Baked Beans with Ham and Peanuts, Giant Baked Beans with Ham and Peanuts, Giant Baked Beans with Ham and Peanuts",
+      "Giant Baked Beans with Ham and Peanuts, Giant Baked Beans with Ham and Peanuts, Giant Baked Beans with Ham and Peanuts, Giant Baked Beans with Ham and Peanuts, Giant Baked Beans with Ham and Peanuts"
+    ],
+    "allergens": [
+      "peanut"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "side_dish",
+    "status": "draft"
+  },
+  {
+    "id": "glaze",
+    "aliases": [
+      "Glaze",
+      "Pork Loin Chop",
+      "loin chops",
+      "pork chops"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "main",
+    "status": "draft"
+  },
+  {
+    "id": "glaze_desired_amount",
+    "aliases": [
+      "Glaze (desired amount)"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "glaze_desired_amount_2",
+    "aliases": [
+      "Glaze (desired amount)"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -1476,12 +1683,12 @@
     "status": "draft"
   },
   {
-    "id": "organic_french_baguette",
+    "id": "goat_cheese",
     "aliases": [
-      "organic french baguette"
+      "goat cheese"
     ],
     "allergens": [
-      "wheat"
+      "dairy"
     ],
     "pantry_staple": false,
     "substitutes": [],
@@ -1489,22 +1696,26 @@
     "status": "draft"
   },
   {
-    "id": "toasted_sesame_dressing",
+    "id": "gochujang",
     "aliases": [
-      "toasted sesame dressing"
+      "Gochujang",
+      "Korean gochujang",
+      "Korean chili paste (gochujang)",
+      "gochujang paste",
+      "Korean gochujang paste",
+      "Korean chili paste",
+      "Korean spicy chili paste"
     ],
-    "allergens": [
-      "sesame"
-    ],
+    "allergens": [],
     "pantry_staple": false,
     "substitutes": [],
-    "category": null,
+    "category": "condiment",
     "status": "draft"
   },
   {
-    "id": "asian_style_vegetable_stir_fry",
+    "id": "graham_crackers",
     "aliases": [
-      "asian style vegetable stir fry"
+      "graham crackers"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -1513,9 +1724,22 @@
     "status": "draft"
   },
   {
-    "id": "shredded_cabbage_and_carrots",
+    "id": "granulated_sugar",
     "aliases": [
-      "shredded cabbage and carrots"
+      "sugar",
+      "granulated sugar",
+      "white sugar"
+    ],
+    "allergens": [],
+    "pantry_staple": true,
+    "substitutes": [],
+    "category": "sweetener",
+    "status": null
+  },
+  {
+    "id": "grass_fed_beef_sirloin_roast",
+    "aliases": [
+      "grass fed beef sirloin roast"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -1524,12 +1748,440 @@
     "status": "draft"
   },
   {
-    "id": "soyaki",
+    "id": "greek_chickpeas",
     "aliases": [
-      "soyaki"
+      "Greek Chickpeas"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "greek_chickpeas_2",
+    "aliases": [
+      "Greek Chickpeas"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "dairy",
+    "status": "draft"
+  },
+  {
+    "id": "green_beans",
+    "aliases": [
+      "green beans"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "green_chiles",
+    "aliases": [
+      "green chiles"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "green_red_hatch_chile_flakes_desired_amount",
+    "aliases": [
+      "Green & Red Hatch Chile Flakes (desired amount)"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "spice",
+    "status": "draft"
+  },
+  {
+    "id": "green_red_hatch_chile_flakes_desired_amount_2",
+    "aliases": [
+      "Green & Red Hatch Chile Flakes (desired amount)"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "spice",
+    "status": "draft"
+  },
+  {
+    "id": "ground_allspice",
+    "aliases": [
+      "ground allspice"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "ground_beef",
+    "aliases": [
+      "ground beef",
+      "beef mince",
+      "minced beef"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "beef",
+    "status": null
+  },
+  {
+    "id": "ground_cinnamon",
+    "aliases": [
+      "cinnamon",
+      "ground cinnamon"
+    ],
+    "allergens": [],
+    "pantry_staple": true,
+    "substitutes": [],
+    "category": "spice",
+    "status": null
+  },
+  {
+    "id": "ground_cloves",
+    "aliases": [
+      "ground cloves"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "ground_cumin",
+    "aliases": [
+      "cumin",
+      "ground cumin"
+    ],
+    "allergens": [],
+    "pantry_staple": true,
+    "substitutes": [],
+    "category": "spice",
+    "status": null
+  },
+  {
+    "id": "ground_ginger",
+    "aliases": [
+      "ground ginger",
+      "minced fresh ginger"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "ground_nutmeg",
+    "aliases": [
+      "ground nutmeg"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "ground_turkey_4_49",
+    "aliases": [
+      "Ground Turkey ($4.49)",
+      "Ground Turkey"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "meat",
+    "status": "draft"
+  },
+  {
+    "id": "guacamole",
+    "aliases": [
+      "Guacamole",
+      "guacamole dip",
+      "avocado dip",
+      "avocado spread"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "southwestern",
+    "status": "draft"
+  },
+  {
+    "id": "handsome_cut_fries_or_other_side_of_choice",
+    "aliases": [
+      "Handsome Cut fries (or other side of choice)",
+      "Handsome Cut fries",
+      "fries",
+      "side of choice"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "side_dish",
+    "status": "draft"
+  },
+  {
+    "id": "handsome_cut_fries_or_other_side_of_choice_2",
+    "aliases": [
+      "Handsome Cut fries (or other side of choice)",
+      "Handsome Cut fries",
+      "fries",
+      "other side of choice"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "side_dish",
+    "status": "draft"
+  },
+  {
+    "id": "hatch_chile_mac_n_cheese",
+    "aliases": [
+      "Hatch Chile Mac n Cheese"
     ],
     "allergens": [
-      "soy"
+      "dairy"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "dairy",
+    "status": "draft"
+  },
+  {
+    "id": "hatch_chile_mac_n_cheese_2",
+    "aliases": [
+      "Hatch Chile Mac n Cheese"
+    ],
+    "allergens": [
+      "dairy"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "dairy",
+    "status": "draft"
+  },
+  {
+    "id": "havarti_cheese_about_an_oz_each_slice",
+    "aliases": [
+      "Havarti cheese (about an oz each slice)",
+      "havarti cheese (about 1 oz each slice)",
+      "havarti cheese (1 oz each slice)",
+      "havarti cheese, about 1 oz each slice",
+      "havarti cheese, about an oz each slice"
+    ],
+    "allergens": [
+      "dairy"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "cheese",
+    "status": "draft"
+  },
+  {
+    "id": "heavy_cream",
+    "aliases": [
+      "heavy cream",
+      "whipping cream",
+      "heavy whipping cream"
+    ],
+    "allergens": [
+      "dairy"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "dairy",
+    "status": null
+  },
+  {
+    "id": "honey",
+    "aliases": [
+      "honey"
+    ],
+    "allergens": [],
+    "pantry_staple": true,
+    "substitutes": [],
+    "category": "sweetener",
+    "status": null
+  },
+  {
+    "id": "hot_sauce",
+    "aliases": [
+      "hot sauce"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "hot_sweet_jalape_os_chopped",
+    "aliases": [
+      "Hot & Sweet Jalape\u00f1os (chopped)"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "produce",
+    "status": "draft"
+  },
+  {
+    "id": "hot_sweet_jalape_os_chopped_2",
+    "aliases": [
+      "Hot & Sweet Jalape\u00f1os (chopped)"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "spice",
+    "status": "draft"
+  },
+  {
+    "id": "hummus",
+    "aliases": [
+      "Hummus"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "ice_water",
+    "aliases": [
+      "ice water"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "incredisauce_for_dipping",
+    "aliases": [
+      "Incredisauce (for dipping)"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "dipping_sauce",
+    "status": "draft"
+  },
+  {
+    "id": "incredisauce_for_dipping_2",
+    "aliases": [
+      "Incredisauce (for dipping)"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "dressing_sauce",
+    "status": "draft"
+  },
+  {
+    "id": "instant_or_active_dry_yeast",
+    "aliases": [
+      "instant or active dry yeast"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "instant_ramen_flavor_of_choice",
+    "aliases": [
+      "Instant Ramen (flavor of choice)",
+      "instant ramen",
+      "ramen (flavor of choice)",
+      "ramen"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "snacks",
+    "status": "draft"
+  },
+  {
+    "id": "instant_yeast",
+    "aliases": [
+      "instant yeast"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "italian_bomba_sauce",
+    "aliases": [
+      "Italian Bomba Sauce"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "italian_bomba_sauce_2",
+    "aliases": [
+      "Italian Bomba Sauce"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "sauce",
+    "status": "draft"
+  },
+  {
+    "id": "jicama_wraps",
+    "aliases": [
+      "Jicama Wraps"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "jicama_wraps_2",
+    "aliases": [
+      "Jicama Wraps"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "joe_s_diner_mac_n_cheese",
+    "aliases": [
+      "Joe's Diner Mac 'n Cheese"
+    ],
+    "allergens": [
+      "dairy"
     ],
     "pantry_staple": false,
     "substitutes": [],
@@ -1537,22 +2189,78 @@
     "status": "draft"
   },
   {
-    "id": "salmon",
+    "id": "kale",
     "aliases": [
-      "salmon"
+      "kale",
+      "shredded kale"
     ],
-    "allergens": [
-      "fish"
-    ],
+    "allergens": [],
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
     "status": "draft"
   },
   {
-    "id": "chimichurri_sauce",
+    "id": "kansas_city_style_bbq_sauce",
     "aliases": [
-      "chimichurri sauce"
+      "Kansas City Style BBQ Sauce",
+      "Kansas City BBQ Sauce"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "sauce",
+    "status": "draft"
+  },
+  {
+    "id": "ketchup",
+    "aliases": [
+      "ketchup",
+      "tomato ketchup"
+    ],
+    "allergens": [],
+    "pantry_staple": true,
+    "substitutes": [],
+    "category": "condiment",
+    "status": null
+  },
+  {
+    "id": "kettle_cooked_chicken_soup",
+    "aliases": [
+      "Kettle Cooked Chicken Soup"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "kimchi",
+    "aliases": [
+      "kimchi"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "korean_beefless_bulgogi",
+    "aliases": [
+      "Korean Beefless Bulgogi"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "korean_beefless_bulgogi_2",
+    "aliases": [
+      "Korean Beefless Bulgogi"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -1572,9 +2280,9 @@
     "status": "draft"
   },
   {
-    "id": "asian_stir_fry_veggies",
+    "id": "lemon",
     "aliases": [
-      "asian stir-fry veggies"
+      "lemon"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -1583,9 +2291,21 @@
     "status": "draft"
   },
   {
-    "id": "steamed_lentils",
+    "id": "lemon_juice",
     "aliases": [
-      "steamed lentils"
+      "lemon juice",
+      "fresh lemon juice"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "fruit",
+    "status": null
+  },
+  {
+    "id": "lemons",
+    "aliases": [
+      "lemons"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -1594,22 +2314,22 @@
     "status": "draft"
   },
   {
-    "id": "breadcrumbs",
+    "id": "lettuce",
     "aliases": [
-      "breadcrumbs"
+      "lettuce",
+      "shredded lettuce",
+      "iceberg lettuce"
     ],
-    "allergens": [
-      "wheat"
-    ],
+    "allergens": [],
     "pantry_staple": false,
     "substitutes": [],
-    "category": null,
-    "status": "draft"
+    "category": "vegetable",
+    "status": null
   },
   {
-    "id": "general_tsao_stir_fry_sauce",
+    "id": "light_corn_syrup",
     "aliases": [
-      "general tsao stir fry sauce"
+      "light corn syrup"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -1618,22 +2338,9 @@
     "status": "draft"
   },
   {
-    "id": "white_miso_paste",
+    "id": "lime",
     "aliases": [
-      "white miso paste"
-    ],
-    "allergens": [
-      "soy"
-    ],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "chile_rellenos",
-    "aliases": [
-      "chile rellenos"
+      "lime"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -1642,9 +2349,139 @@
     "status": "draft"
   },
   {
-    "id": "cotija_cheese",
+    "id": "lime_wedges",
     "aliases": [
-      "cotija cheese"
+      "lime wedges"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "links_spicy_italian_chicken_sausage_sliced",
+    "aliases": [
+      "links Spicy Italian Chicken Sausage (sliced)",
+      "link Spicy Italian Chicken Sausage",
+      "Spicy Italian Chicken Sausage Links (sliced)"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "meat",
+    "status": "draft"
+  },
+  {
+    "id": "links_spicy_italian_chicken_sausage_sliced_2",
+    "aliases": [
+      "links Spicy Italian Chicken Sausage (sliced)"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "meat",
+    "status": "draft"
+  },
+  {
+    "id": "low_sodium_beef_broth",
+    "aliases": [
+      "low-sodium beef broth"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "magnifisauce_for_serving_3_49",
+    "aliases": [
+      "Magnifisauce, for serving ($3.49)"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "sauce",
+    "status": "draft"
+  },
+  {
+    "id": "mandarin_orange_chicken",
+    "aliases": [
+      "Mandarin Orange Chicken",
+      "boneless, skinless chicken thighs",
+      "Chicken",
+      "Chicken Thighs"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "main",
+    "status": "draft"
+  },
+  {
+    "id": "mandarin_oranges",
+    "aliases": [
+      "mandarin oranges"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "maple_syrup",
+    "aliases": [
+      "maple syrup"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "marinara_sauce_dipping",
+    "aliases": [
+      "Marinara sauce (dipping)"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "dairy",
+    "status": "draft"
+  },
+  {
+    "id": "marinara_sauce_per_sandwich",
+    "aliases": [
+      "Marinara sauce per sandwich",
+      "Marinara sauce (dipping)"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "sauce",
+    "status": "draft"
+  },
+  {
+    "id": "marinara_sauce_per_sandwich_2",
+    "aliases": [
+      "Marinara sauce per sandwich"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "marinated_mozzarella_balls",
+    "aliases": [
+      "Marinated mozzarella balls",
+      "mozzarella balls",
+      "marinated mozzarella",
+      "mozzarella"
     ],
     "allergens": [
       "dairy"
@@ -1655,44 +2492,23 @@
     "status": "draft"
   },
   {
-    "id": "cooking_oil",
+    "id": "mayonnaise",
     "aliases": [
-      "cooking oil"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "soyaki_sauce",
-    "aliases": [
-      "soyaki sauce"
+      "mayonnaise",
+      "mayo"
     ],
     "allergens": [
-      "soy"
+      "egg"
     ],
-    "pantry_staple": false,
+    "pantry_staple": true,
     "substitutes": [],
-    "category": null,
-    "status": "draft"
+    "category": "condiment",
+    "status": null
   },
   {
-    "id": "kimchi",
+    "id": "mccormick_au_jus_sauce_packet_found_in_the_gravy_mix_aisle",
     "aliases": [
-      "kimchi"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "kale",
-    "aliases": [
-      "kale"
+      "McCormick Au Jus sauce packet (found in the gravy mix aisle)"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -1701,59 +2517,72 @@
     "status": "draft"
   },
   {
-    "id": "vegan_kale",
+    "id": "mexican_style_cheese_blend_desired_amount_or_2_oz",
     "aliases": [
-      "vegan kale"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "fresh_mozzarella_cheese",
-    "aliases": [
-      "fresh mozzarella cheese"
+      "Mexican Style Cheese blend (desired amount (or 2 oz))"
     ],
     "allergens": [
       "dairy"
     ],
     "pantry_staple": false,
     "substitutes": [],
-    "category": null,
+    "category": "dairy",
     "status": "draft"
   },
   {
-    "id": "grated_parmesan_cheese",
+    "id": "mexican_style_cheese_blend_desired_amount_or_2_oz_2",
     "aliases": [
-      "grated parmesan cheese"
+      "Mexican Style Cheese blend (desired amount (or 2 oz))"
     ],
     "allergens": [
       "dairy"
     ],
     "pantry_staple": false,
     "substitutes": [],
+    "category": "dairy",
+    "status": "draft"
+  },
+  {
+    "id": "microwave_popcorn_popped_about_8_cups_of_popcorn_if_you_re_air_popping_or_just_curious",
+    "aliases": [
+      "microwave popcorn (popped (about 8 cups of popcorn if you\u2019re air popping. Or just curious.))"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "snacks",
+    "status": "draft"
+  },
+  {
+    "id": "middle_eastern_style_flatbread",
+    "aliases": [
+      "Middle Eastern Style Flatbread"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
     "category": null,
     "status": "draft"
   },
   {
-    "id": "swiss_cheese",
+    "id": "milk",
     "aliases": [
-      "swiss cheese"
+      "milk",
+      "whole milk",
+      "2% milk"
     ],
     "allergens": [
       "dairy"
     ],
-    "pantry_staple": false,
+    "pantry_staple": true,
     "substitutes": [],
-    "category": null,
-    "status": "draft"
+    "category": "dairy",
+    "status": null
   },
   {
-    "id": "tomato",
+    "id": "mini_marshmallows",
     "aliases": [
-      "tomato"
+      "mini marshmallows"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -1762,31 +2591,9 @@
     "status": "draft"
   },
   {
-    "id": "chunky_spicy_guacamole_autentico",
+    "id": "mini_tomatoes",
     "aliases": [
-      "chunky spicy guacamole autentico"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "cowboy_caviar",
-    "aliases": [
-      "cowboy caviar"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "chicken_cilantro_mini_wontons",
-    "aliases": [
-      "chicken cilantro mini wontons"
+      "mini tomatoes"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -1798,41 +2605,6 @@
     "id": "mirepoix",
     "aliases": [
       "mirepoix"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "shaved_steak",
-    "aliases": [
-      "shaved steak"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "orzo_pasta",
-    "aliases": [
-      "orzo pasta"
-    ],
-    "allergens": [
-      "wheat"
-    ],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "bacon",
-    "aliases": [
-      "bacon"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -1854,9 +2626,22 @@
     "status": "draft"
   },
   {
-    "id": "mini_marshmallows",
+    "id": "mixed_vegetables",
     "aliases": [
-      "mini marshmallows"
+      "mixed vegetables",
+      "frozen mixed vegetables",
+      "stir-fry vegetables"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "vegetable",
+    "status": null
+  },
+  {
+    "id": "molasses",
+    "aliases": [
+      "molasses"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -1865,9 +2650,37 @@
     "status": "draft"
   },
   {
-    "id": "lime_wedges",
+    "id": "mozzarella_cheese",
     "aliases": [
-      "lime wedges"
+      "mozzarella cheese",
+      "shredded mozzarella cheese",
+      "fresh mozzarella cheese"
+    ],
+    "allergens": [
+      "dairy"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "mustard",
+    "aliases": [
+      "mustard",
+      "yellow mustard",
+      "dijon mustard"
+    ],
+    "allergens": [],
+    "pantry_staple": true,
+    "substitutes": [],
+    "category": "condiment",
+    "status": null
+  },
+  {
+    "id": "natural_unsweetened_cocoa_powder",
+    "aliases": [
+      "natural unsweetened cocoa powder"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -1876,9 +2689,1702 @@
     "status": "draft"
   },
   {
-    "id": "maple_syrup",
+    "id": "neutral_flavored_oil",
     "aliases": [
-      "maple syrup"
+      "neutral-flavored oil"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "noodles",
+    "aliases": [
+      "noodles",
+      "pasta noodles",
+      "wheat noodles"
+    ],
+    "allergens": [
+      "wheat"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "grain",
+    "status": null
+  },
+  {
+    "id": "oil",
+    "aliases": [
+      "oil"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "old_fashioned_rolled_oats",
+    "aliases": [
+      "old-fashioned rolled oats"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "olive_oil",
+    "aliases": [
+      "olive oil",
+      "extra virgin olive oil",
+      "evoo"
+    ],
+    "allergens": [],
+    "pantry_staple": true,
+    "substitutes": [],
+    "category": "oil",
+    "status": null
+  },
+  {
+    "id": "onion",
+    "aliases": [
+      "onion",
+      "yellow onion",
+      "white onion",
+      "onions"
+    ],
+    "allergens": [],
+    "pantry_staple": true,
+    "substitutes": [],
+    "category": "vegetable",
+    "status": null
+  },
+  {
+    "id": "organic_french_baguette",
+    "aliases": [
+      "organic french baguette"
+    ],
+    "allergens": [
+      "wheat"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "organic_garbanzo_beans",
+    "aliases": [
+      "Organic Garbanzo beans",
+      "channa masala (frozen, 1 box per person)",
+      "Frozen Channa Masala (Trader Joe's, 1 box per person)",
+      "channa masala",
+      "frozen channa masala",
+      "trader joes channa masala"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "food",
+    "status": "draft"
+  },
+  {
+    "id": "organic_pineapple_chunks_or_frozen_pineapple_tidbits",
+    "aliases": [
+      "Organic Pineapple Chunks (or frozen Pineapple Tidbits)",
+      "Organic Pineapple Chunks",
+      "Pineapple Chunks",
+      "frozen Pineapple Tidbits",
+      "Pineapple Tidbits"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "fruit",
+    "status": "draft"
+  },
+  {
+    "id": "orzo_pasta",
+    "aliases": [
+      "orzo pasta"
+    ],
+    "allergens": [
+      "wheat"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "oyster_sauce",
+    "aliases": [
+      "oyster sauce"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "pancetta",
+    "aliases": [
+      "Pancetta"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "meat",
+    "status": "draft"
+  },
+  {
+    "id": "panko_breaded_tilapia_fish_fillets",
+    "aliases": [
+      "Panko-breaded Tilapia fish fillets"
+    ],
+    "allergens": [
+      "wheat"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "fish",
+    "status": "draft"
+  },
+  {
+    "id": "panko_breaded_tilapia_fish_fillets_2",
+    "aliases": [
+      "Panko-breaded Tilapia fish fillets"
+    ],
+    "allergens": [
+      "wheat"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "fish",
+    "status": "draft"
+  },
+  {
+    "id": "pappardelle_pasta",
+    "aliases": [
+      "Pappardelle Pasta"
+    ],
+    "allergens": [
+      "wheat"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "pasta",
+    "status": "draft"
+  },
+  {
+    "id": "pappardelle_pasta_2",
+    "aliases": [
+      "Pappardelle Pasta"
+    ],
+    "allergens": [
+      "wheat"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "pasta",
+    "status": "draft"
+  },
+  {
+    "id": "paprika",
+    "aliases": [
+      "paprika",
+      "smoked paprika"
+    ],
+    "allergens": [],
+    "pantry_staple": true,
+    "substitutes": [],
+    "category": "spice",
+    "status": null
+  },
+  {
+    "id": "parmesan_cheese",
+    "aliases": [
+      "parmesan cheese",
+      "grated parmesan cheese"
+    ],
+    "allergens": [
+      "dairy"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "parsley",
+    "aliases": [
+      "parsley"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "party_size_mini_meatballs",
+    "aliases": [
+      "Party Size Mini Meatballs",
+      "Chicken Meatballs (refrigerated, pre-cooked)"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "appetizer",
+    "status": "draft"
+  },
+  {
+    "id": "pasta_of_choice",
+    "aliases": [
+      "Pasta of Choice"
+    ],
+    "allergens": [
+      "wheat"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "peanut_butter",
+    "aliases": [
+      "peanut butter"
+    ],
+    "allergens": [
+      "peanut"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "nut_butter",
+    "status": null
+  },
+  {
+    "id": "peanut_satay_sauce_about_1_oz_per_serving",
+    "aliases": [
+      "Peanut satay sauce (about 1 Oz per serving)",
+      "peanut satay sauce"
+    ],
+    "allergens": [
+      "peanut"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "sauce",
+    "status": "draft"
+  },
+  {
+    "id": "penne_arrabbiata",
+    "aliases": [
+      "Penne Arrabbiata"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "pasta",
+    "status": "draft"
+  },
+  {
+    "id": "penne_rigate_pasta",
+    "aliases": [
+      "Penne Rigate Pasta"
+    ],
+    "allergens": [
+      "wheat"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "pasta",
+    "status": "draft"
+  },
+  {
+    "id": "pepperoni",
+    "aliases": [
+      "pepperoni"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "per_person_trader_joe_s_butternut_squash_mac_cheese",
+    "aliases": [
+      "per person Trader Joe's Butternut Squash Mac & Cheese"
+    ],
+    "allergens": [
+      "dairy"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "dairy",
+    "status": "draft"
+  },
+  {
+    "id": "per_person_trader_joe_s_butternut_squash_mac_cheese_2",
+    "aliases": [
+      "per person Trader Joe's Butternut Squash Mac & Cheese"
+    ],
+    "allergens": [
+      "dairy"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "dairy",
+    "status": "draft"
+  },
+  {
+    "id": "pesto",
+    "aliases": [
+      "pesto"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "pkg_sweet_and_spicy_pecans",
+    "aliases": [
+      "pkg Sweet and spicy Pecans"
+    ],
+    "allergens": [
+      "tree_nut"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "plain_yogurt",
+    "aliases": [
+      "yogurt",
+      "plain yogurt",
+      "greek yogurt"
+    ],
+    "allergens": [
+      "dairy"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "dairy",
+    "status": null
+  },
+  {
+    "id": "pomegranate_arils",
+    "aliases": [
+      "pomegranate arils"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "popped_popcorn",
+    "aliases": [
+      "popped popcorn",
+      "popcorn",
+      "popped corn"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "snacks",
+    "status": "draft"
+  },
+  {
+    "id": "pork_belly",
+    "aliases": [
+      "Pork Belly",
+      "pork belly roast",
+      "spareribs",
+      "pork belly meat"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "main_ingredient",
+    "status": "draft"
+  },
+  {
+    "id": "pork_chop_loins_bone_in_or_boneless",
+    "aliases": [
+      "Pork Chop Loins (bone-in or boneless)",
+      "pork loin chop",
+      "pork chops"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "pork_loin_chops",
+    "aliases": [
+      "Pork Loin Chops"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "Main Dish",
+    "status": "draft"
+  },
+  {
+    "id": "pork_loin_chops_2",
+    "aliases": [
+      "Pork Loin Chops",
+      "Pork Loin Chop",
+      "loin chops",
+      "pork chops"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "main",
+    "status": "draft"
+  },
+  {
+    "id": "potato_starch",
+    "aliases": [
+      "potato starch"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "potatoes",
+    "aliases": [
+      "Potatoes",
+      "handsome cut fries",
+      "fries",
+      "side of choice",
+      "Medium size Gold or Russett Potato"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "side dish",
+    "status": "draft"
+  },
+  {
+    "id": "potatoes_2",
+    "aliases": [
+      "Potatoes",
+      "handsome cut fries (or other side of choice)",
+      "handsome cut fries",
+      "fries",
+      "side of choice"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "Side Dish",
+    "status": "draft"
+  },
+  {
+    "id": "potstickers",
+    "aliases": [
+      "Potstickers",
+      "Potstickers (shrimp or vegetable)",
+      "Shrimp Potstickers",
+      "Vegetable Potstickers",
+      "Shrimp and Vegetable Potstickers",
+      "Pot Stickers"
+    ],
+    "allergens": [
+      "shellfish"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "Asian",
+    "status": "draft"
+  },
+  {
+    "id": "prepared_basil_pesto",
+    "aliases": [
+      "prepared basil pesto"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "pumpkin_puree",
+    "aliases": [
+      "pumpkin puree"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "pure_maple_syrup",
+    "aliases": [
+      "pure maple syrup"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "pure_vanilla_extract",
+    "aliases": [
+      "pure vanilla extract"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "quinoa_rinsed",
+    "aliases": [
+      "quinoa (rinsed)",
+      "quinoa rinsed",
+      "rinsed quinoa"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "grain",
+    "status": "draft"
+  },
+  {
+    "id": "refried_beans",
+    "aliases": [
+      "refried beans"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "reserved_juices_from_8_ounce_can_of_pineapple_pineapple_pieces_get_added_later",
+    "aliases": [
+      "reserved juices from 8 ounce can of pineapple (pineapple pieces get added later)"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "reserved_juices_from_8_ounce_can_of_pineapple_pineapple_pieces_get_added_later_2",
+    "aliases": [
+      "reserved juices from 8 ounce can of pineapple (pineapple pieces get added later)"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "produce",
+    "status": "draft"
+  },
+  {
+    "id": "riced_cauliflower_stir_fry",
+    "aliases": [
+      "Riced Cauliflower Stir fry",
+      "Trader Joe's Asian Style Stir Fry Vegetables w stir fry sauce (frozen)"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "dish",
+    "status": "draft"
+  },
+  {
+    "id": "riced_cauliflower_stir_fry_2",
+    "aliases": [
+      "Riced Cauliflower Stir fry",
+      "Riced Cauliflower",
+      "Cauliflower Rice",
+      "Stir fry Cauliflower",
+      "Cauliflower Stir Fry"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "vegetable",
+    "status": "draft"
+  },
+  {
+    "id": "ripe_pears_cored_and_thinly_sliced",
+    "aliases": [
+      "ripe pears (cored and thinly sliced)"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "produce",
+    "status": "draft"
+  },
+  {
+    "id": "roasted_corn",
+    "aliases": [
+      "Roasted corn"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "produce",
+    "status": "draft"
+  },
+  {
+    "id": "roasted_corn_2",
+    "aliases": [
+      "Roasted corn"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "produce",
+    "status": "draft"
+  },
+  {
+    "id": "rolls_buns",
+    "aliases": [
+      "Rolls /buns"
+    ],
+    "allergens": [
+      "wheat"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "buns",
+    "status": "draft"
+  },
+  {
+    "id": "salad_kit_of_choice",
+    "aliases": [
+      "Salad kit of choice"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "salmon",
+    "aliases": [
+      "salmon"
+    ],
+    "allergens": [
+      "fish"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "salsa",
+    "aliases": [
+      "salsa"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "salt",
+    "aliases": [
+      "salt",
+      "table salt",
+      "sea salt",
+      "kosher salt"
+    ],
+    "allergens": [],
+    "pantry_staple": true,
+    "substitutes": [],
+    "category": "seasoning",
+    "status": null
+  },
+  {
+    "id": "scallion",
+    "aliases": [
+      "scallion"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "scallion2",
+    "aliases": [
+      "scallion2"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "semi_sweet_chocolate_chips",
+    "aliases": [
+      "semi-sweet chocolate chips"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "semisweet_chocolate_chips",
+    "aliases": [
+      "semisweet chocolate chips"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "sesame_oil",
+    "aliases": [
+      "sesame oil",
+      "toasted sesame oil"
+    ],
+    "allergens": [
+      "sesame"
+    ],
+    "pantry_staple": true,
+    "substitutes": [],
+    "category": "oil",
+    "status": null
+  },
+  {
+    "id": "shallot_sliced",
+    "aliases": [
+      "Shallot (sliced)",
+      "sliced shallots",
+      "shallots (sliced)",
+      "shallots"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "vegetables",
+    "status": "draft"
+  },
+  {
+    "id": "shaved_steak",
+    "aliases": [
+      "shaved steak"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "shortening",
+    "aliases": [
+      "shortening"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "shredded_3_cheese_blend",
+    "aliases": [
+      "Shredded 3 Cheese Blend"
+    ],
+    "allergens": [
+      "dairy"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "dairy",
+    "status": "draft"
+  },
+  {
+    "id": "shredded_cabbage_and_carrots",
+    "aliases": [
+      "shredded cabbage and carrots"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "shredded_carrots",
+    "aliases": [
+      "shredded carrots"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "shredded_cheese",
+    "aliases": [
+      "Shredded Cheese",
+      "Shredded Cheddar Cheese",
+      "Cheese, Shredded",
+      "Cheddar Cheese, Shredded",
+      "Trader Joe's Shredded Swiss & Gruyere Cheese"
+    ],
+    "allergens": [
+      "dairy"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "Cheese",
+    "status": "draft"
+  },
+  {
+    "id": "shredded_mexican_cheese",
+    "aliases": [
+      "Shredded Mexican Cheese"
+    ],
+    "allergens": [
+      "dairy"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "shredded_monterey_jack_cheese",
+    "aliases": [
+      "shredded monterey jack cheese"
+    ],
+    "allergens": [
+      "dairy"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "shredded_sweetened_coconut_divided",
+    "aliases": [
+      "shredded (sweetened coconut, divided)",
+      "shredded coconut",
+      "sweetened shredded coconut",
+      "shredded (sweetened coconut)",
+      "sweetened coconut, divided",
+      "optional: \u00be-ish teaspoon coconut extract"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "coconut",
+    "status": "draft"
+  },
+  {
+    "id": "shrimp",
+    "aliases": [
+      "shrimp",
+      "prawns"
+    ],
+    "allergens": [
+      "shellfish"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "seafood",
+    "status": null
+  },
+  {
+    "id": "skittles_optional",
+    "aliases": [
+      "skittles (optional)"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "sweets",
+    "status": "draft"
+  },
+  {
+    "id": "sliced_mushrooms",
+    "aliases": [
+      "mushroom",
+      "mushrooms",
+      "sliced mushrooms"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "sliced_prosciutto",
+    "aliases": [
+      "sliced prosciutto"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "soffritto_or_italian_seasoning",
+    "aliases": [
+      "Soffritto or Italian seasoning",
+      "soffritto",
+      "italian seasoning"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "seasoning",
+    "status": "draft"
+  },
+  {
+    "id": "sour_cream",
+    "aliases": [
+      "sour cream"
+    ],
+    "allergens": [
+      "dairy"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "dairy",
+    "status": null
+  },
+  {
+    "id": "sourdough_bread",
+    "aliases": [
+      "sourdough bread"
+    ],
+    "allergens": [
+      "wheat"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "southwestern_mixed_chopped_salad",
+    "aliases": [
+      "Southwestern Mixed Chopped Salad"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "southwestern_mixed_chopped_salad_2",
+    "aliases": [
+      "Southwestern Mixed Chopped Salad",
+      "Southwestern Mixed Salad",
+      "Chopped Southwestern Salad",
+      "Mixed Southwestern Salad",
+      "Southwestern Salad",
+      "Chopped Salad with Southwestern Flavors",
+      "Southwestern Style Chopped Salad",
+      "Southwestern Chopped Salad",
+      "Mixed Southwestern Chopped Salad",
+      "Southwestern Salad with Chopped Ingredients",
+      "Southwestern Chopped Salad with Mixed Ingredients",
+      "Chopped Mixed Southwestern Salad",
+      "Southwestern Style Salad with Chopped Ingredients",
+      "Mixed Chopped Salad with Southwestern Flavors",
+      "Southwestern Mixed Salad with Chopped Ingredients",
+      "Southwestern Chopped Salad with Mixed Flavors",
+      "Chopped Salad with Southwestern Mixed Ingredients",
+      "Southwestern Mixed Chopped Ingredients Salad",
+      "Mixed Chopped Southwestern Salad",
+      "Mixed Chopped Southwestern Ingredients Salad",
+      "Chopped Salad with Southwestern Ingredients",
+      "Southwestern Chopped Ingredients Salad",
+      "Chopped Southwestern Ingredients Salad",
+      "Southwestern Mixed Chopped Ingredients Salad with Southwestern Flavors",
+      "Mixed Chopped Southwestern Ingredients Salad with Southwestern Flavors",
+      "Southwestern Mixed Chopped Ingredients Salad with Chopped Ingredients",
+      "Mixed Chopped Southwestern Salad with Southwestern Flavors",
+      "Chopped Salad with Southwestern Mixed Ingredients and Flavors",
+      "Southwestern Mixed Chopped Ingredients and Flavors Salad",
+      "Mixed Chopped Southwestern Ingredients and Flavors Salad",
+      "Southwestern Mixed Chopped Ingredients and Flavors",
+      "Southwestern Mixed Chopped Ingredients with Flavors",
+      "Mixed Chopped Southwestern Ingredients with Flavors",
+      "Southwestern Mixed Chopped Ingredients and Flavors with Chopped Ingredients",
+      "Chopped Salad with Southwestern Mixed Ingredients and Flavors with Chopped Ingredients",
+      "Southwestern Mixed Chopped Ingredients and Flavors with Southwestern Flavors",
+      "Mixed Chopped Southwestern Ingredients and Flavors with Southwestern Flavors",
+      "Southwestern Mixed Chopped Ingredients and Flavors with Southwestern Flavors and Chopped Ingredients",
+      "Chopped Salad with Southwestern Mixed Ingredients and Flavors with Southwestern Flavors and Chopped Ingredients",
+      "Southwestern Mixed Chopped Ingredients and Flavors with Southwestern Flavors and Chopped Ingredients with Southwestern Flavors",
+      "Mixed Chopped Southwestern Ingredients and Flavors with Southwestern Flavors and Chopped Ingredients with Southwestern Flavors",
+      "Southwestern Mixed Chopped Ingredients and Flavors with Southwestern Flavors and Chopped Ingredients with Southwestern Flavors and Chopped Ingredients",
+      "Chopped Salad with Southwestern Mixed Ingredients and Flavors with Southwestern Flavors and Chopped Ingredients with Southwestern Flavors and Chopped Ingredients"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "Salad",
+    "status": "draft"
+  },
+  {
+    "id": "soy_chorizo",
+    "aliases": [
+      "soy chorizo"
+    ],
+    "allergens": [
+      "soy"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "soy_sauce",
+    "aliases": [
+      "soy sauce",
+      "tamari",
+      "shoyu"
+    ],
+    "allergens": [
+      "soy",
+      "wheat"
+    ],
+    "pantry_staple": true,
+    "substitutes": [],
+    "category": "condiment",
+    "status": null
+  },
+  {
+    "id": "soyaki",
+    "aliases": [
+      "soyaki"
+    ],
+    "allergens": [
+      "soy"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "soyaki_sauce",
+    "aliases": [
+      "soyaki sauce"
+    ],
+    "allergens": [
+      "soy"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "spaghetti",
+    "aliases": [
+      "Spaghetti",
+      "spaghetti pasta",
+      "spaghetti noodles",
+      "long pasta",
+      "spagheti"
+    ],
+    "allergens": [
+      "wheat"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "pasta",
+    "status": "draft"
+  },
+  {
+    "id": "spaghetti_2",
+    "aliases": [
+      "Spaghetti"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "pasta",
+    "status": "draft"
+  },
+  {
+    "id": "spicy_italian_chicken_sausage",
+    "aliases": [
+      "Spicy Italian Chicken Sausage",
+      "Sweet Italian Chicken Sausage (sliced)",
+      "Sliced Sweet Italian Chicken Sausage"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "meat",
+    "status": "draft"
+  },
+  {
+    "id": "spinach",
+    "aliases": [
+      "spinach"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "spoonfuls_ginger_spread_2_1_oz",
+    "aliases": [
+      "spoonfuls Ginger Spread (2.1 Oz)"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "spreads",
+    "status": "draft"
+  },
+  {
+    "id": "spoonfuls_ginger_spread_2_1_oz_2",
+    "aliases": [
+      "spoonfuls Ginger Spread (2.1 Oz)"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "spread",
+    "status": "draft"
+  },
+  {
+    "id": "sprinkling_pecan_pieces",
+    "aliases": [
+      "sprinkling Pecan Pieces"
+    ],
+    "allergens": [
+      "tree_nut"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "sriracha",
+    "aliases": [
+      "sriracha"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "sriracha_sauce",
+    "aliases": [
+      "sriracha sauce"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "steamed_lentils",
+    "aliases": [
+      "steamed lentils"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "super_sweet_cut_white_corn",
+    "aliases": [
+      "Super Sweet Cut White Corn"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "canned_vegetables",
+    "status": "draft"
+  },
+  {
+    "id": "sweet_italian_chicken_sausage_sliced",
+    "aliases": [
+      "Sweet Italian Chicken Sausage (sliced)",
+      "Sweet Italian Chicken Sausage Sliced",
+      "Sliced Sweet Italian Chicken Sausage"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "meat",
+    "status": "draft"
+  },
+  {
+    "id": "sweet_potato",
+    "aliases": [
+      "sweet potato"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "swiss_cheese",
+    "aliases": [
+      "swiss cheese"
+    ],
+    "allergens": [
+      "dairy"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "tabbouli",
+    "aliases": [
+      "Tabbouli"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "taco_seasoning",
+    "aliases": [
+      "taco seasoning",
+      "taco seasoning packet",
+      "taco spice mix"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "seasoning",
+    "status": null
+  },
+  {
+    "id": "tahini",
+    "aliases": [
+      "tahini"
+    ],
+    "allergens": [
+      "sesame"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "tapioca_starch",
+    "aliases": [
+      "tapioca starch"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "tarte_d_alsace_french_style_flatbread",
+    "aliases": [
+      "Tarte D' Alsace French Style Flatbread"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "dairy",
+    "status": "draft"
+  },
+  {
+    "id": "tarte_d_alsace_french_style_flatbread_2",
+    "aliases": [
+      "Tarte D' Alsace French Style Flatbread"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "dairy",
+    "status": "draft"
+  },
+  {
+    "id": "thai_style_yellow_curry_sauce",
+    "aliases": [
+      "thai style yellow curry sauce"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "toasted_sesame_dressing",
+    "aliases": [
+      "toasted sesame dressing"
+    ],
+    "allergens": [
+      "sesame"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "tofu",
+    "aliases": [
+      "tofu",
+      "firm tofu",
+      "soft tofu"
+    ],
+    "allergens": [
+      "soy"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "soy",
+    "status": null
+  },
+  {
+    "id": "tomato",
+    "aliases": [
+      "tomato"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "tomato_sauce",
+    "aliases": [
+      "tomato sauce"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "trader_joe_s_apricot_preserves",
+    "aliases": [
+      "Trader Joe's Apricot Preserves",
+      "Apricot Preserves",
+      "Apricots Preserves",
+      "Preserves",
+      "Trader Joe's Apricot Spread"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "Spread",
+    "status": "draft"
+  },
+  {
+    "id": "trader_joe_s_asian_style_stir_fry_vegetables_w_stir_fry_sauce_frozen",
+    "aliases": [
+      "Trader Joe's Asian Style Stir Fry Vegetables w stir fry sauce (frozen)",
+      "Riced Cauliflower Stir fry",
+      "Stir fry Cauliflower",
+      "Cauliflower Stir Fry",
+      "Riced Cauliflower",
+      "Cauliflower Rice"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "trader_joe_s_autumnal_harvest_pasta_sauce",
+    "aliases": [
+      "Trader Joe's Autumnal Harvest Pasta Sauce"
+    ],
+    "allergens": [
+      "wheat"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "trader_joe_s_brioche_hot_dog_buns_3_49",
+    "aliases": [
+      "Trader Joe's Brioche Hot Dog Buns ($3.49)",
+      "brioche hot dog buns",
+      "hot dog buns",
+      "brioche buns",
+      "hot dog buns, brioche",
+      "brioche buns, hot dog",
+      "brioche hot dog buns, trader joe's"
+    ],
+    "allergens": [
+      "wheat"
+    ],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "bread",
+    "status": "draft"
+  },
+  {
+    "id": "trader_joe_s_burrata",
+    "aliases": [
+      "Trader Joe's Burrata"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "dairy",
+    "status": "draft"
+  },
+  {
+    "id": "trader_joe_s_burrata_2",
+    "aliases": [
+      "Trader Joe's Burrata"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "dairy",
+    "status": "draft"
+  },
+  {
+    "id": "trader_joe_s_cacio_e_pepe_frozen",
+    "aliases": [
+      "Trader Joe's Cacio e Pepe (frozen)",
+      "Trader Joe's Cacio e Pepe"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "pasta",
+    "status": "draft"
+  },
+  {
+    "id": "trader_joe_s_cacio_e_pepe_frozen_2",
+    "aliases": [
+      "Trader Joe's Cacio e Pepe (frozen)",
+      "Trader Joe's Cacio e Pepe",
+      "Cacio e Pepe (frozen)"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "pasta",
+    "status": "draft"
+  },
+  {
+    "id": "trader_joe_s_cesar_salad_kit",
+    "aliases": [
+      "Trader Joe's Cesar Salad Kit",
+      "Cesar Salad Kit",
+      "Cesar Salad",
+      "Trader Joe's Caesar Salad Kit",
+      "Caesar Salad Kit",
+      "Trader Joe's Cesar Salad",
+      "Cesar Salad with Dressing and Toppings",
+      "Trader Joe's Caesar Salad with Dressing and Toppings",
+      "Cesar Salad Kit with Dressing and Toppings",
+      "Caesar Salad Kit with Dressing and Toppings",
+      "Cesar Salad with Caesar Dressing and Toppings",
+      "Caesar Salad with Caesar Dressing and Toppings",
+      "Trader Joe's Cesar Salad with Dressing and Toppings",
+      "Caesar Salad with Caesar Dressing and Toppings with Toppings",
+      "Cesar Salad with Caesar Dressing and Toppings with Toppings",
+      "Trader Joe's Cesar Salad with Caesar Dressing and Toppings with Toppings"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "salad",
+    "status": "draft"
+  },
+  {
+    "id": "trader_joe_s_chicken_shawarma",
+    "aliases": [
+      "Trader Joe's Chicken Shawarma"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "Grilled Meat",
+    "status": "draft"
+  },
+  {
+    "id": "trader_joe_s_dill_dressing",
+    "aliases": [
+      "Trader Joe\u2019s Dill Dressing",
+      "Trader Joe's Dill Dressing"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "Dressing",
+    "status": "draft"
+  },
+  {
+    "id": "trader_joe_s_frozen_channa_masala_1_box_per_person",
+    "aliases": [
+      "Trader Joe's Frozen Channa Masala (1 box per person)",
+      "Channa Masala (frozen, 1 box per person)",
+      "Frozen Channa Masala (Trader Joe's, 1 box per person)"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "side",
+    "status": "draft"
+  },
+  {
+    "id": "trader_joe_s_frozen_naan",
+    "aliases": [
+      "Trader Joe's Frozen Naan",
+      "Frozen Naan (Trader Joe's)"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "trader_joe_s_green_goddess_dressing_for_drizzling",
+    "aliases": [
+      "Trader Joe\u2019s Green Goddess Dressing (for drizzling)",
+      "Trader Joe's Green Goddess Dressing (for drizzling)",
+      "Green Goddess Dressing",
+      "Green Goddess Dressing (for drizzling)"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "Dressing",
+    "status": "draft"
+  },
+  {
+    "id": "trader_joe_s_homestyle_angus_beef_meatballs",
+    "aliases": [
+      "Trader Joe's Homestyle Angus Beef Meatballs",
+      "Trader Joe's Angus Beef Meatballs",
+      "Angus Beef Meatballs",
+      "Trader Joe's Homestyle Beef Meatballs"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "Meatballs",
+    "status": "draft"
+  },
+  {
+    "id": "trader_joe_s_middle_eastern_style_kebabs",
+    "aliases": [
+      "Trader Joe\u2019s Middle Eastern Style Kebabs"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "Grilling",
+    "status": "draft"
+  },
+  {
+    "id": "trader_joe_s_pico_de_gallo",
+    "aliases": [
+      "Trader Joe's Pico de Gallo",
+      "pico de gallo",
+      "texas pico de gallo",
+      "chopped pico de gallo",
+      "southwestern pico de gallo",
+      "mixed pico de gallo",
+      "southwestern chopped pico de gallo",
+      "southwestern chopped ingredients",
+      "southwestern flavors",
+      "mixed chopped southwestern ingredients and flavors",
+      "southwestern mixed ingredients and flavors",
+      "chopped salad with southwestern mixed ingredients and flavors",
+      "chopped salad with southwestern flavors and chopped ingredients with southwestern flavors and chopped ingredients"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "southwestern",
+    "status": "draft"
+  },
+  {
+    "id": "trader_joe_s_pizza_crust",
+    "aliases": [
+      "Trader Joe's Pizza Crust"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "bakery",
+    "status": "draft"
+  },
+  {
+    "id": "trader_joe_s_sweet_apple_chicken_sausage",
+    "aliases": [
+      "trader joe\u2019s sweet apple chicken sausage"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -1900,9 +4406,24 @@
     "status": "draft"
   },
   {
-    "id": "trader_joe_s_sweet_apple_chicken_sausage",
+    "id": "trader_joe_s_tikka_masala_curry_simmer_sauce_3_29",
     "aliases": [
-      "trader joe\u2019s sweet apple chicken sausage"
+      "Trader Joe's Tikka Masala Curry Simmer Sauce ($3.29)",
+      "Tikka Masala Curry Simmer Sauce",
+      "Tikka Masala Curry",
+      "Curry Sauce",
+      "Trader Joe's Curry Simmer Sauce"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "curry",
+    "status": "draft"
+  },
+  {
+    "id": "truly_tortilla_chips",
+    "aliases": [
+      "Truly Tortilla Chips"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -1911,9 +4432,9 @@
     "status": "draft"
   },
   {
-    "id": "shredded_kale",
+    "id": "two_1_ounce_bottles_red_food_coloring",
     "aliases": [
-      "shredded kale"
+      "two 1-ounce bottles red food coloring"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -1922,55 +4443,25 @@
     "status": "draft"
   },
   {
-    "id": "black_beans",
+    "id": "tzatziki",
     "aliases": [
-      "black beans"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "fresh_lemon_zest",
-    "aliases": [
-      "fresh lemon zest"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "cucumber",
-    "aliases": [
-      "cucumber"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "soy_chorizo",
-    "aliases": [
-      "soy chorizo"
+      "Tzatziki",
+      "tzatziki sauce",
+      "yogurt-based dip",
+      "greek yogurt dip"
     ],
     "allergens": [
-      "soy"
+      "dairy"
     ],
     "pantry_staple": false,
     "substitutes": [],
-    "category": null,
+    "category": "Condiment",
     "status": "draft"
   },
   {
-    "id": "beef_birria",
+    "id": "umami_seasoning",
     "aliases": [
-      "beef birria"
+      "umami seasoning"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -1979,148 +4470,17 @@
     "status": "draft"
   },
   {
-    "id": "tapioca_starch",
+    "id": "uncured_black_forest_ham",
     "aliases": [
-      "tapioca starch"
+      "Uncured Black Forest Ham",
+      "Uncured Black Forest Hams",
+      "Black Forest Ham",
+      "Black Forest Hams"
     ],
     "allergens": [],
     "pantry_staple": false,
     "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "potato_starch",
-    "aliases": [
-      "potato starch"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "xanthan_gum",
-    "aliases": [
-      "xanthan gum"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "oyster_sauce",
-    "aliases": [
-      "oyster sauce"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "semi_sweet_chocolate_chips",
-    "aliases": [
-      "semi-sweet chocolate chips"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "baby_potatoes",
-    "aliases": [
-      "baby potatoes"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "ice_water",
-    "aliases": [
-      "ice water"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "tahini",
-    "aliases": [
-      "tahini"
-    ],
-    "allergens": [
-      "sesame"
-    ],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "hot_sauce",
-    "aliases": [
-      "hot sauce"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "molasses",
-    "aliases": [
-      "molasses"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "sriracha_sauce",
-    "aliases": [
-      "sriracha sauce"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "pure_vanilla_extract",
-    "aliases": [
-      "pure vanilla extract"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "graham_crackers",
-    "aliases": [
-      "graham crackers"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
+    "category": "meat",
     "status": "draft"
   },
   {
@@ -2135,25 +4495,131 @@
     "status": "draft"
   },
   {
-    "id": "finely_chopped_pecans",
+    "id": "unsweetened_applesauce",
     "aliases": [
-      "finely chopped pecans"
+      "unsweetened applesauce"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "unsweetened_kool_aid_drink_mix",
+    "aliases": [
+      "unsweetened Kool-Aid drink mix"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "beverages",
+    "status": "draft"
+  },
+  {
+    "id": "vanilla",
+    "aliases": [
+      "vanilla"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "vanilla_extract",
+    "aliases": [
+      "vanilla extract"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "vegan_kale",
+    "aliases": [
+      "vegan kale"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": null,
+    "status": "draft"
+  },
+  {
+    "id": "vegetable_broth",
+    "aliases": [
+      "vegetable broth",
+      "veggie broth",
+      "vegetable stock"
+    ],
+    "allergens": [],
+    "pantry_staple": true,
+    "substitutes": [],
+    "category": "broth",
+    "status": null
+  },
+  {
+    "id": "vegetable_oil",
+    "aliases": [
+      "vegetable oil",
+      "veg oil",
+      "canola oil"
+    ],
+    "allergens": [],
+    "pantry_staple": true,
+    "substitutes": [],
+    "category": "oil",
+    "status": null
+  },
+  {
+    "id": "vital_wheat_gluten",
+    "aliases": [
+      "vital wheat gluten"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
+    "category": "dairy",
+    "status": "draft"
+  },
+  {
+    "id": "walnuts",
+    "aliases": [
+      "Walnuts",
+      "walnut"
     ],
     "allergens": [
       "tree_nut"
     ],
     "pantry_staple": false,
     "substitutes": [],
+    "category": "nuts",
+    "status": "draft"
+  },
+  {
+    "id": "water",
+    "aliases": [
+      "water",
+      "warm water",
+      "cold water"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [],
     "category": null,
     "status": "draft"
   },
   {
-    "id": "chopped_pecans",
+    "id": "white_miso_paste",
     "aliases": [
-      "chopped pecans"
+      "white miso paste"
     ],
     "allergens": [
-      "tree_nut"
+      "soy"
     ],
     "pantry_staple": false,
     "substitutes": [],
@@ -2161,79 +4627,49 @@
     "status": "draft"
   },
   {
-    "id": "mandarin_oranges",
+    "id": "white_rice",
     "aliases": [
-      "mandarin oranges"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "prepared_basil_pesto",
-    "aliases": [
-      "prepared basil pesto"
+      "rice",
+      "white rice",
+      "long grain rice"
     ],
     "allergens": [],
-    "pantry_staple": false,
+    "pantry_staple": true,
     "substitutes": [],
-    "category": null,
-    "status": "draft"
+    "category": "grain",
+    "status": null
   },
   {
-    "id": "medium_avocados",
+    "id": "white_vinegar",
     "aliases": [
-      "medium avocados"
+      "vinegar",
+      "white vinegar",
+      "distilled vinegar"
     ],
     "allergens": [],
-    "pantry_staple": false,
+    "pantry_staple": true,
     "substitutes": [],
-    "category": null,
-    "status": "draft"
+    "category": "condiment",
+    "status": null
   },
   {
-    "id": "chicken_broth_or_stock",
+    "id": "worcestershire_sauce",
     "aliases": [
-      "chicken broth or stock"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "freshly_grated_parmesan",
-    "aliases": [
-      "freshly grated parmesan"
+      "worcestershire sauce",
+      "worcestershire"
     ],
     "allergens": [
-      "dairy"
+      "fish"
     ],
     "pantry_staple": false,
     "substitutes": [],
-    "category": null,
-    "status": "draft"
+    "category": "condiment",
+    "status": null
   },
   {
-    "id": "low_sodium_beef_broth",
+    "id": "xanthan_gum",
     "aliases": [
-      "low-sodium beef broth"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "sliced_mushrooms",
-    "aliases": [
-      "mushroom",
-      "mushrooms",
-      "sliced mushrooms"
+      "xanthan gum"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -2242,42 +4678,9 @@
     "status": "draft"
   },
   {
-    "id": "pepperoni",
+    "id": "zhoug_sauce",
     "aliases": [
-      "pepperoni"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "lemons",
-    "aliases": [
-      "lemons"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "avocados",
-    "aliases": [
-      "avocados"
-    ],
-    "allergens": [],
-    "pantry_staple": false,
-    "substitutes": [],
-    "category": null,
-    "status": "draft"
-  },
-  {
-    "id": "american_heritage_finely_grated_baking_chocolate",
-    "aliases": [
-      "american heritage\u00ae finely grated baking chocolate"
+      "Zhoug Sauce"
     ],
     "allergens": [],
     "pantry_staple": false,
