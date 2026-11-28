@@ -57,8 +57,18 @@ def normalize_unit(unit: str | None) -> str | None:
 
 def load_ingredient_entries(path: Path | None = None) -> list[dict]:
     """Raw ingredient rows, in file order — use this (not the table) to check
-    for duplicate ids, since building the dict would silently drop one."""
-    return json.loads((path or INGREDIENTS_PATH).read_text(encoding="utf-8"))
+    for duplicate ids, since building the dict would silently drop one.
+
+    With no explicit path, reads through the live ingredient store (Mongo
+    when MONGO_URI is set, else this same JSON file) — see ingredients/store.py.
+    Pass an explicit path to read a specific file regardless of backend
+    (tests, one-off scripts against a fixture file, etc.).
+    """
+    if path is not None:
+        return json.loads(path.read_text(encoding="utf-8"))
+    from app.modules.ingredients.store import get_ingredient_store
+
+    return [entry.model_dump() for entry in get_ingredient_store().list_all()]
 
 
 def load_ingredient_table(path: Path | None = None) -> dict[str, dict]:

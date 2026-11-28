@@ -25,6 +25,9 @@ def tmp_data(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "THYME_ENV", "local")
     monkeypatch.setattr(config, "ALLOW_ANON", True)
     monkeypatch.setattr(config, "TAVILY_API_KEY", "")
+    # Force the local JSON recipe/ingredient stores even if the developer's
+    # own .env points at a real Mongo — otherwise tests read/write real data.
+    monkeypatch.setattr(config, "MONGO_URI", "")
     return data
 
 

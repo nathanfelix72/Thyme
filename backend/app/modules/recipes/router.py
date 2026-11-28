@@ -24,6 +24,7 @@ from app.modules.recipes.schemas import (
     SummarizeResponse,
     UploadResponse,
 )
+from app.modules.recipes.seed_import import import_seed_catalog
 from app.modules.recipes.service import (
     delete_recipe,
     get_recipe,
@@ -89,6 +90,13 @@ class PasteRequest(BaseModel):
 
 class UrlRequest(BaseModel):
     url: str
+
+
+class ImportSeedCatalogRequest(BaseModel):
+    # When true, names the matcher can't place get one LLM resolution each
+    # (merge as an alias on an existing ingredient, or a new draft entry)
+    # before recipes are built — see recipes/seed_import.py.
+    resolve_with_ai: bool = False
 
 
 @router.get("", response_model=StubStatus)
@@ -224,6 +232,37 @@ async def upload_from_url(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     try:
         recipes = ingest_from_url(user_id, source_url=final_url, text=text)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return UploadResponse(
+        uploaded=len(recipes),
+        recipes=[r.summary() for r in recipes],
+    )
+
+
+@router.post("/import-seed-catalog", response_model=UploadResponse)
+async def import_seed_catalog_endpoint(
+    body: ImportSeedCatalogRequest,
+    user_id: str = Depends(get_current_user_id),
+) -> UploadResponse:
+    """Import the bundled starter recipe set (recipes/data/recipes_cleaned.csv)
+    into the caller's own library."""
+    llm = None
+    if body.resolve_with_ai:
+        settings = get_store().get(user_id)
+        try:
+            llm = build_chat_model(
+                settings.provider,
+                openai_api_key=settings.openai_api_key,
+                anthropic_api_key=settings.anthropic_api_key,
+                ollama_model=settings.ollama_model,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    try:
+        recipes = await run_in_threadpool(
+            import_seed_catalog, user_id, resolve_with_ai=body.resolve_with_ai, llm=llm
+        )
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return UploadResponse(

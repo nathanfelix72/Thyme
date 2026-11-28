@@ -566,6 +566,12 @@ def _ingredient_table_and_patterns() -> tuple[dict[str, dict], list[tuple[re.Pat
     return table, build_patterns(table)
 
 
+def clear_ingredient_cache() -> None:
+    """Call after any write to the ingredients table (ingredients/service.py)
+    so new entries/aliases are matched immediately, not after a restart."""
+    _ingredient_table_and_patterns.cache_clear()
+
+
 def _match_ingredient_text(text: str, table: dict[str, dict]) -> str | None:
     """Whole-name/alias match first (precise), then substring/regex match
     against the line (handles "2 cups chicken broth" style raw lines)."""

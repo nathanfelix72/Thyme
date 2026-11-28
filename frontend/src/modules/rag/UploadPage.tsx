@@ -43,6 +43,8 @@ export function UploadPage() {
   const [selected, setSelected] = useState<Recipe | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [savedIds, setSavedIds] = useState<Set<string>>(() => new Set());
+  const [seedImporting, setSeedImporting] = useState(false);
+  const [seedResolveWithAi, setSeedResolveWithAi] = useState(false);
 
   useEffect(() => {
     apiFetch("/api/settings")
@@ -303,7 +305,32 @@ export function UploadPage() {
     }
   }
 
-  const busy = uploading || webSearching || Boolean(savingId);
+  const busy = uploading || webSearching || Boolean(savingId) || seedImporting;
+
+  async function onImportSeedCatalog() {
+    setSeedImporting(true);
+    setNotice({ kind: "progress", text: "Importing starter catalog…" });
+    try {
+      const res = await apiFetch("/api/recipes/import-seed-catalog", {
+        method: "POST",
+        body: JSON.stringify({ resolve_with_ai: seedResolveWithAi }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(errorDetail(data, "Import failed"));
+      setLastCount(typeof data.uploaded === "number" ? data.uploaded : null);
+      setNotice({
+        kind: "success",
+        text: `Imported ${data.uploaded ?? 0} recipes from the starter catalog.`,
+      });
+    } catch (err) {
+      setNotice({
+        kind: "error",
+        text: err instanceof Error ? err.message : "Import failed",
+      });
+    } finally {
+      setSeedImporting(false);
+    }
+  }
 
   return (
     <AuthGate eyebrow="Upload" title="Add recipes">
@@ -456,6 +483,29 @@ export function UploadPage() {
           idleText="Upload a file or search the web with filters."
           onClear={() => setActivity([])}
         />
+
+        <div className="stub-box" style={{ marginTop: "1.25rem" }}>
+          <p className="stub-label">Starter catalog</p>
+          <p>
+            Import the bundled sample recipe set into your library in one
+            step — no file to prepare.
+          </p>
+          <label style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+            <input
+              type="checkbox"
+              checked={seedResolveWithAi}
+              disabled={busy}
+              onChange={(e) => setSeedResolveWithAi(e.target.checked)}
+            />
+            Ask AI to match unfamiliar ingredient names to existing ones first
+            (slower; otherwise they're just flagged for review)
+          </label>
+          <div className="settings-actions">
+            <button type="button" disabled={busy} onClick={() => void onImportSeedCatalog()}>
+              {seedImporting ? "Importing…" : "Import starter catalog"}
+            </button>
+          </div>
+        </div>
 
         {lastCount != null && lastCount > 0 ? (
           <div className="stub-box" style={{ marginTop: "1.25rem" }}>
