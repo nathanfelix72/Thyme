@@ -134,3 +134,35 @@ class CookingEventResponse(BaseModel):
     success: bool
     message: str
     event: ScheduledCookingEvent
+
+# ==================================================
+# CONVERSATIONAL MEAL PLANNING SCHEMAS
+# ==================================================
+
+from typing import Any, Literal
+
+
+class AgentChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=12000)
+
+
+class AgentChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=12000)
+    timezone_name: str = Field(
+        default="America/Boise",
+        max_length=100,
+    )
+    history: list[AgentChatMessage] = Field(
+        default_factory=list,
+        max_length=12,
+    )
+
+
+class AgentChatResponse(BaseModel):
+    message: str
+    action: str
+    decision: dict[str, Any]
+    data: Any = None
+    requires_confirmation: bool = False
+    calendar_events_created: int = 0

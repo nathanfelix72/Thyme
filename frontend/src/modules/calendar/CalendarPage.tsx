@@ -3,6 +3,7 @@ import type { CSSProperties, FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { apiFetch } from "../../lib/api";
 import { AuthGate } from "../rag/AuthGate";
+import { MealPlannerChat } from "./MealPlannerChat";
 
 type GoogleStatus = {
   configured: boolean;
@@ -577,9 +578,13 @@ export function CalendarPage() {
         <p className="eyebrow">02 · Plan</p>
         <h1>Plan</h1>
         <p className="lede">
-          Your Google calendars for the week — read-only for now. Meal planning
-          comes later.
+          Plan meals around your schedule with Thyme's AI meal planning
+          assistant.
         </p>
+
+        <MealPlannerChat
+          onScheduled={() => void load()}
+        />
 
         {setupVisible && (
           <div className="plan-setup" id="google-setup">

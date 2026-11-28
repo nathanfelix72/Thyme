@@ -1,0 +1,188 @@
+import { useState, useRef, useEffect } from "react";
+import type { FormEvent } from "react";
+import { apiFetch } from "../../lib/api";
+
+type ChatMessage = { role: "user" | "assistant"; content: string };
+type PlannedMeal = {
+  date: string; day: string; status: string;
+  recipe_id?: string; meal_name?: string; duration_minutes?: number;
+  start?: string; end?: string; servings?: number | null;
+  source_url?: string | null; reason?: string;
+};
+type MealPlan = {
+  timezone: string; buffer_minutes: number; planned_meals: number;
+  total_cooking_minutes: number; meals: PlannedMeal[];
+};
+type DisplayMessage = ChatMessage & { plan?: MealPlan };
+type AgentChatResponse = { message: string; action: string; data: unknown; requires_confirmation: boolean };
+
+function formatDate(value: string) {
+  const [y, m, d] = value.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });
+}
+function formatTime(value: string, timezone: string) {
+  return new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone: timezone });
+}
+function safeRecipeUrl(value?: string | null) {
+  try { const url = new URL(value || ""); return ["https:", "http:"].includes(url.protocol) ? url.href : undefined; }
+  catch { return undefined; }
+}
+
+// Plan preview and approval. The approval controls are outside the meal loop.
+function MealPlanPreview({ plan, active, onScheduled, beginScheduling, endScheduling }: {
+  plan: MealPlan; active: boolean; onScheduled?: () => void;
+  beginScheduling: () => boolean; endScheduling: () => void;
+}) {
+  const [scheduling, setScheduling] = useState(false);
+  const [scheduledDates, setScheduledDates] = useState<string[]>([]);
+  const [failedDates, setFailedDates] = useState<Record<string, string>>({});
+  const proposed = plan.meals.filter(m => m.status === "proposed");
+  const pending = proposed.filter(m => !scheduledDates.includes(m.date));
+  const allScheduled = proposed.length > 0 && pending.length === 0;
+
+  async function approvePlan() {
+    if (!active || scheduling || !pending.length) return;
+    if (!window.confirm(`Add ${pending.length} cooking events to your Google Calendar?`)) return;
+    if (!beginScheduling()) return;
+    setScheduling(true);
+    setFailedDates({});
+    let attempted = false;
+    try {
+      for (const meal of pending) {
+        try {
+          if (!meal.meal_name || !meal.start || !meal.end) throw new Error("Missing meal scheduling information.");
+          attempted = true;
+          const response = await apiFetch("/api/calendar/cooking-events", {
+            method: "POST",
+            body: JSON.stringify({ meal_name: meal.meal_name, start: meal.start, end: meal.end,
+              description: meal.source_url ? `Recipe: ${meal.source_url}` : `Prepare ${meal.meal_name}.`,
+              buffer_minutes: plan.buffer_minutes, confirmed: true }),
+          });
+          const data = await response.json().catch(() => null);
+          if (!response.ok || !data?.success) throw new Error(typeof data?.detail === "string" ? data.detail : "Could not confirm scheduling. Check your calendar before retrying.");
+          setScheduledDates(previous => [...previous, meal.date]);
+        } catch (err) {
+          setFailedDates(previous => ({ ...previous, [meal.date]: err instanceof Error ? err.message : "Scheduling failed. Check your calendar before retrying." }));
+        }
+      }
+    } finally {
+      setScheduling(false);
+      endScheduling();
+      if (attempted) onScheduled?.();
+    }
+  }
+
+  return (
+    <div className="thyme-chat-plan">
+      <div className="thyme-chat-plan-header">
+        <h3>Proposed meal plan</h3>
+        <span>{allScheduled ? "Scheduled" : scheduling ? "Scheduling" : scheduledDates.length ? "Partially scheduled" : "Not scheduled"}</span>
+      </div>
+      <p className="thyme-chat-plan-summary">{plan.planned_meals} meals · {plan.total_cooking_minutes} minutes of cooking</p>
+      {plan.meals.map(meal => {
+        const url = safeRecipeUrl(meal.source_url);
+        return (
+          <div className="thyme-chat-meal" key={meal.date}>
+            <div className="thyme-chat-meal-date">{formatDate(meal.date)}</div>
+            {meal.status === "proposed" ? <>
+              <strong>{meal.meal_name}</strong>
+              <div className="thyme-chat-meal-time">
+                {meal.start && formatTime(meal.start, plan.timezone)}{" – "}{meal.end && formatTime(meal.end, plan.timezone)}{" · "}{meal.duration_minutes} min
+              </div>
+              {url && <a href={url} target="_blank" rel="noopener noreferrer">View recipe</a>}
+              {scheduledDates.includes(meal.date) && <div className="thyme-chat-schedule-success">✓ Added to calendar</div>}
+              {failedDates[meal.date] && <div className="thyme-chat-error" role="alert">{failedDates[meal.date]}</div>}
+            </> : <p className="thyme-chat-unavailable">{meal.reason || "No meal planned."}</p>}
+          </div>
+        );
+      })}
+      <div className="thyme-chat-approval">
+        {proposed.length > 0 && <button type="button" className="thyme-chat-approve-btn" onClick={() => void approvePlan()} disabled={!active || scheduling || allScheduled}>
+          {scheduling ? "Scheduling meals..." : allScheduled ? "All meals scheduled" : !active ? "Plan not currently active" : scheduledDates.length ? `Retry ${pending.length} remaining meals` : `Approve & Schedule ${pending.length} Meals`}
+        </button>}
+        {scheduledDates.length > 0 && <p className="thyme-chat-schedule-success" role="status">{scheduledDates.length} of {proposed.length} meals successfully added to Google Calendar.</p>}
+        <p className="thyme-chat-plan-note">{allScheduled ? "Your cooking events are on your calendar." : scheduling ? "Checking availability and creating events." : !active ? "Only the latest active meal plan can be approved." : Object.keys(failedDates).length ? "Review your calendar and any errors before retrying." : proposed.length ? "Approving this plan will add cooking events to your Google Calendar." : "No cooking events to schedule."}</p>
+      </div>
+    </div>
+  );
+}
+
+// Main chat. A shared lock prevents overlapping requests and approvals.
+export function MealPlannerChat({ onScheduled }: { onScheduled?: () => void }) {
+  const [messages, setMessages] = useState<DisplayMessage[]>([]);
+  const [input, setInput] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [scheduling, setScheduling] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const lock = useRef(false);
+  const bottomRef = useRef<HTMLDivElement>(null);
+  const busy = loading || scheduling;
+
+  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }, [messages, loading]);
+
+  function beginScheduling() {
+    if (lock.current) return false;
+    lock.current = true;
+    setScheduling(true);
+    return true;
+  }
+  function endScheduling() { lock.current = false; setScheduling(false); }
+
+  async function sendMessage(text: string) {
+    const content = text.trim();
+    if (!content || lock.current) return;
+    lock.current = true;
+    const history = messages.slice(-12).map(({ role, content, plan }) => ({
+      role, content: (plan ? `${content}\nProposed plan data: ${JSON.stringify(plan)}` : content).slice(0, 12000),
+    }));
+    setMessages(previous => [...previous, { role: "user", content }]);
+    setInput(""); setLoading(true); setError(null);
+    try {
+      const response = await apiFetch("/api/calendar/chat", { method: "POST", body: JSON.stringify({ message: content, timezone_name: Intl.DateTimeFormat().resolvedOptions().timeZone, history }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Could not complete your request.");
+      const result = data as AgentChatResponse;
+      const plan = result.action === "generate_plan" && result.data && typeof result.data === "object" && "meals" in result.data && Array.isArray(result.data.meals) ? result.data as MealPlan : undefined;
+      const reply = plan ? plan.planned_meals > 0 ? `I found ${plan.planned_meals} meals that fit your schedule. Review the proposed plan below. You can ask me to make changes.` : "I couldn't find meals that fit your requested schedule and preferences." : result.message;
+      setMessages(previous => [...previous, { role: "assistant", content: reply, plan }]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong.");
+      setInput(content);
+      setMessages(previous => previous.slice(0, -1));
+    } finally { setLoading(false); lock.current = false; }
+  }
+  function handleSubmit(event: FormEvent) { event.preventDefault(); void sendMessage(input); }
+  function clearChat() { if (lock.current) return; setMessages([]); setInput(""); setError(null); }
+
+  return (
+    <section className="thyme-chat">
+      <div className="thyme-chat-header">
+        <div><h2>Ask Thyme</h2><p>Your calendar-aware meal planning assistant</p></div>
+        <button type="button" className="text-btn" onClick={clearChat} disabled={busy}>New chat</button>
+      </div>
+      <div className="thyme-chat-messages" aria-live="polite">
+        {messages.length === 0 && <div className="thyme-chat-welcome">
+          <h3>What are we cooking?</h3><p>Tell me what you'd like to eat, and I'll help find meals that fit your schedule.</p>
+          <div className="thyme-chat-suggestions">
+            {["Plan my dinners for next week.", "When am I free to cook tomorrow?", "Find chicken dinners under 30 minutes.", "Plan easy dinners without mushrooms."].map(suggestion => <button key={suggestion} type="button" disabled={busy} onClick={() => void sendMessage(suggestion)}>{suggestion}</button>)}
+          </div>
+        </div>}
+        {messages.map((message, index) => <div className={`thyme-chat-message ${message.role}`} key={index}>
+          <div className="thyme-chat-message-label">{message.role === "user" ? "You" : "Thyme"}</div>
+          <div className="thyme-chat-message-content">{message.content}</div>
+          {message.plan && <MealPlanPreview plan={message.plan} active={!loading && index === messages.length - 1} onScheduled={onScheduled} beginScheduling={beginScheduling} endScheduling={endScheduling} />}
+        </div>)}
+        {loading && <div className="thyme-chat-message assistant" role="status"><div className="thyme-chat-message-label">Thyme</div><div className="thyme-chat-thinking">Working on your request...</div></div>}
+        <div ref={bottomRef} />
+      </div>
+      {error && <div className="thyme-chat-error" role="alert">{error}</div>}
+      <form className="thyme-chat-form" onSubmit={handleSubmit}>
+        <textarea value={input} onChange={event => setInput(event.target.value)} placeholder="Ask Thyme to plan your meals..." rows={2} maxLength={12000} disabled={busy} aria-label="Message Thyme" onKeyDown={event => {
+          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void sendMessage(input); }
+        }} />
+        <button type="submit" disabled={busy || !input.trim()}>{scheduling ? "Scheduling..." : loading ? "Planning..." : "Send"}</button>
+      </form>
+      <p className="thyme-chat-footer">Thyme will not add events to your calendar without your approval.</p>
+    </section>
+  );
+}

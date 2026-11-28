@@ -569,3 +569,81 @@ def schedule_cooking_event(
             html_link=created_event.get("htmlLink"),
         ),
     )
+
+# ==================================================
+# CONVERSATIONAL MEAL PLANNING ENDPOINT
+# ==================================================
+
+import logging
+from zoneinfo import ZoneInfoNotFoundError
+
+from app.modules.calendar.agent import (
+    run_agent,
+    ChatMessage,
+)
+
+from app.modules.calendar.schemas import (
+    AgentChatRequest,
+    AgentChatResponse,
+)
+
+
+@router.post("/chat", response_model=AgentChatResponse)
+def calendar_chat(
+    body: AgentChatRequest,
+    user_id: str = Depends(get_current_user_id),
+) -> AgentChatResponse:
+    """Process a conversational meal planning request."""
+
+    try:
+        # Convert frontend conversation history.
+        history = [
+            ChatMessage(
+                role=message.role,
+                content=message.content,
+            )
+            for message in body.history
+        ]
+
+        # Run the agent for the authenticated user.
+        result = run_agent(
+            user_id=user_id,
+            message=body.message,
+            timezone_name=body.timezone_name,
+            history=history,
+        )
+
+        return AgentChatResponse.model_validate(result)
+
+    except ZoneInfoNotFoundError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid timezone.",
+        ) from exc
+
+    except ValueError as exc:
+        logging.getLogger(__name__).warning(
+            "Meal planning request failed.",
+            exc_info=True,
+        )
+
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Unable to process the meal planning request. "
+                "Check your request and AI provider settings."
+            ),
+        ) from exc
+
+    except Exception as exc:
+        logging.getLogger(__name__).exception(
+            "Calendar chat agent failed."
+        )
+
+        raise HTTPException(
+            status_code=502,
+            detail=(
+                "Thyme could not complete your request. "
+                "Check your AI provider and calendar connection."
+            ),
+        ) from exc
