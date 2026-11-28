@@ -8,7 +8,7 @@ from typing import Any, Callable
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.modules.rag.index import index_recipe, search_recipes
-from app.modules.rag.schemas import ChatResponse, SearchHit, SearchRequest, SearchResponse
+from app.modules.rag.schemas import ChatResponse, RecommendResponse, SearchHit, SearchRequest, SearchResponse
 from app.modules.rag.web_search import build_web_query, tavily_search
 from app.modules.recipes.schemas import Recipe
 from app.modules.recipes.service import (
@@ -127,8 +127,17 @@ def _reject_reason(
     include: list[str],
     exclude: list[str],
     max_time: int | None,
+    include_ids: list[str] | None = None,
+    exclude_ids: list[str] | None = None,
 ) -> str | None:
     blob = recipe.filter_blob()
+    recipe_ingredient_ids = set(recipe.ingredient_ids)
+    for ingredient_id in include_ids or []:
+        if ingredient_id not in recipe_ingredient_ids:
+            return f"missing ingredient {ingredient_id.replace('_', ' ')}"
+    for ingredient_id in exclude_ids or []:
+        if ingredient_id in recipe_ingredient_ids:
+            return f"contains ingredient {ingredient_id.replace('_', ' ')}"
     for item in include:
         if not _fuzzy_in_blob(_norm(item), blob):
             return f"missing “{item}”"
@@ -185,7 +194,8 @@ def search(
             if not recipe:
                 continue
             why = _reject_reason(
-                recipe, req.include_ingredients, excludes, req.max_time_minutes
+                recipe, req.include_ingredients, excludes, req.max_time_minutes,
+                req.include_ingredient_ids, req.exclude_ingredient_ids,
             )
             if why or not _passes_tags(recipe, req.tags):
                 note(
@@ -271,7 +281,8 @@ def search(
             )
             for recipe in candidates:
                 why = _reject_reason(
-                    recipe, req.include_ingredients, excludes, req.max_time_minutes
+                    recipe, req.include_ingredients, excludes, req.max_time_minutes,
+                    req.include_ingredient_ids, req.exclude_ingredient_ids,
                 )
                 if why or not _passes_tags(recipe, req.tags):
                     note(
@@ -421,3 +432,38 @@ def answer_chat(user_id: str, message: str, *, limit: int = 4) -> ChatResponse:
         ]
     )
     return ChatResponse(answer=_response_text(result), matches=matches)
+
+
+def recommend(user_id: str, message: str, filters: SearchRequest, *, limit: int = 4) -> RecommendResponse:
+    """Apply deterministic filters/ranking first, then ask the LLM to choose from a small result set."""
+    filters.query = message
+    filters.limit = max(1, min(limit, 8))
+    response = search(user_id, filters)
+    matches = response.results[: filters.limit]
+    if not matches:
+        return RecommendResponse(
+            answer="I couldn't find a match in the selected sources. Try broadening your request or changing the filters.",
+            matches=[],
+            web_queried=response.web_queried,
+            web_query=response.web_query,
+            activity=response.activity,
+        )
+    settings = get_store().get(user_id)
+    model = build_chat_model(
+        settings.provider,
+        openai_api_key=settings.openai_api_key,
+        anthropic_api_key=settings.anthropic_api_key,
+        ollama_model=settings.ollama_model,
+    )
+    result = model.invoke([
+        SystemMessage(content=(
+            "You are Thyme, a concise recipe assistant. Recommend the single best recipe from the supplied candidates, explaining why it fits. "
+            "Use only the supplied recipe data; never invent ingredients, times, or steps. If none fit perfectly, say what tradeoff the best option makes."
+        )),
+        HumanMessage(content=f"User request: {message}\n\nFiltered recipe candidates:\n{_chat_context(matches)}"),
+    ])
+    return RecommendResponse(
+        answer=_response_text(result), matches=matches,
+        web_queried=response.web_queried, web_query=response.web_query,
+        activity=response.activity,
+    )

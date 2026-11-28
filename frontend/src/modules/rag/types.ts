@@ -16,9 +16,20 @@ export type RecipeIngredient = {
   name: string;
   quantity: string | null;
   unit: string | null;
+  alternate_quantity?: string | null;
+  alternate_unit?: string | null;
+  preparation?: string | null;
+  alternatives?: RecipeIngredientAlternative[];
   // Resolved against the ingredients table in code — never set by an LLM.
   ingredient_id: string | null;
   category: string | null;
+};
+
+export type RecipeIngredientAlternative = {
+  name: string;
+  quantity: string | null;
+  unit: string | null;
+  ingredient_id: string | null;
 };
 
 export type Recipe = {

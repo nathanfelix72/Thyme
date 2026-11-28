@@ -7,12 +7,14 @@ from fastapi import APIRouter, Depends, HTTPException
 from app.modules.rag.schemas import (
     ChatRequest,
     ChatResponse,
+    RecommendRequest,
+    RecommendResponse,
     IndexRequest,
     IndexResponse,
     SearchRequest,
     SearchResponse,
 )
-from app.modules.rag.service import answer_chat, reindex_recipe, search
+from app.modules.rag.service import answer_chat, recommend, reindex_recipe, search
 from app.modules.shared.auth import get_current_user_id
 from app.modules.shared.schemas import StubStatus
 
@@ -48,6 +50,19 @@ def chat(
         raise HTTPException(status_code=400, detail="Empty message")
     try:
         return answer_chat(user_id, body.message, limit=body.limit)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/recommend", response_model=RecommendResponse)
+def recommend_recipe(
+    body: RecommendRequest,
+    user_id: str = Depends(get_current_user_id),
+) -> RecommendResponse:
+    if not body.message.strip():
+        raise HTTPException(status_code=400, detail="Empty message")
+    try:
+        return recommend(user_id, body.message, body.filters, limit=body.limit)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

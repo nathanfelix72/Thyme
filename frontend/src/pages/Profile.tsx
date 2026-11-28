@@ -101,19 +101,23 @@ export function Profile() {
     }
   }
 
-  async function onSeedStarterCollection() {
+  async function onReseedDatabase() {
+    const confirmed = window.confirm(
+      "This will delete every recipe in your library and replace it with the bundled starter collection. Continue?",
+    );
+    if (!confirmed) return;
     setSeeding(true);
-    setStatus("Seeding starter collection…");
+    setStatus("Re-seeding your recipe database…");
     try {
-      const res = await apiFetch("/api/recipes/import-seed-catalog", {
+      const res = await apiFetch("/api/recipes/reseed-database", {
         method: "POST",
         body: JSON.stringify({}),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(errorDetail(data, "Could not seed starter collection"));
-      setStatus(`Seeded ${data.uploaded ?? 0} starter recipes.`);
+      if (!res.ok) throw new Error(errorDetail(data, "Could not re-seed the database"));
+      setStatus(`Database re-seeded with ${data.uploaded ?? 0} starter recipes.`);
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : "Could not seed starter collection");
+      setStatus(err instanceof Error ? err.message : "Could not re-seed the database");
     } finally {
       setSeeding(false);
     }
@@ -231,12 +235,12 @@ export function Profile() {
         <div className="stub-box" style={{ marginTop: "1.25rem" }}>
           <p className="stub-label">Starter data</p>
           <p>
-            Seed your library with the bundled starter recipe collection —
-            ingredients resolve against the shared table already built in.
+            Replace your recipe library with the bundled starter collection.
+            This removes recipes you have added; the shared ingredient catalog stays in place.
           </p>
           <div className="settings-actions">
-            <button type="button" disabled={seeding} onClick={() => void onSeedStarterCollection()}>
-              {seeding ? "Seeding…" : "Seed starter collection"}
+            <button type="button" disabled={seeding} onClick={() => void onReseedDatabase()}>
+              {seeding ? "Re-seeding…" : "Re-seed Database"}
             </button>
           </div>
         </div>

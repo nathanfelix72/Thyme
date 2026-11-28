@@ -18,10 +18,12 @@ export default function App() {
       <Route element={<Layout />}>
         <Route path="/" element={<Home />} />
         <Route path="/find" element={<FindPage />} />
+        <Route path="/search" element={<Navigate to="/find" replace />} />
         <Route path="/understand" element={<Navigate to="/find" replace />} />
         <Route path="/library" element={<LibraryPage />} />
         <Route path="/upload" element={<UploadPage />} />
         <Route path="/plan" element={<CalendarPage />} />
+        <Route path="/calendar-integrations" element={<CalendarPage integrationsOnly />} />
         <Route path="/shop" element={<ShopPage />} />
         <Route path="/budget" element={<BudgetPage />} />
         <Route path="/ai-settings" element={<AiSettings />} />

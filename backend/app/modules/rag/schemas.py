@@ -12,6 +12,8 @@ from app.modules.recipes.schemas import Difficulty, Recipe
 class SearchRequest(BaseModel):
     include_ingredients: list[str] = Field(default_factory=list)
     exclude_ingredients: list[str] = Field(default_factory=list)
+    include_ingredient_ids: list[str] = Field(default_factory=list)
+    exclude_ingredient_ids: list[str] = Field(default_factory=list)
     max_time_minutes: int | None = None
     difficulty: Difficulty | None = None
     cuisine: str | None = None
@@ -61,3 +63,17 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     answer: str
     matches: list[SearchHit] = Field(default_factory=list)
+
+
+class RecommendRequest(BaseModel):
+    message: str
+    filters: SearchRequest
+    limit: int = 4
+
+
+class RecommendResponse(BaseModel):
+    answer: str
+    matches: list[SearchHit] = Field(default_factory=list)
+    web_queried: bool = False
+    web_query: str | None = None
+    activity: list[dict] = Field(default_factory=list)

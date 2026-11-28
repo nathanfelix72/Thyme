@@ -53,6 +53,58 @@ def create_ingredient(payload: IngredientCreate) -> IngredientEntry:
     return entry
 
 
+def ensure_ai_ingredient(
+    name: str,
+    category: str | None = None,
+    *,
+    known_table: dict[str, dict] | None = None,
+) -> IngredientEntry:
+    """Find a normalized ingredient or persist a canonical AI-added row."""
+    clean = name.strip()
+    store = get_ingredient_store()
+    table = known_table if known_table is not None else {
+        entry.id: entry.model_dump() for entry in store.list_all()
+    }
+    existing_id = _match_ingredient_text(clean, table)
+    if existing_id:
+        existing = store.get(existing_id)
+        if existing:
+            return existing
+
+    entry_id = to_id(clean)
+    if not entry_id:
+        raise ValueError("Ingredient name could not be normalized.")
+    base_id = entry_id
+    suffix = 2
+    while store.get(entry_id):
+        entry_id = f"{base_id}_{suffix}"
+        suffix += 1
+    entry = IngredientEntry(
+        id=entry_id,
+        aliases=[clean],
+        allergens=sorted(find_allergens(clean)),
+        category=category,
+        status="ai_normalized",
+    )
+    store.put(entry)
+    clear_ingredient_cache()
+    if known_table is not None:
+        known_table[entry.id] = entry.model_dump()
+    return entry
+
+
+def add_substitute_ids(ingredient_id: str, substitute_ids: list[str]) -> None:
+    """Remember recipe-provided alternatives on the canonical catalog row."""
+    store = get_ingredient_store()
+    entry = store.get(ingredient_id)
+    if not entry:
+        return
+    values = list(dict.fromkeys([*entry.substitutes, *substitute_ids]))
+    if values != entry.substitutes:
+        store.put(entry.model_copy(update={"substitutes": values}))
+        clear_ingredient_cache()
+
+
 def update_ingredient(ingredient_id: str, payload: IngredientUpdate) -> IngredientEntry | None:
     store = get_ingredient_store()
     existing = store.get(ingredient_id)
@@ -235,7 +287,11 @@ def resolve_with_agent(name: str, llm: Any) -> tuple[IngredientEntry, bool, bool
     entry_id = to_id(name)
     if store.get(entry_id):
         entry_id = f"{entry_id}_2"
-    aliases = _dedupe_aliases([name, *result.aliases])
+    # The model can help identify a category, but its free-form alias list
+    # has produced recipe titles and repeated phrases in this catalog. Keep
+    # a new draft's alias list grounded in the exact ingredient text that was
+    # resolved; a person can add synonyms after review.
+    aliases = _dedupe_aliases([name])
     entry = IngredientEntry(
         id=entry_id,
         aliases=aliases,

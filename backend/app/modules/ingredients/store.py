@@ -84,6 +84,67 @@ def _mongo_collection() -> Any:
             collection.insert_many(
                 [{**e.model_dump(), "_id": e.id} for e in seed]
             )
+    vitamin_c = LocalIngredientStore().get("vitamin_c")
+    if vitamin_c:
+        collection.update_one(
+            {"_id": vitamin_c.id},
+            {"$setOnInsert": {**vitamin_c.model_dump(), "_id": vitamin_c.id}},
+            upsert=True,
+        )
+        collection.update_one(
+            {"_id": vitamin_c.id},
+            {"$addToSet": {"substitutes": {"$each": vitamin_c.substitutes}}},
+        )
+    # Repair known bad aliases from earlier resolver runs. Keep this
+    # idempotent so existing Mongo-backed installs receive the same cleanup
+    # as installs seeded from ingredients.json.
+    collection.update_one(
+        {
+            "_id": "giant_baked_beans",
+            "aliases": {"$in": [
+                "Giant Baked Beans with Ham and Peanuts",
+                "Giant Baked Beans, Giant Baked Beans, Giant Baked Beans with Ham and Peanuts",
+            ]},
+        },
+        {"$set": {"aliases": ["Giant baked beans"], "allergens": []}},
+    )
+    collection.update_one(
+        {
+            "_id": "trader_joe_s_pico_de_gallo",
+            "aliases": {"$in": [
+                "southwestern chopped ingredients",
+                "chopped salad with southwestern flavors and chopped ingredients with southwestern flavors and chopped ingredients",
+            ]},
+        },
+        {"$set": {"aliases": [
+            "Trader Joe's Pico de Gallo",
+            "pico de gallo",
+            "texas pico de gallo",
+            "chopped pico de gallo",
+            "southwestern pico de gallo",
+            "mixed pico de gallo",
+        ]}},
+    )
+    collection.update_one(
+        {
+            "_id": "southwestern_mixed_chopped_salad_2",
+            "aliases": {"$in": [
+                "Southwestern Mixed Chopped Ingredients and Flavors with Southwestern Flavors and Chopped Ingredients with Southwestern Flavors and Chopped Ingredients",
+                "Chopped Salad with Southwestern Mixed Ingredients and Flavors with Southwestern Flavors and Chopped Ingredients with Southwestern Flavors and Chopped Ingredients",
+            ]},
+        },
+        {"$set": {"aliases": [
+            "Southwestern Mixed Chopped Salad",
+            "Southwestern Mixed Salad",
+            "Chopped Southwestern Salad",
+            "Mixed Southwestern Salad",
+            "Southwestern Salad",
+            "Chopped Salad with Southwestern Flavors",
+            "Southwestern Style Chopped Salad",
+            "Southwestern Chopped Salad",
+            "Mixed Southwestern Chopped Salad",
+        ]}},
+    )
     return collection
 
 

@@ -1619,15 +1619,9 @@
   {
     "id": "giant_baked_beans",
     "aliases": [
-      "Giant baked beans",
-      "Giant Baked Beans, Giant Baked Beans, Giant Baked Beans with Ham and Peanuts",
-      "Giant Baked Beans with Ham and Peanuts",
-      "Giant Baked Beans with Ham and Peanuts, Giant Baked Beans with Ham and Peanuts, Giant Baked Beans with Ham and Peanuts, Giant Baked Beans with Ham and Peanuts",
-      "Giant Baked Beans with Ham and Peanuts, Giant Baked Beans with Ham and Peanuts, Giant Baked Beans with Ham and Peanuts, Giant Baked Beans with Ham and Peanuts, Giant Baked Beans with Ham and Peanuts"
+      "Giant baked beans"
     ],
-    "allergens": [
-      "peanut"
-    ],
+    "allergens": [],
     "pantry_staple": false,
     "substitutes": [],
     "category": "side_dish",
@@ -3728,41 +3722,7 @@
       "Chopped Salad with Southwestern Flavors",
       "Southwestern Style Chopped Salad",
       "Southwestern Chopped Salad",
-      "Mixed Southwestern Chopped Salad",
-      "Southwestern Salad with Chopped Ingredients",
-      "Southwestern Chopped Salad with Mixed Ingredients",
-      "Chopped Mixed Southwestern Salad",
-      "Southwestern Style Salad with Chopped Ingredients",
-      "Mixed Chopped Salad with Southwestern Flavors",
-      "Southwestern Mixed Salad with Chopped Ingredients",
-      "Southwestern Chopped Salad with Mixed Flavors",
-      "Chopped Salad with Southwestern Mixed Ingredients",
-      "Southwestern Mixed Chopped Ingredients Salad",
-      "Mixed Chopped Southwestern Salad",
-      "Mixed Chopped Southwestern Ingredients Salad",
-      "Chopped Salad with Southwestern Ingredients",
-      "Southwestern Chopped Ingredients Salad",
-      "Chopped Southwestern Ingredients Salad",
-      "Southwestern Mixed Chopped Ingredients Salad with Southwestern Flavors",
-      "Mixed Chopped Southwestern Ingredients Salad with Southwestern Flavors",
-      "Southwestern Mixed Chopped Ingredients Salad with Chopped Ingredients",
-      "Mixed Chopped Southwestern Salad with Southwestern Flavors",
-      "Chopped Salad with Southwestern Mixed Ingredients and Flavors",
-      "Southwestern Mixed Chopped Ingredients and Flavors Salad",
-      "Mixed Chopped Southwestern Ingredients and Flavors Salad",
-      "Southwestern Mixed Chopped Ingredients and Flavors",
-      "Southwestern Mixed Chopped Ingredients with Flavors",
-      "Mixed Chopped Southwestern Ingredients with Flavors",
-      "Southwestern Mixed Chopped Ingredients and Flavors with Chopped Ingredients",
-      "Chopped Salad with Southwestern Mixed Ingredients and Flavors with Chopped Ingredients",
-      "Southwestern Mixed Chopped Ingredients and Flavors with Southwestern Flavors",
-      "Mixed Chopped Southwestern Ingredients and Flavors with Southwestern Flavors",
-      "Southwestern Mixed Chopped Ingredients and Flavors with Southwestern Flavors and Chopped Ingredients",
-      "Chopped Salad with Southwestern Mixed Ingredients and Flavors with Southwestern Flavors and Chopped Ingredients",
-      "Southwestern Mixed Chopped Ingredients and Flavors with Southwestern Flavors and Chopped Ingredients with Southwestern Flavors",
-      "Mixed Chopped Southwestern Ingredients and Flavors with Southwestern Flavors and Chopped Ingredients with Southwestern Flavors",
-      "Southwestern Mixed Chopped Ingredients and Flavors with Southwestern Flavors and Chopped Ingredients with Southwestern Flavors and Chopped Ingredients",
-      "Chopped Salad with Southwestern Mixed Ingredients and Flavors with Southwestern Flavors and Chopped Ingredients with Southwestern Flavors and Chopped Ingredients"
+      "Mixed Southwestern Chopped Salad"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -4355,14 +4315,7 @@
       "texas pico de gallo",
       "chopped pico de gallo",
       "southwestern pico de gallo",
-      "mixed pico de gallo",
-      "southwestern chopped pico de gallo",
-      "southwestern chopped ingredients",
-      "southwestern flavors",
-      "mixed chopped southwestern ingredients and flavors",
-      "southwestern mixed ingredients and flavors",
-      "chopped salad with southwestern mixed ingredients and flavors",
-      "chopped salad with southwestern flavors and chopped ingredients with southwestern flavors and chopped ingredients"
+      "mixed pico de gallo"
     ],
     "allergens": [],
     "pantry_staple": false,
@@ -4537,6 +4490,20 @@
     "substitutes": [],
     "category": null,
     "status": "draft"
+  },
+  {
+    "id": "vitamin_c",
+    "aliases": [
+      "Vitamin C"
+    ],
+    "allergens": [],
+    "pantry_staple": false,
+    "substitutes": [
+      "lemon_juice",
+      "white_vinegar"
+    ],
+    "category": "acid",
+    "status": "reviewed"
   },
   {
     "id": "vegan_kale",

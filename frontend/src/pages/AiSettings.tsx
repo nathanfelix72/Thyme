@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { apiFetch } from "../lib/api";
+import { SettingsTabs } from "../components/SettingsTabs";
 
 type Provider = "ollama" | "openai" | "anthropic";
 
@@ -171,13 +172,14 @@ export function AiSettings() {
 
   return (
     <section className="home">
+      <SettingsTabs active="ai" />
       <p className="eyebrow">Account · BYOK</p>
       <h1>AI settings</h1>
       <p className="lede">
         Keys are per Cognito account (encrypted at rest). Use Ollama locally or
         paste your own OpenAI / Anthropic / Tavily keys — other users never see
-        them. Allergy excludes and theme live on{" "}
-        <Link to="/profile">Profile</Link>.
+        them. Preferences and theme live under{" "}
+        <Link to="/profile?tab=preferences">Preferences</Link>.
       </p>
 
       <form className="settings-form" onSubmit={onSave}>

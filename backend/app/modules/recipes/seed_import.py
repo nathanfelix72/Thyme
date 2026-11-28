@@ -58,6 +58,7 @@ def import_seed_catalog(
     *,
     store: RecipeStore | None = None,
     on_progress: ProgressFn = None,
+    replace_existing: bool = False,
 ) -> list[Recipe]:
     store = store or get_recipe_store()
     rows = list(csv.DictReader(CSV_PATH.read_text(encoding="utf-8").splitlines()))
@@ -104,6 +105,33 @@ def import_seed_catalog(
                 }
             )
 
+    if replace_existing:
+        existing = store.list_for_user(user_id)
+        recipe_ids = [recipe.recipe_id for recipe in existing]
+        delete_many = getattr(store, "delete_many", None)
+        if callable(delete_many):
+            delete_many(user_id, recipe_ids)
+        else:
+            for recipe_id in recipe_ids:
+                store.delete(user_id, recipe_id)
+        from app.modules.rag.index import delete_from_index_many
+
+        delete_from_index_many(user_id, recipe_ids)
     store.put_many(recipes)
     _index_many(user_id, recipes)
     return recipes
+
+
+def reseed_recipe_database(
+    user_id: str,
+    *,
+    store: RecipeStore | None = None,
+    on_progress: ProgressFn = None,
+) -> list[Recipe]:
+    """Replace this user's recipe library with the bundled starter catalog."""
+    return import_seed_catalog(
+        user_id,
+        store=store,
+        on_progress=on_progress,
+        replace_existing=True,
+    )

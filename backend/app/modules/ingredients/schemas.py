@@ -9,7 +9,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-Status = Literal["draft", "reviewed"]
+Status = Literal["draft", "reviewed", "ai_normalized"]
 
 
 class IngredientEntry(BaseModel):
@@ -17,6 +17,8 @@ class IngredientEntry(BaseModel):
     aliases: list[str] = Field(default_factory=list)
     allergens: list[str] = Field(default_factory=list)
     pantry_staple: bool = False
+    # Ingredient IDs for known substitutes. Existing hand-entered names remain
+    # readable; new AI-normalized links use canonical IDs.
     substitutes: list[str] = Field(default_factory=list)
     category: str | None = None
     # Missing/None on older rows means "reviewed" — see recipes/bootstrap.py.

@@ -28,6 +28,8 @@ class RecipeStore(Protocol):
 
     def delete(self, user_id: str, recipe_id: str) -> bool: ...
 
+    def delete_many(self, user_id: str, recipe_ids: list[str]) -> int: ...
+
 
 class LocalRecipeStore:
     """Laptop store — one JSON file per user."""
@@ -85,6 +87,16 @@ class LocalRecipeStore:
         del data[recipe_id]
         self._write(user_id, data)
         return True
+
+    def delete_many(self, user_id: str, recipe_ids: list[str]) -> int:
+        data = self._read(user_id)
+        existing = [recipe_id for recipe_id in recipe_ids if recipe_id in data]
+        if not existing:
+            return 0
+        for recipe_id in existing:
+            del data[recipe_id]
+        self._write(user_id, data)
+        return len(existing)
 
 
 def _to_dynamo(value: Any) -> Any:
@@ -159,6 +171,14 @@ class MongoRecipeStore:
         result = self._collection.delete_one({"_id": recipe_id, "user_id": user_id})
         return result.deleted_count > 0
 
+    def delete_many(self, user_id: str, recipe_ids: list[str]) -> int:
+        if not recipe_ids:
+            return 0
+        result = self._collection.delete_many(
+            {"_id": {"$in": recipe_ids}, "user_id": user_id}
+        )
+        return int(result.deleted_count)
+
 
 class DynamoRecipeStore:
     """AWS store — DynamoDB table thyme-recipes."""
@@ -205,6 +225,12 @@ class DynamoRecipeStore:
             return False
         self._table.delete_item(Key={"user_id": user_id, "recipe_id": recipe_id})
         return True
+
+    def delete_many(self, user_id: str, recipe_ids: list[str]) -> int:
+        deleted = 0
+        for recipe_id in recipe_ids:
+            deleted += int(self.delete(user_id, recipe_id))
+        return deleted
 
 
 def get_recipe_store() -> RecipeStore:

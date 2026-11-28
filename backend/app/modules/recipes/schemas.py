@@ -11,12 +11,25 @@ Difficulty = Literal["easy", "medium", "hard"]
 RecipeSource = Literal["upload", "web"]
 
 
-class Ingredient(BaseModel):
-    """Legacy optional structured ingredient — not required for ingest."""
+class IngredientAlternative(BaseModel):
+    """A recipe-specific, normalized substitute for one ingredient."""
 
     name: str
     quantity: str | None = None
     unit: str | None = None
+    ingredient_id: str | None = None
+
+
+class Ingredient(BaseModel):
+    """Normalized ingredient identity plus source quantities and options."""
+
+    name: str
+    quantity: str | None = None
+    unit: str | None = None
+    alternate_quantity: str | None = None
+    alternate_unit: str | None = None
+    preparation: str | None = None
+    alternatives: list[IngredientAlternative] = Field(default_factory=list)
     # Resolved against recipes/data/ingredients.json (see ingredients.py). None
     # means the name/line didn't match the controlled vocabulary — tracked in
     # needs_check below rather than silently treated as allergen-free.
@@ -38,8 +51,8 @@ class Recipe(BaseModel):
     ingredient_keywords: list[str] = Field(default_factory=list)
     # Optional / usually empty — kept for backward compatibility with stored items
     ingredients: list[Ingredient] = Field(default_factory=list)
-    # Resolved ids (deduped) for the above, plus the allergen union read off
-    # the ingredients table — never inferred by the LLM. See ingredients.py.
+    # Resolved ids (deduped) for main ingredients and their explicit
+    # alternatives, plus the allergen union read off the catalog/rules.
     ingredient_ids: list[str] = Field(default_factory=list)
     allergens: list[str] = Field(default_factory=list)
     needs_check: list[str] = Field(default_factory=list)
@@ -133,14 +146,28 @@ class RecipeSegmentBatch(BaseModel):
     recipes: list[RecipeSegment] = Field(default_factory=list)
 
 
+class IngredientAlternativeDraft(BaseModel):
+    name: str
+    quantity: str | None = None
+    unit: str | None = None
+
+
 class LlmIngredient(BaseModel):
-    """with_structured_output target — deliberately missing ingredient_id/
-    category/allergens. Those are resolved by code against the ingredients
-    table afterward; the LLM only ever supplies a name."""
+    """AI normalization output. IDs, catalog categories, and allergens are
+    resolved or validated in code after the model returns this draft."""
 
     name: str
     quantity: str | None = None
     unit: str | None = None
+    alternate_quantity: str | None = None
+    alternate_unit: str | None = None
+    preparation: str | None = None
+    category: str | None = None
+    alternatives: list[IngredientAlternativeDraft] = Field(default_factory=list)
+
+
+class LlmIngredientBatch(BaseModel):
+    ingredients: list[LlmIngredient] = Field(default_factory=list)
 
 
 class WebRecipeClean(BaseModel):

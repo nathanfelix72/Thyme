@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { CSSProperties, FormEvent } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { apiFetch } from "../../lib/api";
+import { SettingsTabs } from "../../components/SettingsTabs";
 import { AuthGate } from "../rag/AuthGate";
 
 type GoogleStatus = {
@@ -224,7 +225,7 @@ function timedEventStyle(layout: TimedLayout): CSSProperties {
   };
 }
 
-export function CalendarPage() {
+export function CalendarPage({ integrationsOnly = false }: { integrationsOnly?: boolean }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [status, setStatus] = useState<GoogleStatus | null>(null);
   const [week, setWeek] = useState<WeekPlan | null>(null);
@@ -244,6 +245,7 @@ export function CalendarPage() {
   const todayIso = useMemo(() => toIsoDate(new Date()), []);
 
   useEffect(() => {
+    if (integrationsOnly) return;
     let cancelled = false;
     apiFetch("/api/settings")
       .then(async (res) => {
@@ -277,7 +279,7 @@ export function CalendarPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [integrationsOnly]);
 
   const load = useCallback(async () => {
     setBusy(true);
@@ -296,21 +298,23 @@ export function CalendarPage() {
       setStatus(nextStatus);
       setShowSetup(!nextStatus.configured);
 
-      const weekRes = await apiFetch(
-        `/api/calendar/week?start=${encodeURIComponent(startIso)}`,
-      );
-      if (!weekRes.ok) {
-        const body = await weekRes.json().catch(() => null);
-        throw new Error(body?.detail || (await weekRes.text()));
+      if (!integrationsOnly) {
+        const weekRes = await apiFetch(
+          `/api/calendar/week?start=${encodeURIComponent(startIso)}`,
+        );
+        if (!weekRes.ok) {
+          const body = await weekRes.json().catch(() => null);
+          throw new Error(body?.detail || (await weekRes.text()));
+        }
+        setWeek((await weekRes.json()) as WeekPlan);
       }
-      setWeek((await weekRes.json()) as WeekPlan);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load calendar");
       setShowSetup(true);
     } finally {
       setBusy(false);
     }
-  }, [startIso]);
+  }, [integrationsOnly, startIso]);
 
   useEffect(() => {
     void load();
@@ -481,16 +485,21 @@ export function CalendarPage() {
   const gridHeight = (DAY_END_HOUR - DAY_START_HOUR) * PX_PER_HOUR;
 
   return (
-    <AuthGate eyebrow="02 · Plan" title="Plan">
-      <section className="page-panel plan-page">
-        <p className="eyebrow">02 · Plan</p>
-        <h1>Plan</h1>
+    <AuthGate
+      eyebrow={integrationsOnly ? "Settings · Integrations" : "02 · Plan"}
+      title={integrationsOnly ? "Calendar integrations" : "Plan"}
+    >
+      <section className={integrationsOnly ? "home plan-page calendar-integrations-page" : "page-panel plan-page"}>
+        {integrationsOnly ? <SettingsTabs active="calendar" /> : null}
+        <p className="eyebrow">{integrationsOnly ? "Settings · Integrations" : "02 · Plan"}</p>
+        <h1>{integrationsOnly ? "Calendar integrations" : "Plan"}</h1>
         <p className="lede">
-          Your Google calendars for the week — read-only for now. Meal planning
-          comes later.
+          {integrationsOnly
+            ? "Connect Google Calendar to bring your schedule into Thyme."
+            : "Your week at a glance. Connect a calendar from Calendar integrations to see your schedule here."}
         </p>
 
-        {setupVisible && (
+        {integrationsOnly && setupVisible && (
           <div className="plan-setup" id="google-setup">
             <h2>One-time Google setup</h2>
             <p>
@@ -585,72 +594,100 @@ export function CalendarPage() {
         )}
 
         <div className="plan-toolbar">
-          <div className="plan-week-nav">
-            <button
-              type="button"
-              className="text-btn"
-              disabled={busy}
-              onClick={() => setWeekStart((d) => addDays(d, -7))}
-            >
-              ← Prev
-            </button>
-            <span className="plan-week-label">
-              Week of {formatDayHeading(startIso)}
-            </span>
-            <button
-              type="button"
-              className="text-btn"
-              disabled={busy}
-              onClick={() => setWeekStart((d) => addDays(d, 7))}
-            >
-              Next →
-            </button>
-            <button
-              type="button"
-              className="text-btn"
-              disabled={busy}
-              onClick={() => setWeekStart(sundayOf(new Date()))}
-            >
-              Today
-            </button>
-          </div>
-
-          <div className="settings-actions">
-            {!connected ? (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void onConnect()}
-              >
-                Connect Google Calendar
-              </button>
+          {integrationsOnly ? (
+            <div className="settings-actions calendar-integration-actions">
+              {!connected ? (
+                <button
+                  type="button"
+                  disabled={busy || !configured}
+                  onClick={() => void onConnect()}
+                >
+                  Connect Google Calendar
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="text-btn danger"
+                  disabled={busy}
+                  onClick={() => void onDisconnect()}
+                >
+                  Disconnect Google Calendar
+                </button>
+              )}
+              {!setupVisible && (
+                <button
+                  type="button"
+                  className="text-btn"
+                  disabled={busy}
+                  onClick={() => setShowSetup(true)}
+                >
+                  Edit Google app setup
+                </button>
+              )}
+            </div>
+          ) : (
+            connected ? (
+              <>
+              <div className="plan-week-nav">
+                <button
+                  type="button"
+                  className="text-btn"
+                  disabled={busy}
+                  onClick={() => setWeekStart((d) => addDays(d, -7))}
+                >
+                  ← Prev
+                </button>
+                <span className="plan-week-label">
+                  Week of {formatDayHeading(startIso)}
+                </span>
+                <button
+                  type="button"
+                  className="text-btn"
+                  disabled={busy}
+                  onClick={() => setWeekStart((d) => addDays(d, 7))}
+                >
+                  Next →
+                </button>
+                <button
+                  type="button"
+                  className="text-btn"
+                  disabled={busy}
+                  onClick={() => setWeekStart(sundayOf(new Date()))}
+                >
+                  Today
+                </button>
+              </div>
+              <Link className="plan-manage-integration" to="/calendar-integrations">
+                Manage calendar integration <span aria-hidden="true">→</span>
+              </Link>
+              </>
             ) : (
-              <button
-                type="button"
-                className="text-btn danger"
-                disabled={busy}
-                onClick={() => void onDisconnect()}
+              <Link
+                className="plan-manage-integration is-primary"
+                to="/calendar-integrations"
               >
-                Disconnect
-              </button>
-            )}
-            {!setupVisible && (
-              <button
-                type="button"
-                className="text-btn"
-                disabled={busy}
-                onClick={() => setShowSetup(true)}
-              >
-                One-time Google setup
-              </button>
-            )}
-          </div>
+                Manage calendar integration <span aria-hidden="true">→</span>
+              </Link>
+            )
+          )}
         </div>
 
-        {configured && !connected && !setupVisible && (
+        {integrationsOnly && !configured && (
           <p className="plan-connected-hint">
-            Click Connect, choose your Google account, and allow calendar
-            access.
+            Save the one-time Google app setup above to enable calendar connection.
+          </p>
+        )}
+
+        {integrationsOnly && configured && !connected && !setupVisible && (
+          <p className="plan-connected-hint">
+            {integrationsOnly ? (
+              "Click Connect, choose your Google account, and allow calendar access."
+            ) : (
+              <>
+                Your calendar isn’t connected yet. Set it up under{" "}
+                <Link to="/calendar-integrations">Calendar integrations</Link>.
+              </>
+            )}
           </p>
         )}
 
@@ -661,7 +698,7 @@ export function CalendarPage() {
           </p>
         )}
 
-        {calendarLegend.length > 0 && (
+        {!integrationsOnly && calendarLegend.length > 0 && (
           <div className="plan-legend-block">
             <p className="plan-legend-hint">
               Click a calendar to mark it inactive — stays saved on your profile
@@ -691,7 +728,7 @@ export function CalendarPage() {
         {error && <p className="inline-notice">{error}</p>}
         {busy && !week && <p className="settings-status">Loading…</p>}
 
-        {connected && week && (
+        {!integrationsOnly && connected && week && (
           <div className="plan-timetable">
             <div className="plan-timetable-head">
               <div className="plan-time-gutter" />

@@ -70,6 +70,7 @@ def ingest_upload(
     data: bytes,
     store: RecipeStore | None = None,
     on_progress: ProgressFn = None,
+    persist: bool = True,
 ) -> list[Recipe]:
     """Parse an uploaded file: verbatim segments + metadata columns."""
     store = store or get_recipe_store()
@@ -115,8 +116,9 @@ def ingest_upload(
                 "percent": 92,
             }
         )
-    store.put_many(recipes)
-    _index_many(user_id, recipes)
+    if persist:
+        store.put_many(recipes)
+        _index_many(user_id, recipes)
     return recipes
 
 
@@ -127,6 +129,7 @@ def ingest_pasted_text(
     source_doc: str = "paste.txt",
     store: RecipeStore | None = None,
     on_progress: ProgressFn = None,
+    persist: bool = True,
 ) -> list[Recipe]:
     store = store or get_recipe_store()
     pairs = normalize_document(
@@ -142,8 +145,9 @@ def ingest_pasted_text(
         )
         for seg, meta in pairs
     ]
-    store.put_many(recipes)
-    _index_many(user_id, recipes)
+    if persist:
+        store.put_many(recipes)
+        _index_many(user_id, recipes)
     return recipes
 
 
@@ -154,6 +158,7 @@ def ingest_from_url(
     text: str,
     store: RecipeStore | None = None,
     on_progress: ProgressFn = None,
+    persist: bool = True,
 ) -> list[Recipe]:
     """Normalize text already fetched from a single recipe page (see recipes/web.py)."""
     store = store or get_recipe_store()
@@ -170,8 +175,9 @@ def ingest_from_url(
         )
         for seg, meta in pairs
     ]
-    store.put_many(recipes)
-    _index_many(user_id, recipes)
+    if persist:
+        store.put_many(recipes)
+        _index_many(user_id, recipes)
     return recipes
 
 
@@ -340,6 +346,22 @@ def update_recipe(
                         if payload.get("unit")
                         else None
                     ),
+                    "alternate_quantity": (
+                        str(payload["alternate_quantity"]).strip()[:40]
+                        if payload.get("alternate_quantity")
+                        else None
+                    ),
+                    "alternate_unit": (
+                        str(payload["alternate_unit"]).strip()[:40]
+                        if payload.get("alternate_unit")
+                        else None
+                    ),
+                    "preparation": (
+                        str(payload["preparation"]).strip()[:120]
+                        if payload.get("preparation")
+                        else None
+                    ),
+                    "alternatives": payload.get("alternatives") or [],
                 }
             )
         resolved, ingredient_ids, allergens, needs_check = _resolve_web_ingredients(
