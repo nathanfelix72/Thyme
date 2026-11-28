@@ -271,3 +271,61 @@ def derive_allergens(
         allergens.update(table[ingredient_id].get("allergens", []))
 
     return ingredient_ids, sorted(allergens), needs_check
+
+
+# Quantity/unit/container/filler tokens stripped one at a time, leading-edge
+# only, until nothing more matches — handles stacked cases like
+# "to 3 cups cooked" or "2 packages (8 oz each)" that a single pass misses.
+# Used to derive a clean candidate ingredient *name* from a raw line (for
+# the AI-resolution agent and the starter-catalog import); matching against
+# the table itself is handled separately by match_ingredient_line/
+# resolve_ingredient_id above.
+_LEADING_TOKEN = re.compile(
+    r"^(?:"
+    r"[\d\s/.\-–—¼½¾⅓⅔⅛⅜⅝⅞]+"
+    r"|about|approx(?:imately)?|roughly|to|of|or|plus|extra|more|needed"
+    r"|cups?|tablespoons?|tbsps?|teaspoons?|tsps?|ounces?|oz|pounds?|lbs?"
+    r"|grams?|g|kg|ml|liters?|cloves?|pinch(?:es)?|packets?|packages?"
+    r"|cans?|bags?|boxes?|jars?|sticks?|sprigs?|bunch(?:es)?|handfuls?"
+    r"|containers?|heads?|slices?"
+    r")\b\.?,?\s*",
+    re.IGNORECASE,
+)
+
+# Candidates that are ONLY a prep/state word, not an ingredient, once
+# cleaned — broader than SAFE_MODIFIER_WORDS above since it also rejects
+# color/type words ("black", "natural") when they're the *entire* name,
+# which is a different situation than stripping them out of a longer name.
+_PREP_STOPLIST = {
+    "boneless", "skinless", "cooked", "chopped", "diced", "minced", "grated",
+    "shredded", "crushed", "melted", "softened", "sliced", "toasted",
+    "natural", "black", "glaze", "fresh", "frozen", "dried", "canned", "raw",
+    "peeled", "trimmed", "divided", "optional", "additional", "taste",
+    "warm", "cold", "hot", "large", "small", "medium", "whole", "ground",
+    "packed", "room", "temperature", "finely", "coarsely", "thinly", "lightly",
+}
+
+
+def extract_core_name(line: str) -> str:
+    """Best-effort "just the ingredient" from a raw line, for grouping
+    near-duplicate lines like "2 cups flour" and "1 cup flour" together."""
+    text = re.sub(r"\([^)]*\)", "", line)
+    text = text.split(",")[0]
+    previous = None
+    while previous != text:
+        previous = text
+        text = _LEADING_TOKEN.sub("", text).strip()
+    return text.lower().strip()
+
+
+def is_valid_candidate(name: str) -> bool:
+    """Rejects empty names, bare prep/state words, and anything with a
+    leftover digit (a sign the cleaner didn't fully strip a quantity)."""
+    if not name or name in _PREP_STOPLIST:
+        return False
+    return not any(char.isdigit() for char in name)
+
+
+def to_id(name: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+    return slug or "unknown"

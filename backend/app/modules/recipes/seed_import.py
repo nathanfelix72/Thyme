@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from app.modules.recipes.bootstrap import extract_core_name, is_valid_candidate
+from app.modules.recipes.ingredients import extract_core_name, is_valid_candidate
 from app.modules.recipes.normalize import (
     _ingredient_table_and_patterns,
     _match_ingredient_text,

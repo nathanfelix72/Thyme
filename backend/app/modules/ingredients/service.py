@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from app.modules.ingredients.schemas import IngredientCreate, IngredientEntry, IngredientUpdate
 from app.modules.ingredients.store import get_ingredient_store
 from app.modules.recipes.allergen_rules import find_allergens
-from app.modules.recipes.bootstrap import to_id
+from app.modules.recipes.ingredients import to_id
 from app.modules.recipes.normalize import _match_ingredient_text, clear_ingredient_cache
 
 
