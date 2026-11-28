@@ -9,6 +9,7 @@ failure mode is an unresolved name, handled by needs_check instead.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
@@ -44,6 +45,18 @@ _UNIT_ALIASES = {
     "pinches": "pinch",
     "packet": "packet",
     "packets": "packet",
+    "milligram": "mg",
+    "milligrams": "mg",
+    "cans": "can",
+    "bags": "bag",
+    "boxes": "box",
+    "jars": "jar",
+    "sticks": "stick",
+    "bunches": "bunch",
+    "heads": "head",
+    "packages": "package",
+    "containers": "container",
+    "slices": "slice",
 }
 
 
@@ -53,6 +66,61 @@ def normalize_unit(unit: str | None) -> str | None:
         return None
     cleaned = unit.strip().lower()
     return _UNIT_ALIASES.get(cleaned, cleaned)
+
+
+# Canonical spellings a unit can normalize to — used to recognize a unit
+# word in split_quantity_unit_name without accepting arbitrary words
+# (e.g. "flour" after a number shouldn't be mistaken for a unit).
+_CANONICAL_UNITS = set(_UNIT_ALIASES.values())
+
+_UNICODE_FRACTIONS = "¼½¾⅓⅔⅛⅜⅝⅞"
+
+# A single number: "2", "2.5", "1/2", "1 1/2", or a unicode fraction.
+_NUMBER = (
+    rf"\d+\s+\d+/\d+"  # mixed: "1 1/2"
+    rf"|\d+\s*/\s*\d+"  # fraction: "1/2"
+    rf"|\d+(?:\.\d+)?"  # plain/decimal: "2", "2.5"
+    rf"|[{_UNICODE_FRACTIONS}]"
+)
+# Optional range: "2-3", "2 to 3", "2–3".
+_QUANTITY_RE = re.compile(
+    rf"^\s*(?P<qty>(?:{_NUMBER})(?:\s*(?:-|–|to)\s*(?:{_NUMBER}))?)\s*"
+)
+_UNIT_WORD_RE = re.compile(r"^([A-Za-z]+)\.?\s*")
+_LEADING_OF_RE = re.compile(r"^(?:of\s+)+", re.IGNORECASE)
+_LEADING_PAREN_RE = re.compile(r"^\(([^)]*)\)\s*")
+
+
+def split_quantity_unit_name(line: str) -> tuple[str | None, str | None, str]:
+    """Pure-regex split of a raw ingredient line into (quantity, unit, name)
+    — no LLM call. "2 cups flour, sifted" -> ("2", "cup", "flour, sifted").
+    Falls back to (None, None, line) when the line doesn't start with a
+    recognizable number (e.g. "salt to taste", "a pinch of cumin")."""
+    text = line.strip()
+    match = _QUANTITY_RE.match(text)
+    if not match:
+        return None, None, text
+
+    quantity = match.group("qty").strip()
+    rest = text[match.end():]
+
+    # "2 (15 oz) cans black beans" — fold the clarifying parenthetical into
+    # quantity so the unit word after it ("cans") is still found.
+    paren_match = _LEADING_PAREN_RE.match(rest)
+    if paren_match:
+        quantity = f"{quantity} ({paren_match.group(1).strip()})"
+        rest = rest[paren_match.end():]
+
+    unit: str | None = None
+    unit_match = _UNIT_WORD_RE.match(rest)
+    if unit_match:
+        candidate = normalize_unit(unit_match.group(1))
+        if candidate in _CANONICAL_UNITS:
+            unit = candidate
+            rest = rest[unit_match.end():]
+
+    rest = _LEADING_OF_RE.sub("", rest.strip()).strip(" ,")
+    return quantity, unit, rest or text
 
 
 def load_ingredient_entries(path: Path | None = None) -> list[dict]:

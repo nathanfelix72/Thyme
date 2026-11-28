@@ -11,7 +11,11 @@ from typing import Any, Callable
 from pydantic import BaseModel
 
 from app.modules.recipes.allergen_rules import find_allergens
-from app.modules.recipes.ingredients import load_ingredient_table, resolve_ingredient_id
+from app.modules.recipes.ingredients import (
+    load_ingredient_table,
+    resolve_ingredient_id,
+    split_quantity_unit_name,
+)
 from app.modules.recipes.matcher import build_patterns, match_ingredient_line
 from app.modules.recipes.schemas import (
     Ingredient,
@@ -606,7 +610,16 @@ def _resolve_ingredient_lines(
             needs_check.append(f"ingredients[{index}]: {line!r} did not match the ingredient table")
         else:
             ingredient_ids.add(ingredient_id)
-        ingredients.append(Ingredient(name=line[:120], ingredient_id=ingredient_id, category=category))
+        quantity, unit, name = split_quantity_unit_name(line)
+        ingredients.append(
+            Ingredient(
+                name=(name or line)[:120],
+                quantity=quantity,
+                unit=unit,
+                ingredient_id=ingredient_id,
+                category=category,
+            )
+        )
 
     return ingredients, sorted(ingredient_ids), sorted(allergens), needs_check
 
