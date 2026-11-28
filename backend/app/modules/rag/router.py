@@ -1,108 +1,47 @@
-"""RAG chatbot API stubs.
+"""Filter-driven recipe search API (non-agentic)."""
 
-Next sprint: chat that retrieves from user-uploaded recipes.
-LLM calls should go through shared.llm + settings BYOK (see /api/settings).
-"""
+from __future__ import annotations
 
-from fastapi import APIRouter, Depends
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, HTTPException
 
-from app.modules.rag.find import run_find
+from app.modules.rag.schemas import (
+    IndexRequest,
+    IndexResponse,
+    SearchRequest,
+    SearchResponse,
+)
+from app.modules.rag.service import reindex_recipe, search
 from app.modules.shared.auth import get_current_user_id
 from app.modules.shared.schemas import StubStatus
 
 router = APIRouter(prefix="/api/rag", tags=["rag"])
 
 
-class ChatRequest(BaseModel):
-    message: str
-
-
-class FindRequest(BaseModel):
-    question: str
-
-
-class FindCandidate(BaseModel):
-    id: str
-    title: str
-    total_time_minutes: int | None
-    servings: int | None
-    unverified_line_count: int
-
-
-class FindPick(BaseModel):
-    recipe_id: str
-    reason: str
-
-
-class FindResponse(BaseModel):
-    total: int
-    after_filter: int
-    after_cap: int
-    candidates: list[FindCandidate]
-    picks: list[FindPick]
-    pick_path: str
-    filter_stats: dict[str, int]
-    timings_seconds: dict[str, float]
-    provider: str
-    model: str | None
-
-
 @router.get("", response_model=StubStatus)
 def rag_root() -> StubStatus:
     return StubStatus(
         module="rag",
-        detail="RAG chat + retrieval endpoints will live here.",
+        detail="Filter + semantic recipe search (POST /api/rag/search).",
     )
 
 
-@router.post("/chat", response_model=StubStatus)
-def chat(
-    _body: ChatRequest,
-    _user_id: str = Depends(get_current_user_id),
-) -> StubStatus:
-    # TODO: load user settings → build_chat_model → retrieve recipes → answer
-    return StubStatus(
-        module="rag",
-        detail="TODO: retrieve matching recipes and answer in plain language.",
-    )
+@router.post("/search", response_model=SearchResponse)
+def search_recipes(
+    body: SearchRequest,
+    user_id: str = Depends(get_current_user_id),
+) -> SearchResponse:
+    try:
+        return search(user_id, body)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.post("/find", response_model=FindResponse)
-def find(
-    body: FindRequest,
-    _user_id: str = Depends(get_current_user_id),
-) -> FindResponse:
-    # POC default: always ollama. Real version should pull provider/key from
-    # this user's saved settings (see /api/settings), same as /chat will.
-    result = run_find(body.question)
-    return FindResponse(
-        total=result.total,
-        after_filter=result.after_filter,
-        after_cap=result.after_cap,
-        candidates=[
-            FindCandidate(
-                id=r.id,
-                title=r.title,
-                total_time_minutes=r.total_time_minutes,
-                servings=r.servings,
-                unverified_line_count=r.unverified_line_count,
-            )
-            for r in result.candidates
-        ],
-        picks=[FindPick(recipe_id=p.recipe_id, reason=p.reason) for p in result.picks],
-        pick_path=result.pick_path,
-        filter_stats=result.filter_stats,
-        timings_seconds=result.timings_seconds,
-        provider=result.provider,
-        model=result.model,
-    )
-
-
-@router.post("/index", response_model=StubStatus)
-def index_recipe() -> StubStatus:
-    return StubStatus(
-        module="rag",
-        detail="TODO: embed + index a stored recipe for retrieval.",
-    )
-
+@router.post("/index", response_model=IndexResponse)
+def index_one(
+    body: IndexRequest,
+    user_id: str = Depends(get_current_user_id),
+) -> IndexResponse:
+    ok = reindex_recipe(user_id, body.recipe_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Recipe not found")
+    return IndexResponse(indexed=True, recipe_id=body.recipe_id)

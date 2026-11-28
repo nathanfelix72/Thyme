@@ -1,14 +1,24 @@
 import { fetchAuthSession } from "aws-amplify/auth";
 import { cognitoConfigured } from "./amplify";
 
-const apiBase = import.meta.env.VITE_API_BASE || "";
+/**
+ * Empty = same origin.
+ * Local Vite proxies /api → :8765. Production CloudFront routes /api/* → EC2.
+ */
+const apiBase = (import.meta.env.VITE_API_BASE as string | undefined)?.trim() || "";
+
+export function getApiBase(): string {
+  return apiBase;
+}
 
 export async function apiFetch(
   path: string,
   init: RequestInit = {},
 ): Promise<Response> {
   const headers = new Headers(init.headers || {});
-  if (!headers.has("Content-Type") && init.body) {
+  const isFormData =
+    typeof FormData !== "undefined" && init.body instanceof FormData;
+  if (!headers.has("Content-Type") && init.body && !isFormData) {
     headers.set("Content-Type", "application/json");
   }
 
@@ -20,7 +30,7 @@ export async function apiFetch(
         session.tokens?.idToken?.toString();
       if (token) headers.set("Authorization", `Bearer ${token}`);
     } catch {
-      // Not signed in — local API still accepts local-dev
+      // Not signed in
     }
   }
 

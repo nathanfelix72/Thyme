@@ -1,6 +1,2 @@
-import { ExtractDemo } from "./ExtractDemo";
-
-/** Next sprint: chat UI + recipe upload that hits /api/rag and /api/recipes. */
-export function RagPage() {
-  return <ExtractDemo />;
-}
+/** @deprecated Use FindPage — kept for any stale imports. */
+export { FindPage as RagPage } from "./FindPage";
