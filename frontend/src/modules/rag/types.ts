@@ -6,9 +6,19 @@ export type RecipeSummary = {
   total_time_minutes: number | null;
   cuisine: string | null;
   ingredient_keywords: string[];
+  allergens: string[];
   preview: string;
   source_doc: string | null;
   source_url: string | null;
+};
+
+export type RecipeIngredient = {
+  name: string;
+  quantity: string | null;
+  unit: string | null;
+  // Resolved against the ingredients table in code — never set by an LLM.
+  ingredient_id: string | null;
+  category: string | null;
 };
 
 export type Recipe = {
@@ -17,7 +27,10 @@ export type Recipe = {
   source: "upload" | "web";
   raw_text: string;
   ingredient_keywords: string[];
-  ingredients: { name: string; quantity: string | null; unit: string | null }[];
+  ingredients: RecipeIngredient[];
+  ingredient_ids: string[];
+  allergens: string[];
+  needs_check: string[];
   steps: string[];
   difficulty: "easy" | "medium" | "hard" | null;
   total_time_minutes: number | null;

@@ -8,10 +8,12 @@ from typing import Any, Callable
 
 from app.modules.recipes.extract import extract_text
 from app.modules.recipes.normalize import (
+    _resolve_web_ingredients,
     normalize_document,
     recipes_from_web_snippets as normalize_web,
 )
 from app.modules.recipes.schemas import (
+    Ingredient,
     Recipe,
     RecipeMetadata,
     RecipeSegment,
@@ -50,6 +52,9 @@ def _from_segment(
         tags=list(meta.tags),
         ingredient_keywords=list(meta.ingredient_keywords),
         ingredients=list(meta.ingredients),
+        ingredient_ids=list(meta.ingredient_ids),
+        allergens=list(meta.allergens),
+        needs_check=list(meta.needs_check),
         steps=list(meta.steps),
         source_url=source_url,
         source_doc=source_doc,
@@ -337,7 +342,13 @@ def update_recipe(
                     ),
                 }
             )
-        data["ingredients"] = cleaned_ings[:60]
+        resolved, ingredient_ids, allergens, needs_check = _resolve_web_ingredients(
+            [Ingredient.model_validate(item) for item in cleaned_ings]
+        )
+        data["ingredients"] = [ing.model_dump() for ing in resolved][:60]
+        data["ingredient_ids"] = ingredient_ids
+        data["allergens"] = allergens
+        data["needs_check"] = needs_check
         if "ingredient_keywords" not in updates and cleaned_ings:
             data["ingredient_keywords"] = _keywords_from_ingredients(
                 cleaned_ings, None

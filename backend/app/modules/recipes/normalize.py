@@ -5,10 +5,14 @@ from __future__ import annotations
 import json
 import logging
 import re
+from functools import lru_cache
 from typing import Any, Callable
 
 from pydantic import BaseModel
 
+from app.modules.recipes.allergen_rules import find_allergens
+from app.modules.recipes.ingredients import load_ingredient_table, resolve_ingredient_id
+from app.modules.recipes.matcher import build_patterns, match_ingredient_line
 from app.modules.recipes.schemas import (
     Ingredient,
     RecipeLocator,
@@ -516,6 +520,117 @@ def enrich_metadata(
     return meta
 
 
+_INGREDIENTS_HEADING_RE = re.compile(r"^\s*ingredients\s*:?\s*$", re.IGNORECASE)
+_NEXT_SECTION_RE = re.compile(
+    r"^\s*(instructions?|directions?|steps?|method|preparation)\s*:?\s*$",
+    re.IGNORECASE,
+)
+_BULLET_RE = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s*")
+
+
+def _slice_ingredient_lines(text: str) -> list[str]:
+    """Pure-regex ingredient-section slicer — no LLM. Finds an "Ingredients"
+    heading and collects lines until the next section heading or a blank
+    run, stripping bullet/number markers. Matches both the "Ingredients" /
+    "- line" shape typed recipes usually use and the shape clean_web_snippet
+    writes back into raw_text."""
+    lines = text.splitlines()
+    start = None
+    for i, line in enumerate(lines):
+        if _INGREDIENTS_HEADING_RE.match(line):
+            start = i + 1
+            break
+    if start is None:
+        return []
+
+    out: list[str] = []
+    blank_run = 0
+    for line in lines[start:]:
+        if _NEXT_SECTION_RE.match(line):
+            break
+        if not line.strip():
+            blank_run += 1
+            if blank_run >= 2:
+                break
+            continue
+        blank_run = 0
+        stripped = _BULLET_RE.sub("", line).strip()
+        if stripped:
+            out.append(stripped)
+    return out
+
+
+@lru_cache(maxsize=1)
+def _ingredient_table_and_patterns() -> tuple[dict[str, dict], list[tuple[re.Pattern, str, int]]]:
+    table = load_ingredient_table()
+    return table, build_patterns(table)
+
+
+def _match_ingredient_text(text: str, table: dict[str, dict]) -> str | None:
+    """Whole-name/alias match first (precise), then substring/regex match
+    against the line (handles "2 cups chicken broth" style raw lines)."""
+    ingredient_id = resolve_ingredient_id(text, table)
+    if ingredient_id:
+        return ingredient_id
+    _, patterns = _ingredient_table_and_patterns()
+    return match_ingredient_line(text, patterns)
+
+
+def _resolve_ingredient_lines(
+    lines: list[str],
+) -> tuple[list[Ingredient], list[str], list[str], list[str]]:
+    """Match each raw ingredient line against the controlled vocabulary
+    (recipes/data/ingredients.json). Allergens come only from the table plus
+    independent keyword rules (allergen_rules.find_allergens) — never from
+    an LLM. A line matching nothing is listed in needs_check rather than
+    assumed allergen-free."""
+    table, _ = _ingredient_table_and_patterns()
+    ingredients: list[Ingredient] = []
+    ingredient_ids: set[str] = set()
+    allergens: set[str] = set()
+    needs_check: list[str] = []
+
+    for index, line in enumerate(lines):
+        ingredient_id = _match_ingredient_text(line, table)
+        line_allergens = set(table[ingredient_id].get("allergens", [])) if ingredient_id else set()
+        line_allergens |= find_allergens(line)
+        allergens |= line_allergens
+        category = table[ingredient_id].get("category") if ingredient_id else None
+        if ingredient_id is None:
+            needs_check.append(f"ingredients[{index}]: {line!r} did not match the ingredient table")
+        else:
+            ingredient_ids.add(ingredient_id)
+        ingredients.append(Ingredient(name=line[:120], ingredient_id=ingredient_id, category=category))
+
+    return ingredients, sorted(ingredient_ids), sorted(allergens), needs_check
+
+
+def _resolve_web_ingredients(
+    ingredients: list[Ingredient],
+) -> tuple[list[Ingredient], list[str], list[str], list[str]]:
+    """Same resolution as _resolve_ingredient_lines, for ingredients already
+    split into name/quantity/unit by the web-clean LLM step."""
+    table, _ = _ingredient_table_and_patterns()
+    resolved: list[Ingredient] = []
+    ingredient_ids: set[str] = set()
+    allergens: set[str] = set()
+    needs_check: list[str] = []
+
+    for index, ing in enumerate(ingredients):
+        ingredient_id = _match_ingredient_text(ing.name, table)
+        line_allergens = set(table[ingredient_id].get("allergens", [])) if ingredient_id else set()
+        line_allergens |= find_allergens(ing.name)
+        allergens |= line_allergens
+        category = table[ingredient_id].get("category") if ingredient_id else None
+        if ingredient_id is None:
+            needs_check.append(f"ingredients[{index}]: {ing.name!r} did not match the ingredient table")
+        else:
+            ingredient_ids.add(ingredient_id)
+        resolved.append(ing.model_copy(update={"ingredient_id": ingredient_id, "category": category}))
+
+    return resolved, sorted(ingredient_ids), sorted(allergens), needs_check
+
+
 def metadata_from_rules(segment: RecipeSegment) -> RecipeMetadata:
     text = segment.raw_text or ""
     lower = text.lower()
@@ -564,6 +679,9 @@ def metadata_from_rules(segment: RecipeSegment) -> RecipeMetadata:
         if len(keywords) >= 12:
             break
 
+    lines = _slice_ingredient_lines(text)
+    ingredients, ingredient_ids, allergens, needs_check = _resolve_ingredient_lines(lines)
+
     return RecipeMetadata(
         difficulty=difficulty,  # type: ignore[arg-type]
         total_time_minutes=total_time,
@@ -571,6 +689,10 @@ def metadata_from_rules(segment: RecipeSegment) -> RecipeMetadata:
         cuisine=cuisine,
         ingredient_keywords=keywords,
         tags=[],
+        ingredients=ingredients,
+        ingredient_ids=ingredient_ids,
+        allergens=allergens,
+        needs_check=needs_check,
     )
 
 
@@ -758,6 +880,8 @@ def clean_web_snippet(
     if not keywords and ingredients:
         keywords = [ing.name.lower() for ing in ingredients[:12]]
 
+    ingredients, ingredient_ids, allergens, needs_check = _resolve_web_ingredients(ingredients)
+
     raw_text = _format_clean_raw_text(
         cleaned_title, ingredients, steps, source_url=source_url
     )
@@ -770,6 +894,9 @@ def clean_web_snippet(
         ingredient_keywords=keywords,
         tags=[],
         ingredients=ingredients,
+        ingredient_ids=ingredient_ids,
+        allergens=allergens,
+        needs_check=needs_check,
         steps=steps,
     )
     if on_progress:

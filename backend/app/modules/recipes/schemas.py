@@ -17,6 +17,11 @@ class Ingredient(BaseModel):
     name: str
     quantity: str | None = None
     unit: str | None = None
+    # Resolved against recipes/data/ingredients.json (see ingredients.py). None
+    # means the name/line didn't match the controlled vocabulary — tracked in
+    # needs_check below rather than silently treated as allergen-free.
+    ingredient_id: str | None = None
+    category: str | None = None
 
 
 class Recipe(BaseModel):
@@ -33,6 +38,11 @@ class Recipe(BaseModel):
     ingredient_keywords: list[str] = Field(default_factory=list)
     # Optional / usually empty — kept for backward compatibility with stored items
     ingredients: list[Ingredient] = Field(default_factory=list)
+    # Resolved ids (deduped) for the above, plus the allergen union read off
+    # the ingredients table — never inferred by the LLM. See ingredients.py.
+    ingredient_ids: list[str] = Field(default_factory=list)
+    allergens: list[str] = Field(default_factory=list)
+    needs_check: list[str] = Field(default_factory=list)
     steps: list[str] = Field(default_factory=list)
     source_url: str | None = None
     source_doc: str | None = None
@@ -78,6 +88,7 @@ class Recipe(BaseModel):
             total_time_minutes=self.total_time_minutes,
             cuisine=self.cuisine,
             ingredient_keywords=list(self.ingredient_keywords),
+            allergens=list(self.allergens),
             preview=preview,
             source_doc=self.source_doc,
             source_url=self.source_url,
@@ -92,6 +103,7 @@ class RecipeSummary(BaseModel):
     total_time_minutes: int | None = None
     cuisine: str | None = None
     ingredient_keywords: list[str] = Field(default_factory=list)
+    allergens: list[str] = Field(default_factory=list)
     preview: str = ""
     source_doc: str | None = None
     source_url: str | None = None
@@ -121,11 +133,21 @@ class RecipeSegmentBatch(BaseModel):
     recipes: list[RecipeSegment] = Field(default_factory=list)
 
 
+class LlmIngredient(BaseModel):
+    """with_structured_output target — deliberately missing ingredient_id/
+    category/allergens. Those are resolved by code against the ingredients
+    table afterward; the LLM only ever supplies a name."""
+
+    name: str
+    quantity: str | None = None
+    unit: str | None = None
+
+
 class WebRecipeClean(BaseModel):
     """Structured LLM output for noisy web recipe pages (Lab3-style)."""
 
     title: str = ""
-    ingredients: list[Ingredient] = Field(default_factory=list)
+    ingredients: list[LlmIngredient] = Field(default_factory=list)
     steps: list[str] = Field(default_factory=list)
     difficulty: Difficulty = "medium"
     total_time_minutes: int = 30
@@ -144,6 +166,9 @@ class RecipeMetadata(BaseModel):
     ingredient_keywords: list[str] = Field(default_factory=list)
     tags: list[str] = Field(default_factory=list)
     ingredients: list[Ingredient] = Field(default_factory=list)
+    ingredient_ids: list[str] = Field(default_factory=list)
+    allergens: list[str] = Field(default_factory=list)
+    needs_check: list[str] = Field(default_factory=list)
     steps: list[str] = Field(default_factory=list)
 
 
