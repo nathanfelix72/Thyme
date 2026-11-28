@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 
-from app.modules.recipes.schemas import Quantity
+from app.modules.recipes.preview_schemas import Quantity
 
 _QUANTITYLESS_PHRASES = {
     "to taste", "a pinch", "pinch", "pinches", "as needed", "as desired",

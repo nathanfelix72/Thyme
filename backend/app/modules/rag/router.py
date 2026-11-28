@@ -5,12 +5,14 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.modules.rag.schemas import (
+    ChatRequest,
+    ChatResponse,
     IndexRequest,
     IndexResponse,
     SearchRequest,
     SearchResponse,
 )
-from app.modules.rag.service import reindex_recipe, search
+from app.modules.rag.service import answer_chat, reindex_recipe, search
 from app.modules.shared.auth import get_current_user_id
 from app.modules.shared.schemas import StubStatus
 
@@ -32,6 +34,20 @@ def search_recipes(
 ) -> SearchResponse:
     try:
         return search(user_id, body)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/chat", response_model=ChatResponse)
+def chat(
+    body: ChatRequest,
+    user_id: str = Depends(get_current_user_id),
+) -> ChatResponse:
+    """Ask a question in natural language; answers are grounded in the user's library."""
+    if not body.message.strip():
+        raise HTTPException(status_code=400, detail="Empty message")
+    try:
+        return answer_chat(user_id, body.message, limit=body.limit)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

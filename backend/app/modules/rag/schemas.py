@@ -51,3 +51,13 @@ class IndexRequest(BaseModel):
 class IndexResponse(BaseModel):
     indexed: bool
     recipe_id: str
+
+
+class ChatRequest(BaseModel):
+    message: str
+    limit: int = 4
+
+
+class ChatResponse(BaseModel):
+    answer: str
+    matches: list[SearchHit] = Field(default_factory=list)

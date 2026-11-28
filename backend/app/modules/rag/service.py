@@ -5,8 +5,10 @@ from __future__ import annotations
 from difflib import SequenceMatcher
 from typing import Any, Callable
 
+from langchain_core.messages import HumanMessage, SystemMessage
+
 from app.modules.rag.index import index_recipe, search_recipes
-from app.modules.rag.schemas import SearchHit, SearchRequest, SearchResponse
+from app.modules.rag.schemas import ChatResponse, SearchHit, SearchRequest, SearchResponse
 from app.modules.rag.web_search import build_web_query, tavily_search
 from app.modules.recipes.schemas import Recipe
 from app.modules.recipes.service import (
@@ -15,6 +17,7 @@ from app.modules.recipes.service import (
 )
 from app.modules.recipes.store import get_recipe_store
 from app.modules.settings.store import get_store
+from app.modules.shared.llm import build_chat_model
 
 ProgressFn = Callable[[dict[str, Any]], None] | None
 
@@ -332,3 +335,80 @@ def reindex_recipe(user_id: str, recipe_id: str) -> bool:
         return False
     index_recipe(user_id, recipe)
     return True
+
+
+def _response_text(result: Any) -> str:
+    content = getattr(result, "content", result)
+    if isinstance(content, str):
+        return content.strip()
+    if isinstance(content, list):
+        return "\n".join(
+            str(part.get("text", "")) if isinstance(part, dict) else str(part)
+            for part in content
+        ).strip()
+    return str(content).strip()
+
+
+def _chat_context(hits: list[SearchHit]) -> str:
+    sections = []
+    for hit in hits:
+        recipe = hit.recipe
+        sections.append(
+            "\n".join(
+                (
+                    f"Recipe: {recipe.title}",
+                    f"Cuisine: {recipe.cuisine or 'unspecified'}",
+                    f"Total time: {recipe.total_time_minutes or 'unspecified'} minutes",
+                    f"Servings: {recipe.servings or 'unspecified'}",
+                    f"Full recipe:\n{recipe.raw_text}",
+                )
+            )
+        )
+    return "\n\n---\n\n".join(sections)
+
+
+def answer_chat(user_id: str, message: str, *, limit: int = 4) -> ChatResponse:
+    """Grounded Q&A: retrieve from the user's library, then let the LLM answer
+    using only that retrieved text — never inventing recipes."""
+    search_response = search(
+        user_id,
+        SearchRequest(query=message, include_library=True, include_web=False, limit=limit),
+    )
+    matches = search_response.results
+    if not matches:
+        return ChatResponse(
+            answer=(
+                "I couldn't find anything in your library that matches that. "
+                "Try naming an ingredient, cuisine, or time limit — or upload some recipes first."
+            ),
+            matches=[],
+        )
+
+    settings = get_store().get(user_id)
+    model = build_chat_model(
+        settings.provider,
+        openai_api_key=settings.openai_api_key,
+        anthropic_api_key=settings.anthropic_api_key,
+        ollama_model=settings.ollama_model,
+    )
+    result = model.invoke(
+        [
+            SystemMessage(
+                content=(
+                    "You are Thyme, a helpful recipe assistant. Answer using only the "
+                    "recipe context provided below. Recommend the best matches for the "
+                    "user's request. Do not invent ingredients, steps, or times that "
+                    "aren't in the context. If the context doesn't support the request, "
+                    "say so and offer the closest option. Keep the answer concise and "
+                    "name the recipes you used."
+                )
+            ),
+            HumanMessage(
+                content=(
+                    f"User request:\n{message}\n\n"
+                    f"Retrieved recipe context:\n{_chat_context(matches)}"
+                )
+            ),
+        ]
+    )
+    return ChatResponse(answer=_response_text(result), matches=matches)

@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
+from typing import Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
+from app.modules.recipes.extract_preview import run_preview
 from app.modules.recipes.helpers import scale_servings, suggest_side, summarize_recipe
 from app.modules.recipes.schemas import (
     Recipe,
@@ -25,12 +28,16 @@ from app.modules.recipes.service import (
     delete_recipe,
     get_recipe,
     import_recipe,
+    ingest_from_url,
     ingest_pasted_text,
     ingest_upload,
     list_summaries,
     update_recipe,
 )
+from app.modules.recipes.web import UrlFetchError, recipe_text_from_url
+from app.modules.settings.store import get_store
 from app.modules.shared.auth import get_current_user_id
+from app.modules.shared.llm import build_chat_model
 from app.modules.shared.schemas import StubStatus
 
 router = APIRouter(prefix="/api/recipes", tags=["recipes"])
@@ -78,6 +85,10 @@ def extract_preview(
 class PasteRequest(BaseModel):
     text: str
     source_doc: str = "paste.txt"
+
+
+class UrlRequest(BaseModel):
+    url: str
 
 
 @router.get("", response_model=StubStatus)
@@ -190,6 +201,29 @@ def paste_recipe(
             body.text,
             source_doc=body.source_doc,
         )
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return UploadResponse(
+        uploaded=len(recipes),
+        recipes=[r.summary() for r in recipes],
+    )
+
+
+@router.post("/upload-url", response_model=UploadResponse)
+async def upload_from_url(
+    body: UrlRequest,
+    user_id: str = Depends(get_current_user_id),
+) -> UploadResponse:
+    """Fetch a recipe page by URL and import it (schema.org JSON-LD, else page text)."""
+    if not body.url.strip():
+        raise HTTPException(status_code=400, detail="Empty URL")
+    try:
+        # Blocking network I/O — keep it off the event loop.
+        final_url, text, _method = await run_in_threadpool(recipe_text_from_url, body.url)
+    except UrlFetchError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    try:
+        recipes = ingest_from_url(user_id, source_url=final_url, text=text)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return UploadResponse(

@@ -142,6 +142,34 @@ def ingest_pasted_text(
     return recipes
 
 
+def ingest_from_url(
+    user_id: str,
+    *,
+    source_url: str,
+    text: str,
+    store: RecipeStore | None = None,
+    on_progress: ProgressFn = None,
+) -> list[Recipe]:
+    """Normalize text already fetched from a single recipe page (see recipes/web.py)."""
+    store = store or get_recipe_store()
+    pairs = normalize_document(
+        user_id, text, hint=source_url, on_progress=on_progress
+    )
+    recipes = [
+        _from_segment(
+            user_id,
+            seg,
+            meta,
+            source="web",
+            source_url=source_url,
+        )
+        for seg, meta in pairs
+    ]
+    store.put_many(recipes)
+    _index_many(user_id, recipes)
+    return recipes
+
+
 def recipes_from_web_snippets(
     user_id: str,
     snippets: list[dict[str, str]],

@@ -18,7 +18,7 @@ from app.modules.recipes.ingredients import (
     load_ingredient_table,
     normalize_unit,
 )
-from app.modules.recipes.schemas import Recipe
+from app.modules.recipes.preview_schemas import PreviewRecipe as Recipe
 
 SAMPLES_DIR = Path(__file__).resolve().parent / "samples"
 

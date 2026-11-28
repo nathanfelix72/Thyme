@@ -9,6 +9,7 @@ fastapi
 uvicorn
 python-multipart
 httpx
+beautifulsoup4
 pydantic
 cryptography
 boto3

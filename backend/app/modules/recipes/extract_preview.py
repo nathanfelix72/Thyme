@@ -19,7 +19,12 @@ from app.modules.recipes.ingredients import (
 )
 from app.modules.recipes.matcher import build_patterns, match_ingredient_line
 from app.modules.recipes.quantities import QuantityParseError, parse_quantity
-from app.modules.recipes.schemas import Quantity, Recipe, RecipeExtraction, StoredIngredient
+from app.modules.recipes.preview_schemas import (
+    PreviewRecipe,
+    Quantity,
+    RecipeExtraction,
+    StoredIngredient,
+)
 
 SYSTEM_PROMPT = """You extract a recipe's text into structured JSON.
 
@@ -163,7 +168,7 @@ def run_preview(source_text: str, llm: Any, *, provider: str, model_name: str) -
             )
         )
 
-    recipe = Recipe(
+    recipe = PreviewRecipe(
         id="preview",
         title=parsed.title if parsed else None,
         description=parsed.description if parsed else None,
