@@ -1,0 +1,13 @@
+[
+  { "id": "american", "aliases": ["american"] },
+  { "id": "asian", "aliases": ["asian"] },
+  { "id": "baked_goods", "aliases": ["baked goods"] },
+  { "id": "brazilian", "aliases": ["brazilian"] },
+  { "id": "chinese", "aliases": ["chinese"] },
+  { "id": "feeding_a_crowd", "aliases": ["feeding a crowd"] },
+  { "id": "italian", "aliases": ["italian"] },
+  { "id": "latin", "aliases": ["latin", "latin american"] },
+  { "id": "mediterranean", "aliases": ["mediterranean"] },
+  { "id": "mexican", "aliases": ["mexican"] },
+  { "id": "southwestern", "aliases": ["southwestern", "south western"] }
+]

@@ -1,0 +1,20 @@
+[
+  { "id": "appetizer", "aliases": ["appetizer", "appetizers", "starter"] },
+  { "id": "beverage", "aliases": ["beverage", "beverages", "drink"] },
+  { "id": "bread", "aliases": ["bread"] },
+  { "id": "breakfast", "aliases": ["breakfast", "brunch"] },
+  { "id": "candy", "aliases": ["candy", "confection"] },
+  { "id": "condiment", "aliases": ["condiment", "condiments"] },
+  { "id": "decorations_and_frostings", "aliases": ["decorations & frostings", "frosting", "decorations"] },
+  { "id": "dessert", "aliases": ["dessert", "desserts", "sweets"] },
+  { "id": "dinner", "aliases": ["dinner", "supper"] },
+  { "id": "lunch", "aliases": ["lunch"] },
+  { "id": "main_course", "aliases": ["main course", "entree", "main dish"] },
+  { "id": "pasta", "aliases": ["pasta"] },
+  { "id": "quick_bread", "aliases": ["quick bread"] },
+  { "id": "salad", "aliases": ["salad", "salads"] },
+  { "id": "side_dish", "aliases": ["side dish", "side"] },
+  { "id": "snack", "aliases": ["snack", "snacks"] },
+  { "id": "soup", "aliases": ["soup", "soups"] },
+  { "id": "vegetables", "aliases": ["vegetables", "veggies"] }
+]

@@ -12,4 +12,5 @@ pydantic
 cryptography
 boto3
 python-jose[cryptography]
+pytest
 

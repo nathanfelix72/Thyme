@@ -9,12 +9,16 @@ AI meal-planning agent — modular FastAPI + React/Vite scaffold for a six-perso
 
 ### Backend
 
-```powershell
-python -m venv venv
-.\venv\Scripts\Activate.ps1
-pip install -r backend\requirements.txt
-copy .env.example .env
+The backend requires **Python 3.10 or newer**. On macOS, create the virtual environment with an installed supported Python (for example, `python3.12`):
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r backend/requirements.txt
+cp .env.example .env
 ```
+
+On Windows, use `py -3.12 -m venv .venv`, activate with `.venv\Scripts\Activate.ps1`, and use `copy .env.example .env`.
 
 ### Frontend
 
@@ -35,9 +39,9 @@ ollama pull qwen2.5:7b
 
 Terminal 1 — API:
 
-```powershell
-.\venv\Scripts\Activate.ps1
-uvicorn app.main:app --reload --app-dir backend --port 8080
+```bash
+source .venv/bin/activate
+python -m uvicorn app.main:app --reload --app-dir backend --port 8080
 ```
 
 Terminal 2 — web:
@@ -48,6 +52,7 @@ npm run dev
 ```
 
 Open http://localhost:5173 → **Settings** to pick Ollama or paste a personal OpenAI/Anthropic key (BYOK).
+Keep the API terminal running while using the local frontend; Vite forwards `/api` requests to `http://127.0.0.1:8080`. If the proxy reports a timeout, check the API terminal for startup errors and confirm `http://127.0.0.1:8080/api/health` responds. An existing Python 3.9 virtual environment will fail during backend startup; recreate it with Python 3.10 or newer.
 
 ## LLM / BYOK
 

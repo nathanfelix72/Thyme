@@ -1,0 +1,22 @@
+{
+  "id": "sample-05-messy-no-servings-hidden-allergens",
+  "title": "Weeknight Stir-Fry Sauce",
+  "description": "A glossy soy-honey stir-fry sauce for vegetables and protein.",
+  "servings": null,
+  "total_time_minutes": null,
+  "tags": ["sauce", "quick"],
+  "steps": [
+    "Whisk all ingredients together in a small bowl.",
+    "Pour over stir-fried vegetables and protein, cook 2-3 minutes until glossy."
+  ],
+  "equipment": ["small bowl"],
+  "ingredients": [
+    { "ingredient_id": "soy_sauce", "quantity": { "min": 0.25, "max": 0.25 }, "unit": "cup", "raw_text": "1/4 cup soy sauce" },
+    { "ingredient_id": "worcestershire_sauce", "quantity": { "min": 2, "max": 2 }, "unit": "tbsp", "raw_text": "2 tbsp Worcestershire sauce" },
+    { "ingredient_id": "honey", "quantity": { "min": 1, "max": 1 }, "unit": "tbsp", "raw_text": "1 tbsp honey" },
+    { "ingredient_id": "sesame_oil", "quantity": { "min": 1, "max": 1 }, "unit": "tsp", "raw_text": "1 tsp sesame oil" }
+  ],
+  "allergens": ["fish", "sesame", "soy", "wheat"],
+  "reviewed": false,
+  "needs_check": []
+}

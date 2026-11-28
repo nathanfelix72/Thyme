@@ -1,0 +1,25 @@
+{
+  "id": "sample-01-clean-chicken-stirfry",
+  "title": "Chicken Stir-Fry",
+  "description": "A fast, savory chicken and vegetable stir-fry glazed with soy sauce.",
+  "servings": 4,
+  "total_time_minutes": 25,
+  "tags": ["quick", "dinner"],
+  "steps": [
+    "Cut chicken into bite-sized pieces.",
+    "Heat oil in a wok over high heat.",
+    "Stir-fry chicken until browned, about 5 minutes.",
+    "Add vegetables and soy sauce, stir-fry 3 more minutes.",
+    "Serve over rice."
+  ],
+  "equipment": ["wok"],
+  "ingredients": [
+    { "ingredient_id": "chicken_breast", "quantity": { "min": 1, "max": 1 }, "unit": "lb", "raw_text": "1 lb boneless chicken breast, cubed" },
+    { "ingredient_id": "vegetable_oil", "quantity": { "min": 2, "max": 2 }, "unit": "tbsp", "raw_text": "2 tbsp vegetable oil" },
+    { "ingredient_id": "soy_sauce", "quantity": { "min": 3, "max": 3 }, "unit": "tbsp", "raw_text": "3 tbsp soy sauce" },
+    { "ingredient_id": "mixed_vegetables", "quantity": { "min": 2, "max": 2 }, "unit": "cup", "raw_text": "2 cups mixed vegetables" }
+  ],
+  "allergens": ["soy", "wheat"],
+  "reviewed": false,
+  "needs_check": []
+}

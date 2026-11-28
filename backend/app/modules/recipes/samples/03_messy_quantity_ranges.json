@@ -1,0 +1,23 @@
+{
+  "id": "sample-03-messy-quantity-ranges",
+  "title": "Garlic Butter Noodles",
+  "description": "Quick noodles tossed in garlic butter and fresh herbs.",
+  "servings": 2,
+  "total_time_minutes": 15,
+  "tags": ["quick", "vegetarian"],
+  "steps": [
+    "Cook noodles according to package directions.",
+    "Melt butter with garlic over low heat.",
+    "Toss noodles with garlic butter and herbs, adjusting to taste."
+  ],
+  "equipment": ["pot"],
+  "ingredients": [
+    { "ingredient_id": "noodles", "quantity": { "min": 8, "max": 8 }, "unit": "oz", "raw_text": "8 oz noodles" },
+    { "ingredient_id": "butter", "quantity": { "min": 2, "max": 3 }, "unit": "tbsp", "raw_text": "2-3 tbsp butter" },
+    { "ingredient_id": "garlic", "quantity": { "min": 1, "max": 2 }, "unit": "clove", "raw_text": "1-2 cloves garlic, minced" },
+    { "ingredient_id": "fresh_herbs", "quantity": { "min": 1, "max": 2 }, "unit": "tbsp", "raw_text": "1-2 tbsp fresh herbs, chopped" }
+  ],
+  "allergens": ["dairy", "wheat"],
+  "reviewed": false,
+  "needs_check": []
+}

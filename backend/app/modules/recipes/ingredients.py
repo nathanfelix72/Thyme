@@ -1,0 +1,127 @@
+"""Ingredient table lookup: unit normalization and allergen derivation.
+
+Allergens never come from the LLM — it only ever supplies a name. Everything
+here maps that name to a table row and reads allergens off the row, so a
+mislabeled or hallucinated allergen is impossible by construction; the
+failure mode is an unresolved name, handled by needs_check instead.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+DATA_DIR = Path(__file__).resolve().parent / "data"
+INGREDIENTS_PATH = DATA_DIR / "ingredients.json"
+
+# Common variant spellings/plurals -> the canonical unit stored on a recipe.
+# Anything not listed here passes through lowercased and unchanged.
+_UNIT_ALIASES = {
+    "cups": "cup",
+    "tablespoon": "tbsp",
+    "tablespoons": "tbsp",
+    "tbsps": "tbsp",
+    "teaspoon": "tsp",
+    "teaspoons": "tsp",
+    "tsps": "tsp",
+    "pound": "lb",
+    "pounds": "lb",
+    "lbs": "lb",
+    "ounce": "oz",
+    "ounces": "oz",
+    "clove": "clove",
+    "cloves": "clove",
+    "gram": "g",
+    "grams": "g",
+    "kilogram": "kg",
+    "kilograms": "kg",
+    "milliliter": "ml",
+    "milliliters": "ml",
+    "liter": "liter",
+    "liters": "liter",
+    "l": "liter",
+    "pinch": "pinch",
+    "pinches": "pinch",
+    "packet": "packet",
+    "packets": "packet",
+}
+
+
+def normalize_unit(unit: str | None) -> str | None:
+    """Canonical spelling for a unit, or the lowercased original if unknown."""
+    if unit is None:
+        return None
+    cleaned = unit.strip().lower()
+    return _UNIT_ALIASES.get(cleaned, cleaned)
+
+
+def load_ingredient_entries(path: Path | None = None) -> list[dict]:
+    """Raw ingredient rows, in file order — use this (not the table) to check
+    for duplicate ids, since building the dict would silently drop one."""
+    return json.loads((path or INGREDIENTS_PATH).read_text(encoding="utf-8"))
+
+
+def load_ingredient_table(path: Path | None = None) -> dict[str, dict]:
+    """Ingredient table keyed by id, loaded from recipes/data/ingredients.json."""
+    return {entry["id"]: entry for entry in load_ingredient_entries(path)}
+
+
+def find_duplicate_keys(entries: list[dict]) -> list[str]:
+    """Ids/aliases that collide case-insensitively across different rows.
+
+    resolve_ingredient_id does a linear scan and returns the first match, so a
+    collision would silently make one row unreachable rather than error.
+    """
+    owner_by_key: dict[str, str] = {}
+    problems: list[str] = []
+
+    for entry in entries:
+        entry_id = entry["id"]
+        for key in (entry_id, *entry.get("aliases", [])):
+            lowered = key.strip().lower()
+            owner = owner_by_key.setdefault(lowered, entry_id)
+            if owner != entry_id:
+                problems.append(f"'{key}' maps to both '{owner}' and '{entry_id}'")
+
+    return problems
+
+
+def resolve_ingredient_id(name: str | None, table: dict[str, dict]) -> str | None:
+    """Case-insensitive match of `name` against a table id or one of its
+    aliases. None if `name` is missing or matches no row."""
+    if not name:
+        return None
+    needle = name.strip().lower()
+    for ingredient_id, entry in table.items():
+        if needle == ingredient_id.lower():
+            return ingredient_id
+        if needle in (alias.lower() for alias in entry.get("aliases", [])):
+            return ingredient_id
+    return None
+
+
+def derive_allergens(
+    names: list[str | None], table: dict[str, dict]
+) -> tuple[list[str | None], list[str], list[str]]:
+    """Resolve each ingredient name to a table id and union their allergens.
+
+    A name that matches nothing gets ingredient_id=None and is listed in
+    needs_check — it is never treated as allergen-free, since "unknown" and
+    "safe" are not the same thing.
+
+    Returns (ingredient_ids, sorted allergens, needs_check labels), where
+    ingredient_ids and names are parallel lists.
+    """
+    ingredient_ids: list[str | None] = []
+    allergens: set[str] = set()
+    needs_check: list[str] = []
+
+    for index, name in enumerate(names):
+        ingredient_id = resolve_ingredient_id(name, table)
+        ingredient_ids.append(ingredient_id)
+        if ingredient_id is None:
+            needs_check.append(f"ingredients[{index}]")
+            continue
+        allergens.update(table[ingredient_id].get("allergens", []))
+
+    return ingredient_ids, sorted(allergens), needs_check

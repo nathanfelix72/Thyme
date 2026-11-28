@@ -1,0 +1,23 @@
+{
+  "id": "sample-06-messy-unmatched-ingredient",
+  "title": "Saffron Rice Pilaf",
+  "description": "Fragrant rice pilaf with a pinch of saffron.",
+  "servings": 4,
+  "total_time_minutes": 30,
+  "tags": ["side", "vegetarian"],
+  "steps": [
+    "Melt butter in a pot and toast the rice for 1 minute.",
+    "Add broth and saffron, bring to a boil, then simmer covered 18 minutes.",
+    "Fluff with a fork and serve."
+  ],
+  "equipment": ["pot"],
+  "ingredients": [
+    { "ingredient_id": "white_rice", "quantity": { "min": 1, "max": 1 }, "unit": "cup", "raw_text": "1 cup white rice" },
+    { "ingredient_id": "vegetable_broth", "quantity": { "min": 2, "max": 2 }, "unit": "cup", "raw_text": "2 cups vegetable broth" },
+    { "ingredient_id": "butter", "quantity": { "min": 1, "max": 1 }, "unit": "tbsp", "raw_text": "1 tbsp butter" },
+    { "ingredient_id": null, "quantity": null, "unit": null, "raw_text": "a pinch of saffron threads" }
+  ],
+  "allergens": ["dairy"],
+  "reviewed": false,
+  "needs_check": ["ingredients[3]"]
+}
