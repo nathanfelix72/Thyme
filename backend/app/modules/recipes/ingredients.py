@@ -194,6 +194,44 @@ def strip_modifiers(text: str) -> str:
     return cleaned or text.strip()
 
 
+_LAST_WORD_RE = re.compile(r"([A-Za-z]+)\W*$")
+
+
+def _singular_suffix_candidates(word: str) -> list[str]:
+    """Plausible singular forms of a plural word via standard English
+    suffix rules — not a word list, so it generalizes to names not
+    specifically anticipated. The caller validates each candidate against
+    the real table; a wrong guess here just fails to match, same as
+    today's silent miss."""
+    w = word.lower()
+    candidates: list[str] = []
+    if w.endswith("ies") and len(w) > 4:
+        candidates.append(w[:-3] + "y")
+    if w.endswith("ves") and len(w) > 4:
+        candidates.append(w[:-3] + "f")
+        candidates.append(w[:-3] + "fe")
+    if w.endswith("oes") and len(w) > 3:
+        candidates.append(w[:-2])
+    if w.endswith(("ses", "xes", "zes", "ches", "shes")) and len(w) > 3:
+        candidates.append(w[:-2])
+    if w.endswith("s") and not w.endswith("ss") and len(w) > 1:
+        candidates.append(w[:-1])
+    return candidates
+
+
+def singularize_last_word(text: str) -> list[str]:
+    """Candidate forms of `text` with its last word's plural suffix undone
+    — "diced tomatoes" -> ["diced tomato"]. Returns [] if the last word
+    doesn't look plural by any of the suffix rules."""
+    match = _LAST_WORD_RE.search(text)
+    if not match:
+        return []
+    last = match.group(1)
+    prefix = text[: match.start(1)]
+    suffix = text[match.end(1):]
+    return [f"{prefix}{candidate}{suffix}" for candidate in _singular_suffix_candidates(last)]
+
+
 def resolve_ingredient_id(name: str | None, table: dict[str, dict]) -> str | None:
     """Case-insensitive match of `name` against a table id or one of its
     aliases. None if `name` is missing or matches no row."""

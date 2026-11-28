@@ -24,6 +24,7 @@ from app.modules.recipes.schemas import (
     SummarizeResponse,
     UploadResponse,
 )
+from app.modules.recipes.resolve_gaps import rematch_library, resolve_remaining_with_ai
 from app.modules.recipes.seed_import import import_seed_catalog
 from app.modules.recipes.service import (
     delete_recipe,
@@ -269,6 +270,41 @@ async def import_seed_catalog_endpoint(
         uploaded=len(recipes),
         recipes=[r.summary() for r in recipes],
     )
+
+
+class ResolveGapsRequest(BaseModel):
+    # Tier 1 (re-run the deterministic matcher) always runs. This adds
+    # tier 2 — one AI resolution per distinct still-unresolved name across
+    # the whole library — on top of it.
+    use_ai: bool = False
+
+
+class ResolveGapsResponse(BaseModel):
+    updated: int
+
+
+@router.post("/resolve-gaps", response_model=ResolveGapsResponse)
+async def resolve_gaps_endpoint(
+    body: ResolveGapsRequest,
+    user_id: str = Depends(get_current_user_id),
+) -> ResolveGapsResponse:
+    """Re-check every needs_check ingredient line in the caller's library
+    against the ingredient table — free pass first, then (optionally) the
+    AI agent for whatever's still unresolved."""
+    updated = await run_in_threadpool(rematch_library, user_id)
+    if body.use_ai:
+        settings = get_store().get(user_id)
+        try:
+            llm = build_chat_model(
+                settings.provider,
+                openai_api_key=settings.openai_api_key,
+                anthropic_api_key=settings.anthropic_api_key,
+                ollama_model=settings.ollama_model,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        updated += await run_in_threadpool(resolve_remaining_with_ai, user_id, llm)
+    return ResolveGapsResponse(updated=updated)
 
 
 @router.get("/list", response_model=RecipeListResponse)

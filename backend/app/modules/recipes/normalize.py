@@ -14,6 +14,7 @@ from app.modules.recipes.allergen_rules import find_allergens
 from app.modules.recipes.ingredients import (
     load_ingredient_table,
     resolve_ingredient_id,
+    singularize_last_word,
     split_quantity_unit_name,
     strip_modifiers,
 )
@@ -577,27 +578,38 @@ def clear_ingredient_cache() -> None:
     _ingredient_table_and_patterns.cache_clear()
 
 
+def _try_match(text: str, table: dict[str, dict], patterns: list[tuple[re.Pattern, str, int]]) -> str | None:
+    return resolve_ingredient_id(text, table) or match_ingredient_line(text, patterns)
+
+
 def _match_ingredient_text(text: str, table: dict[str, dict]) -> str | None:
     """Whole-name/alias match first (precise), then substring/regex match
-    against the line (handles "2 cups chicken broth" style raw lines), then
-    the same two passes again with preparation/temperature/size modifiers
-    stripped — "warm water" matches a plain "water" entry even without a
-    "warm water" alias on file."""
-    ingredient_id = resolve_ingredient_id(text, table)
-    if ingredient_id:
-        return ingredient_id
+    against the line (handles "2 cups chicken broth" style raw lines).
+
+    On a miss, retries with: preparation/temperature/size modifiers
+    stripped ("warm water" -> "water"), then the last word singularized
+    via standard suffix rules ("diced tomatoes" -> "diced tomato") — both
+    algorithmic, not per-word lookups, so they generalize past whatever
+    specific pairs anyone thought to test. Whatever still doesn't resolve
+    falls through to needs_check, same as always."""
     _, patterns = _ingredient_table_and_patterns()
-    ingredient_id = match_ingredient_line(text, patterns)
+    ingredient_id = _try_match(text, table, patterns)
     if ingredient_id:
         return ingredient_id
 
+    candidates = [text]
     stripped = strip_modifiers(text)
-    if stripped.lower() == text.strip().lower():
-        return None
-    ingredient_id = resolve_ingredient_id(stripped, table)
-    if ingredient_id:
-        return ingredient_id
-    return match_ingredient_line(stripped, patterns)
+    if stripped.lower() != text.strip().lower():
+        candidates.append(stripped)
+
+    for candidate in list(candidates):
+        candidates.extend(singularize_last_word(candidate))
+
+    for candidate in candidates[1:]:  # candidates[0] (original text) already tried above
+        ingredient_id = _try_match(candidate, table, patterns)
+        if ingredient_id:
+            return ingredient_id
+    return None
 
 
 def _resolve_ingredient_lines(
