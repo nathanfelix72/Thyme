@@ -52,13 +52,6 @@ class UrlRequest(BaseModel):
     url: str
 
 
-class ImportSeedCatalogRequest(BaseModel):
-    # When true, names the matcher can't place get one LLM resolution each
-    # (merge as an alias on an existing ingredient, or a new draft entry)
-    # before recipes are built — see recipes/seed_import.py.
-    resolve_with_ai: bool = False
-
-
 @router.get("", response_model=StubStatus)
 def recipes_root() -> StubStatus:
     return StubStatus(
@@ -84,6 +77,51 @@ async def upload_recipe(
         uploaded=len(recipes),
         recipes=[r.summary() for r in recipes],
     )
+
+
+@router.post("/preview-upload", response_model=list[Recipe])
+async def preview_upload_recipe(
+    file: UploadFile = File(...),
+    user_id: str = Depends(get_current_user_id),
+) -> list[Recipe]:
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="Empty file")
+    try:
+        return ingest_upload(
+            user_id, filename=file.filename or "upload.txt", data=data, persist=False
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/preview-paste", response_model=list[Recipe])
+def preview_pasted_recipe(
+    body: PasteRequest,
+    user_id: str = Depends(get_current_user_id),
+) -> list[Recipe]:
+    if not body.text.strip():
+        raise HTTPException(status_code=400, detail="Empty text")
+    try:
+        return ingest_pasted_text(user_id, body.text, source_doc=body.source_doc, persist=False)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/preview-url", response_model=list[Recipe])
+async def preview_url_recipe(
+    body: UrlRequest,
+    user_id: str = Depends(get_current_user_id),
+) -> list[Recipe]:
+    if not body.url.strip():
+        raise HTTPException(status_code=400, detail="Empty URL")
+    try:
+        final_url, text, _method = await run_in_threadpool(recipe_text_from_url, body.url)
+        return ingest_from_url(user_id, source_url=final_url, text=text, persist=False)
+    except UrlFetchError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/upload-progress")
@@ -202,27 +240,12 @@ async def upload_from_url(
 
 @router.post("/import-seed-catalog", response_model=UploadResponse)
 async def import_seed_catalog_endpoint(
-    body: ImportSeedCatalogRequest,
     user_id: str = Depends(get_current_user_id),
 ) -> UploadResponse:
     """Import the bundled starter recipe set (recipes/data/recipes_cleaned.csv)
-    into the caller's own library."""
-    llm = None
-    if body.resolve_with_ai:
-        settings = get_store().get(user_id)
-        try:
-            llm = build_chat_model(
-                settings.provider,
-                openai_api_key=settings.openai_api_key,
-                anthropic_api_key=settings.anthropic_api_key,
-                ollama_model=settings.ollama_model,
-            )
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    into the caller's own library. Purely deterministic — see seed_import.py."""
     try:
-        recipes = await run_in_threadpool(
-            import_seed_catalog, user_id, resolve_with_ai=body.resolve_with_ai, llm=llm
-        )
+        recipes = await run_in_threadpool(import_seed_catalog, user_id)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return UploadResponse(

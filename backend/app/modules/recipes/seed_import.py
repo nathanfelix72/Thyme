@@ -3,11 +3,11 @@ user's library, running every ingredient line through the same resolver
 normalize.py uses for live ingest — so imported recipes get real
 ingredient_ids/allergens, not just free text.
 
-With resolve_with_ai=True, names the deterministic matcher can't place are
-first run through the ingredients module's AI agent (once per distinct
-unmatched name, not once per line/recipe) so a synonym gets merged as an
-alias onto an existing entry instead of becoming a duplicate — see
-ingredients/service.py:resolve_with_agent.
+Purely deterministic, no LLM call: the committed ingredients.json table
+already carries what earlier AI-assisted resolution runs learned (aliases,
+drafted entries), so a fresh import matches well against it without
+needing to re-run the agent. If you grow the table further, re-export it
+back to that file so the next import benefits too (see README).
 """
 
 from __future__ import annotations
@@ -15,17 +15,11 @@ from __future__ import annotations
 import csv
 import re
 import uuid
-from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from app.modules.recipes.ingredients import extract_core_name, is_valid_candidate
-from app.modules.recipes.normalize import (
-    _ingredient_table_and_patterns,
-    _match_ingredient_text,
-    _resolve_ingredient_lines,
-)
+from app.modules.recipes.normalize import _resolve_ingredient_lines
 from app.modules.recipes.schemas import Recipe
 from app.modules.recipes.service import _index_many
 from app.modules.recipes.store import RecipeStore, get_recipe_store
@@ -59,51 +53,14 @@ def _build_raw_text(title: str, description: str, lines: list[str], instructions
     return "\n".join(parts)
 
 
-def _presolve_unmatched_names(rows: list[dict], llm: Any, *, on_progress: ProgressFn = None) -> None:
-    """One AI resolution per distinct unmatched core name across the whole
-    CSV, not per line/recipe — keeps this bounded regardless of how many
-    rows mention it."""
-    from app.modules.ingredients import service as ingredients_service
-
-    table, _ = _ingredient_table_and_patterns()
-    counts: Counter[str] = Counter()
-    for row in rows:
-        for line in _split_lines(row.get("ingredients")):
-            if _match_ingredient_text(line, table):
-                continue
-            core = extract_core_name(line)
-            if is_valid_candidate(core):
-                counts[core] += 1
-
-    for name, _n in counts.most_common():
-        entry, created, _matched = ingredients_service.resolve_with_agent(name, llm)
-        if on_progress:
-            verb = "drafted new" if created else "matched existing"
-            on_progress(
-                {
-                    "stage": "resolve_ingredients",
-                    "message": f'{verb} ingredient "{name}" → {entry.id}',
-                }
-            )
-
-
 def import_seed_catalog(
     user_id: str,
     *,
-    resolve_with_ai: bool = False,
-    llm: Any = None,
     store: RecipeStore | None = None,
     on_progress: ProgressFn = None,
 ) -> list[Recipe]:
     store = store or get_recipe_store()
     rows = list(csv.DictReader(CSV_PATH.read_text(encoding="utf-8").splitlines()))
-
-    if resolve_with_ai:
-        if llm is None:
-            raise ValueError("resolve_with_ai=True requires an llm")
-        if on_progress:
-            on_progress({"stage": "resolve_ingredients", "message": "Resolving unmatched ingredient names…"})
-        _presolve_unmatched_names(rows, llm, on_progress=on_progress)
 
     stamp = datetime.now(timezone.utc).isoformat()
     recipes: list[Recipe] = []

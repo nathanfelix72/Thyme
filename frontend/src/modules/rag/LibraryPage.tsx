@@ -33,8 +33,6 @@ export function LibraryPage() {
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
   const [letterTab, setLetterTab] = useState<string>("All");
   const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set());
-  const [resolvingGaps, setResolvingGaps] = useState(false);
-  const [resolveGapsWithAi, setResolveGapsWithAi] = useState(false);
 
   const loadLibrary = useCallback(async () => {
     setLoadingList(true);
@@ -57,36 +55,6 @@ export function LibraryPage() {
       setNotice({ kind: "error", text: err.message }),
     );
   }, [loadLibrary, ready, signedIn]);
-
-  async function onResolveGaps() {
-    setResolvingGaps(true);
-    setNotice({
-      kind: "progress",
-      text: resolveGapsWithAi
-        ? "Re-checking ingredients, then asking AI about anything still unresolved (this can take a while)…"
-        : "Re-checking ingredients…",
-    });
-    try {
-      const res = await apiFetch("/api/recipes/resolve-gaps", {
-        method: "POST",
-        body: JSON.stringify({ use_ai: resolveGapsWithAi }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(errorDetail(data, "Could not resolve ingredient gaps"));
-      setNotice({
-        kind: "success",
-        text: `Updated ${data.updated ?? 0} recipe${data.updated === 1 ? "" : "s"}.`,
-      });
-      await loadLibrary();
-    } catch (err) {
-      setNotice({
-        kind: "error",
-        text: err instanceof Error ? err.message : "Could not resolve ingredient gaps",
-      });
-    } finally {
-      setResolvingGaps(false);
-    }
-  }
 
   const sourceScoped = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -271,7 +239,7 @@ export function LibraryPage() {
               Find
             </Link>
             <Link to="/upload" className="primary-link-btn">
-              Upload
+              ＋ Import recipes
             </Link>
           </div>
         </div>
@@ -284,34 +252,6 @@ export function LibraryPage() {
           >
             {notice.text}
           </p>
-        ) : null}
-
-        {library.length > 0 ? (
-          <div className="stub-box" style={{ marginTop: "0.5rem", marginBottom: "1.25rem" }}>
-            <p className="stub-label">Ingredient gaps</p>
-            <p>
-              Some ingredient lines may not have matched your ingredients table yet
-              (shown as unresolved on a recipe's detail view). Re-check them here.
-            </p>
-            <label
-              className="check-row"
-              style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}
-            >
-              <input
-                type="checkbox"
-                checked={resolveGapsWithAi}
-                disabled={resolvingGaps}
-                onChange={(e) => setResolveGapsWithAi(e.target.checked)}
-              />
-              Also ask AI about anything still unresolved after that (slower —
-              one call per distinct unresolved name across your whole library)
-            </label>
-            <div className="settings-actions">
-              <button type="button" disabled={resolvingGaps} onClick={() => void onResolveGaps()}>
-                {resolvingGaps ? "Resolving…" : "Resolve ingredient gaps"}
-              </button>
-            </div>
-          </div>
         ) : null}
 
         {library.length === 0 && !loadingList ? (
