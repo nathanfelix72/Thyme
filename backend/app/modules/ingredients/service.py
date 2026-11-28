@@ -171,6 +171,31 @@ def _audit_match(name: str, entry: IngredientEntry, llm: Any) -> bool:
     return bool(verdict.same_ingredient)
 
 
+def _candidate_entries(name: str, entries: list[IngredientEntry], limit: int = 40) -> list[IngredientEntry]:
+    """Prefilter before the listing goes in the prompt (lab3's lesson:
+    sending every entry costs tokens that scale with table size, and the
+    table only grows). Free, not a tradeoff: _shares_a_word already
+    rejects any "match" that doesn't share a word with `name`, so an
+    entry with zero overlap could never be accepted anyway — dropping it
+    from the listing changes no outcome, just the bill. Entries with no
+    overlap at all are still worth a few as filler (the model needs
+    *some* sense of what's already covered to judge "genuinely new"),
+    so the result always includes a handful even when nothing matches."""
+    name_words = _content_words(name)
+    scored = []
+    for entry in entries:
+        entry_words = _content_words(entry.id.replace("_", " "))
+        for alias in entry.aliases:
+            entry_words |= _content_words(alias)
+        scored.append((len(name_words & entry_words), entry))
+    scored.sort(key=lambda t: -t[0])
+    overlapping = [e for score, e in scored if score > 0][:limit]
+    if len(overlapping) < limit:
+        filler = [e for score, e in scored if score == 0][: limit - len(overlapping)]
+        overlapping.extend(filler)
+    return overlapping
+
+
 def resolve_with_agent(name: str, llm: Any) -> tuple[IngredientEntry, bool, bool]:
     """Returns (entry, created, matched_existing). Tries plain alias
     matching first — an LLM call only happens when that fails."""
@@ -182,7 +207,8 @@ def resolve_with_agent(name: str, llm: Any) -> tuple[IngredientEntry, bool, bool
     if existing_id:
         return store.get(existing_id), False, True  # type: ignore[return-value]
 
-    listing = "\n".join(f"- {e.id}: {', '.join(e.aliases) or e.id}" for e in entries)
+    candidates = _candidate_entries(name, entries)
+    listing = "\n".join(f"- {e.id}: {', '.join(e.aliases) or e.id}" for e in candidates)
     prompt = (
         f"{_AGENT_SYSTEM}\n\nExisting ingredients:\n{listing}\n\n"
         f"Candidate name: {name!r}"
