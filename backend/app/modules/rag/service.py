@@ -367,6 +367,15 @@ def _chat_context(hits: list[SearchHit]) -> str:
     return "\n\n---\n\n".join(sections)
 
 
+# Below this, refuse rather than answer off a weak match. Calibrated against
+# this library's own score distribution (rag/index.py's score = 1 - cosine
+# distance, same metric lab2 used): 8 answerable test queries scored
+# 0.46-0.71, 8 off-topic ones ("capital of France", "how to file taxes", ...)
+# scored 0.11-0.25 — 0.35 sits in the gap with margin on both sides. Re-check
+# this number if the embedding model or scoring changes.
+_CHAT_CONFIDENCE_THRESHOLD = 0.35
+
+
 def answer_chat(user_id: str, message: str, *, limit: int = 4) -> ChatResponse:
     """Grounded Q&A: retrieve from the user's library, then let the LLM answer
     using only that retrieved text — never inventing recipes."""
@@ -375,7 +384,7 @@ def answer_chat(user_id: str, message: str, *, limit: int = 4) -> ChatResponse:
         SearchRequest(query=message, include_library=True, include_web=False, limit=limit),
     )
     matches = search_response.results
-    if not matches:
+    if not matches or matches[0].score < _CHAT_CONFIDENCE_THRESHOLD:
         return ChatResponse(
             answer=(
                 "I couldn't find anything in your library that matches that. "

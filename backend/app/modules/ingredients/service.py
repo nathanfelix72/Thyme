@@ -143,6 +143,34 @@ Rules:
 """
 
 
+class _AuditVerdict(BaseModel):
+    """with_structured_output target for _audit_match."""
+
+    same_ingredient: bool
+    reason: str
+
+
+def _audit_match(name: str, entry: IngredientEntry, llm: Any) -> bool:
+    """Independent second check on a proposed "match" — same pattern as
+    lab6's refund-proposal audit: an agent's own claim isn't trusted at
+    face value before something commits to it. This call never sees the
+    first call's reasoning, only the raw proposal, so it can't just agree
+    with itself; it re-examines name vs. entry from scratch."""
+    prompt = (
+        "A matching system proposed that these two are the same ingredient "
+        "or food product, just worded differently. Would a home cook agree "
+        "they're interchangeable in a recipe — same thing, different words — "
+        "or are they actually different foods?\n\n"
+        f"Candidate: {name!r}\n"
+        f"Proposed match: {entry.id!r} (known as: {', '.join(entry.aliases) or entry.id})"
+    )
+    try:
+        verdict = llm.with_structured_output(_AuditVerdict).invoke(prompt)
+    except Exception:  # noqa: BLE001 — audit failing shouldn't crash resolution
+        return False  # unverifiable -> treat as a rejected match, not a free pass
+    return bool(verdict.same_ingredient)
+
+
 def resolve_with_agent(name: str, llm: Any) -> tuple[IngredientEntry, bool, bool]:
     """Returns (entry, created, matched_existing). Tries plain alias
     matching first — an LLM call only happens when that fails."""
@@ -163,7 +191,7 @@ def resolve_with_agent(name: str, llm: Any) -> tuple[IngredientEntry, bool, bool
 
     if result.action == "match" and result.ingredient_id:
         matched = store.get(result.ingredient_id)
-        if matched and _shares_a_word(name, matched):
+        if matched and _shares_a_word(name, matched) and _audit_match(name, matched, llm):
             if name.strip().lower() not in {a.lower() for a in matched.aliases}:
                 matched = matched.model_copy(
                     update={"aliases": _dedupe_aliases([*matched.aliases, name])}
@@ -171,9 +199,10 @@ def resolve_with_agent(name: str, llm: Any) -> tuple[IngredientEntry, bool, bool
                 store.put(matched)
                 clear_ingredient_cache()
             return matched, False, True
-        # matched.id exists but shares no word with `name` — the model's
-        # claim doesn't hold up; fall through and create a new entry
-        # instead of trusting an unverifiable merge.
+        # Either matched.id doesn't share a word with `name`, or the
+        # independent audit disagreed — the model's claim doesn't hold up;
+        # fall through and create a new entry instead of trusting an
+        # unverified merge.
 
     # "new", a rejected "match", or a "match" that named a nonexistent id —
     # create a draft entry.

@@ -849,6 +849,34 @@ def _format_clean_raw_text(
     return "\n".join(lines).strip()
 
 
+_STOPWORDS = {
+    "the", "and", "for", "with", "into", "then", "until", "from", "that",
+    "this", "your", "add", "stir", "set", "use", "about",
+}
+
+
+def _content_words(text: str) -> set[str]:
+    return {
+        w for w in re.findall(r"[a-z]+", text.lower())
+        if len(w) > 2 and w not in _STOPWORDS
+    }
+
+
+def _is_grounded(claim: str, source: str, *, min_overlap: float = 0.4) -> bool:
+    """Lab3-style evidence check: most of a claimed ingredient/step's
+    significant words should actually appear in the source page text, or
+    it's likely invented rather than cleaned. Adapted for paraphrase (not
+    verbatim-quote) extraction — WEB_CLEAN_SYSTEM asks the model to
+    normalize units/wording, so this checks word overlap, not an exact
+    substring, and tolerates real rewording while still catching a fully
+    fabricated line (near-zero overlap)."""
+    claim_words = _content_words(claim)
+    if not claim_words:
+        return True
+    source_words = _content_words(source)
+    return len(claim_words & source_words) / len(claim_words) >= min_overlap
+
+
 def clean_web_snippet(
     user_id: str,
     *,
@@ -898,6 +926,26 @@ def clean_web_snippet(
         [ing.model_dump() for ing in cleaned.ingredients]
     )
     steps = _coerce_web_steps(cleaned.steps)
+
+    # Evidence check (lab3-style): drop anything that doesn't actually show
+    # up in the page text the model was given — valid JSON shape doesn't
+    # mean the content is real; this is the only thing that checks truthfulness.
+    ungrounded_ingredients = [i for i in ingredients if not _is_grounded(i.name, excerpt)]
+    ingredients = [i for i in ingredients if _is_grounded(i.name, excerpt)]
+    ungrounded_steps = [s for s in steps if not _is_grounded(s, excerpt)]
+    steps = [s for s in steps if _is_grounded(s, excerpt)]
+    if (ungrounded_ingredients or ungrounded_steps) and on_progress:
+        on_progress(
+            {
+                "stage": "web_clean",
+                "message": (
+                    f"“{cleaned_title}”: dropped {len(ungrounded_ingredients)} "
+                    f"ingredient(s) and {len(ungrounded_steps)} step(s) not found "
+                    "in the source page (likely invented, not cleaned)"
+                ),
+            }
+        )
+
     if not ingredients and not steps:
         if on_progress:
             on_progress(

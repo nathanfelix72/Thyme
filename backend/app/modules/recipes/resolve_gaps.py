@@ -17,6 +17,7 @@ from typing import Any, Callable
 
 from app.modules.rag.index import index_recipes
 from app.modules.recipes.allergen_rules import find_allergens
+from app.modules.recipes.ingredients import is_valid_candidate
 from app.modules.recipes.normalize import _ingredient_table_and_patterns, _match_ingredient_text
 from app.modules.recipes.schemas import Ingredient, Recipe
 from app.modules.recipes.store import RecipeStore, get_recipe_store
@@ -113,7 +114,11 @@ def resolve_remaining_with_ai(
             if ing.ingredient_id:
                 continue
             key = ing.name.strip().lower()
-            if key and key not in seen:
+            # Skip bare prep/state words ("boneless" on its own isn't an
+            # ingredient — see ingredients.py's is_valid_candidate) so the
+            # agent is never asked to invent an entry for one; it stays in
+            # needs_check instead, same as seed_import.py's AI path already does.
+            if key and key not in seen and is_valid_candidate(key):
                 seen.add(key)
                 distinct_names.append(ing.name)
 
