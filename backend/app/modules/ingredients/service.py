@@ -12,6 +12,7 @@ since a person typed them directly.
 
 from __future__ import annotations
 
+import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -69,6 +70,39 @@ def delete_ingredient(ingredient_id: str) -> bool:
     if deleted:
         clear_ingredient_cache()
     return deleted
+
+
+_STOPWORDS = {
+    "a", "an", "the", "of", "and", "or", "with", "for", "style", "size",
+    "desired", "amount", "fresh", "frozen", "dried", "whole", "pieces",
+}
+
+
+def _content_words(text: str) -> set[str]:
+    return {
+        w for w in re.findall(r"[a-z]+", text.lower())
+        if len(w) > 2 and w not in _STOPWORDS
+    }
+
+
+def _shares_a_word(name: str, entry: IngredientEntry) -> bool:
+    """Cheap guardrail against a hallucinated LLM "match": require at
+    least one real word in common between the candidate name and the
+    entry it claims to match (its id or any existing alias). Catches
+    nonsense like "Uncured Black Forest Ham" -> an "apple_blossoms" entry.
+
+    Trade-off: a genuine synonym with zero shared words (e.g. "scallion"
+    for an existing "green_onion" entry) gets rejected too and becomes its
+    own new entry instead of merging. That's the safer failure mode —
+    a duplicate entry is easy to clean up later; a false merge silently
+    mixes up allergen data between two different foods."""
+    name_words = _content_words(name)
+    if not name_words:
+        return True  # nothing to check against; don't block on an edge case
+    entry_words = _content_words(entry.id.replace("_", " "))
+    for alias in entry.aliases:
+        entry_words |= _content_words(alias)
+    return bool(name_words & entry_words)
 
 
 def _dedupe_aliases(names: list[str]) -> list[str]:
@@ -129,7 +163,7 @@ def resolve_with_agent(name: str, llm: Any) -> tuple[IngredientEntry, bool, bool
 
     if result.action == "match" and result.ingredient_id:
         matched = store.get(result.ingredient_id)
-        if matched:
+        if matched and _shares_a_word(name, matched):
             if name.strip().lower() not in {a.lower() for a in matched.aliases}:
                 matched = matched.model_copy(
                     update={"aliases": _dedupe_aliases([*matched.aliases, name])}
@@ -137,8 +171,12 @@ def resolve_with_agent(name: str, llm: Any) -> tuple[IngredientEntry, bool, bool
                 store.put(matched)
                 clear_ingredient_cache()
             return matched, False, True
+        # matched.id exists but shares no word with `name` — the model's
+        # claim doesn't hold up; fall through and create a new entry
+        # instead of trusting an unverifiable merge.
 
-    # "new", or a "match" that named a nonexistent id — create a draft entry.
+    # "new", a rejected "match", or a "match" that named a nonexistent id —
+    # create a draft entry.
     entry_id = to_id(name)
     if store.get(entry_id):
         entry_id = f"{entry_id}_2"
