@@ -57,12 +57,23 @@ Assumptions: ~6–20 users, light demos, **BYOK so frontier tokens are billed to
 cd infra
 copy terraform.tfvars.example terraform.tfvars   # once
 terraform init
-terraform apply
+terraform apply                                  # creates/updates EC2 + CloudFront /api origin
 cd ..
-.\scripts\deploy-api.ps1
+npm run sync:secrets                             # optional: push TAVILY/etc from local .env -> SSM
+.\scripts\deploy-api.ps1                         # SSH + docker compose build/up
+# later secret-only refresh (no rebuild):
+npm run deploy:api:env
 ```
 
 Health: `https://dv5md9hmzm76i.cloudfront.net/api/health` should show `"env":"aws"`.
+
+**Secrets**
+- **Per user (recommended):** OpenAI / Anthropic / Tavily in **AI settings** after Cognito login — encrypted in DynamoDB on production.
+- **Shared host only:** `npm run sync:secrets` pushes HF / Google OAuth / LangSmith from local `.env` → SSM → EC2 (not BYOK keys).
+
+SSH key is written to `infra/thyme-api.pem` (gitignored).
+
+**CI/CD**: push to `main` (frontend changes) runs [`.github/workflows/deploy-frontend.yml`](../.github/workflows/deploy-frontend.yml) — builds the Vite app, assumes IAM role `thyme-github-deploy` via GitHub OIDC, syncs to S3, invalidates CloudFront. Requires repo variable `AWS_DEPLOY_ROLE_ARN = arn:aws:iam::248189945218:role/thyme-github-deploy`.
 
 ## Destroy (if you want it gone)
 
