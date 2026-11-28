@@ -109,6 +109,7 @@ export function UploadPage() {
       let buffer = "";
       let finalCount = 0;
       let sawError: string | null = null;
+      const warnings: string[] = [];
 
       while (true) {
         const { done, value } = await reader.read();
@@ -137,6 +138,8 @@ export function UploadPage() {
             typeof evt.prompt_preview === "string"
               ? evt.prompt_preview
               : undefined;
+
+          if (typeof evt.warning === "string") warnings.push(evt.warning);
 
           if (stage === "error") {
             sawError = message || "Upload failed";
@@ -168,10 +171,12 @@ export function UploadPage() {
       setLastCount(finalCount);
       setNotice({
         kind: "success",
-        text:
+        text: [
           finalCount > 0
             ? `Done — saved ${finalCount} recipe${finalCount === 1 ? "" : "s"} from ${file.name}.`
             : `Finished parsing ${file.name}, but no recipes were found.`,
+          ...warnings,
+        ].join(" "),
       });
       setFile(null);
     } catch (err) {

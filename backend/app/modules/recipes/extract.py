@@ -3,20 +3,33 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from io import BytesIO
+from typing import Any
+
+
+@dataclass
+class DocLine:
+    text: str
+    bold: bool = False
+
+
+def extract_lines(filename: str, data: bytes) -> list[DocLine]:
+    """Return document lines, with bold flags when the PDF provides fonts."""
+    name = (filename or "").lower()
+    is_text = name.endswith((".txt", ".md"))
+    if name.endswith(".pdf") or (not is_text and data[:4] == b"%PDF"):
+        return _extract_pdf_lines(data)
+    return lines_from_text(data.decode("utf-8", errors="replace"))
+
+
+def lines_from_text(text: str) -> list[DocLine]:
+    return [DocLine(ln.rstrip()) for ln in text.splitlines()]
 
 
 def extract_text(filename: str, data: bytes) -> str:
     """Return plain text from PDF or TXT bytes."""
-    name = (filename or "").lower()
-    if name.endswith(".pdf"):
-        return _extract_pdf(data)
-    if name.endswith(".txt") or name.endswith(".md"):
-        return data.decode("utf-8", errors="replace")
-    # Sniff PDF magic
-    if data[:4] == b"%PDF":
-        return _extract_pdf(data)
-    return data.decode("utf-8", errors="replace")
+    return "\n".join(ln.text for ln in extract_lines(filename, data)).strip()
 
 
 def _clean_pdf_page(text: str) -> str:
@@ -31,7 +44,7 @@ def _clean_pdf_page(text: str) -> str:
     if avg_len <= 18:
         joined = " ".join(non_empty)
         # Keep numbered steps on new lines when possible
-        joined = re.sub(r"\s+(\d+)\.\s+", r"\n\1. ", joined)
+        joined = re.sub(r"\s+([1-9]\d?)\.\s+(?=[A-Z])", r"\n\1. ", joined)
         joined = re.sub(r"[ \t]{2,}", " ", joined)
         return joined.strip()
 
@@ -59,13 +72,52 @@ def _clean_pdf_page(text: str) -> str:
     return text.strip()
 
 
-def _extract_pdf(data: bytes) -> str:
+def _page_lines(page: Any) -> list[DocLine]:
+    """Rebuild visual lines from text positions (one word per line PDFs included)."""
+    rows: list[tuple[float, list[tuple[str, bool]]]] = []
+
+    def visit(text: str, cm: Any, tm: Any, font: Any, _size: Any) -> None:
+        if not text:
+            return
+        if not text.strip():
+            if rows:
+                rows[-1][1].append((" ", False))
+            return
+        y = tm[4] * cm[1] + tm[5] * cm[3] + cm[5]
+        base = str((font or {}).get("/BaseFont", "")).lower()
+        piece = (re.sub(r"\s+", " ", text), "bold" in base or "black" in base)
+        if rows and abs(rows[-1][0] - y) <= 2:
+            rows[-1][1].append(piece)
+        else:
+            rows.append((y, [piece]))
+
+    plain = page.extract_text(visitor_text=visit) or ""
+    out: list[DocLine] = []
+    for _y, pieces in rows:
+        text = re.sub(r"\s+", " ", "".join(t for t, _ in pieces)).strip()
+        words = [(t.strip(), b) for t, b in pieces if t.strip()]
+        size = sum(len(t) for t, _ in words)
+        bold = sum(len(t) for t, b in words if b)
+        # Starts bold and is mostly bold: "**Title** (from Grandma)" yes, "**Note:** ..." no
+        is_bold = words[0][1] and bold >= 0.4 * size
+        out.append(DocLine(text, is_bold))
+
+    want = re.sub(r"\s+", "", plain)
+    got = re.sub(r"\s+", "", "".join(ln.text for ln in out))
+    if got != want:
+        # Layout callback lost or reordered text; never trade content for layout.
+        return lines_from_text(_clean_pdf_page(plain))
+    return out
+
+
+def _extract_pdf_lines(data: bytes) -> list[DocLine]:
     from pypdf import PdfReader
 
-    reader = PdfReader(BytesIO(data))
-    pages: list[str] = []
-    for i, page in enumerate(reader.pages):
-        text = _clean_pdf_page(page.extract_text() or "")
-        if text:
-            pages.append(f"--- page {i + 1} ---\n{text}")
-    return "\n\n".join(pages).strip()
+    lines: list[DocLine] = []
+    for page in PdfReader(BytesIO(data)).pages:
+        lines.extend(_page_lines(page))
+    filled = [ln for ln in lines if ln.text.strip()]
+    if sum(ln.bold for ln in filled) > 0.4 * len(filled):
+        # Bold everywhere carries no signal.
+        lines = [DocLine(ln.text) for ln in lines]
+    return lines
