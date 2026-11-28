@@ -8,7 +8,6 @@ from app.modules.recipes.normalize import (
     heuristic_segments,
     metadata_from_rules,
     normalize_document,
-    segment_document,
     slice_segments_from_locators,
 )
 from app.modules.recipes.schemas import RecipeLocator, RecipeMetadata, RecipeSegment
@@ -39,23 +38,6 @@ def test_slice_segments_from_hints_is_verbatim():
     _, soup = pairs[0]
     assert "2 cups tomatoes" in soup.raw_text
     assert "Garlic Bread" not in soup.raw_text
-
-
-def test_segment_uses_heuristic_without_llm(monkeypatch):
-    source = (
-        "Tomato Soup\n\nIngredients:\n2 cups tomatoes\n\nSteps:\nSimmer.\n\n"
-        "Garlic Bread\n\nToast bread with garlic butter."
-    )
-    called = {"n": 0}
-
-    def boom(*a, **k):
-        called["n"] += 1
-        raise RuntimeError("should not call LLM")
-
-    monkeypatch.setattr("app.modules.recipes.normalize._invoke_json", boom)
-    segs = segment_document("u1", source)
-    assert called["n"] == 0
-    assert len(segs) >= 2
 
 
 def test_rule_metadata_keywords_and_time():
@@ -89,7 +71,7 @@ def test_enrich_metadata_no_llm(monkeypatch):
 def test_normalize_document_pairs(monkeypatch):
     source = "Simple Salad\n\nLettuce and vinegar."
     monkeypatch.setattr(
-        "app.modules.recipes.normalize._invoke_json",
+        "app.modules.recipes.normalize._invoke_structured",
         lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no")),
     )
     events: list[dict] = []
@@ -107,7 +89,7 @@ def test_fallback_single_segment_when_empty_heuristic(monkeypatch):
         lambda text: [],
     )
     monkeypatch.setattr(
-        "app.modules.recipes.normalize._invoke_json",
+        "app.modules.recipes.normalize._invoke_structured",
         lambda *a, **k: (_ for _ in ()).throw(RuntimeError("offline")),
     )
     text = "One Recipe\n\nJust dump everything in a pan."
@@ -190,7 +172,8 @@ def test_invoke_structured_retries_then_json_fallback(monkeypatch):
             return Failing()
 
     monkeypatch.setattr(
-        "app.modules.recipes.normalize._user_model", lambda user_id: BoomModel()
+        "app.modules.recipes.normalize._user_model",
+        lambda user_id, **kwargs: BoomModel(),
     )
     monkeypatch.setattr(
         "app.modules.recipes.normalize._invoke_json",

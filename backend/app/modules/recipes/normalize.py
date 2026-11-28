@@ -1,4 +1,4 @@
-"""Segment via titles/hints; slice raw_text in Python. Prefer zero/few LLM calls."""
+"""LLM points at recipe lines; Python slices raw_text verbatim and fills metadata."""
 
 from __future__ import annotations
 
@@ -7,8 +7,11 @@ import logging
 import re
 from typing import Any, Callable
 
+from langchain_core.callbacks import get_usage_metadata_callback
 from pydantic import BaseModel
 
+from app.modules.recipes.extract import DocLine, lines_from_text
+from app.modules.recipes.fields import Grounded, extract_fields
 from app.modules.recipes.schemas import (
     Ingredient,
     RecipeLocator,
@@ -16,12 +19,18 @@ from app.modules.recipes.schemas import (
     RecipeSegment,
     WebRecipeClean,
 )
+from app.modules.recipes.segment import Boundary, find_boundaries, is_instruction
 from app.modules.settings.schemas import LlmTask
 from app.modules.settings.store import UserSettings, get_store
 from app.modules.shared.llm import build_chat_model
 
 logger = logging.getLogger(__name__)
 _STRUCTURED_MAX_RETRIES = 3
+_SEGMENT_MAX_RETRIES = 2
+_FIELD_WORKERS = 3
+# (lines, characters) per segmentation prompt. Small local models need short windows.
+_LOCAL_WINDOW = (120, 8000)
+_CLOUD_WINDOW = (600, 40000)
 
 ProgressFn = Callable[[dict[str, Any]], None] | None
 
@@ -103,15 +112,6 @@ _FOOD_WORDS = {
     "cream cheese",
 }
 
-SEGMENT_SYSTEM = """You list distinct cooking recipes in a document.
-Return ONLY valid JSON:
-{"recipes":[{"title":"dish name","start_hint":"exact short phrase where it begins"}]}
-Rules:
-- Titles + short start_hint only. Do NOT copy recipe bodies. Do NOT rewrite.
-- start_hint must appear verbatim in the document (usually the title).
-- JSON only.
-"""
-
 WEB_CLEAN_SYSTEM = """You extract ONE cooking recipe from noisy webpage text.
 Match this schema exactly:
 title, ingredients[{name, quantity, unit}], steps[], difficulty (easy|medium|hard),
@@ -149,6 +149,7 @@ def _user_model(user_id: str, *, task: LlmTask | None = None) -> Any:
         openai_api_key=settings.openai_api_key,
         anthropic_api_key=settings.anthropic_api_key,
         ollama_model=settings.ollama_model,
+        temperature=0 if task == "segment" else None,
     )
 
 
@@ -239,14 +240,26 @@ def _title_from_start(chunk: str) -> str:
     return line or "Recipe"
 
 
+_SECTION_RE = re.compile(
+    r"^(for the |chef'?s? notes?|tips?\b|(sauce|topping|frosting|streusel|filling|"
+    r"glaze|icing|dressing|marinade|dough|crust|garnish)\s*:?$)"
+)
+_VERB_FIRST_RE = re.compile(
+    r"^(add|bake|beat|blend|boil|bring|combine|cook|cover|drain|fold|grease|heat|"
+    r"lightly|melt|mix|place|pour|preheat|put|remove|repeat|season|serve|simmer|"
+    r"spread|sprinkle|stir|transfer|whisk)\b(?!.*\b(bread|cake|chicken|soup|fry)\b)"
+)
+
+
 def _looks_like_title_line(line: str) -> bool:
-    s = line.strip()
+    # Ignore attributions such as "(Mrs. Watters)"
+    s = re.sub(r"\s*\([^)]*\)\s*$", "", line.strip().lstrip("#").strip())
     if not s or len(s) < 3 or len(s) > 70:
         return False
     low = s.lower()
     if low.startswith(
         ("ingredients", "directions", "instructions", "steps", "method", "notes")
-    ):
+    ) or _SECTION_RE.match(low) or _VERB_FIRST_RE.match(low):
         return False
     if re.match(r"^[\d\W]+$", s):
         return False
@@ -257,7 +270,7 @@ def _looks_like_title_line(line: str) -> bool:
     if re.match(r"^[\d½¼¾⅓⅔]+\s", s):
         return False
     # Instruction-ish (not a dish title)
-    if re.search(r"\b(minutes?|hours?|degrees?|oven|preheat|simmer|whisk|stir)\b", low):
+    if re.search(r"\b(minutes?|hours?|degrees?|preheat)\b", low):
         return False
     if s.endswith("."):
         return False
@@ -294,7 +307,7 @@ def heuristic_segments(text: str) -> list[RecipeSegment]:
         cleaned,
     ):
         title = m.group(1).strip()
-        if _looks_like_title_line(title) or len(title.split()) <= 6:
+        if _looks_like_title_line(title):
             starts.append((m.start(1), title))
 
     if not starts:
@@ -308,22 +321,22 @@ def heuristic_segments(text: str) -> list[RecipeSegment]:
         # Skip if this "title" is inside previous body too soon and looks weak
         deduped.append((pos, title))
 
-    # Collapse same title to earliest
-    earliest: dict[str, tuple[int, str]] = {}
-    for pos, title in deduped:
-        key = re.sub(r"\s+", " ", title.lower()).strip()
-        if key not in earliest or pos < earliest[key][0]:
-            earliest[key] = (pos, title)
-    boundary = sorted(earliest.values(), key=lambda x: x[0])
+    boundary = deduped
 
     # If we only found one start near the beginning, keep whole doc as one
     # unless there are clear later starts
     out: list[RecipeSegment] = []
     for i, (start, title) in enumerate(boundary):
         end = boundary[i + 1][0] if i + 1 < len(boundary) else len(cleaned)
+        if i == 0:
+            start = 0  # keep any introduction with the first recipe
         raw = cleaned[start:end].strip()
-        # Drop tiny junk slices
-        if len(raw) < 40 and i > 0:
+        # Too small to be a recipe: keep the text with the previous one
+        if len(raw) < 40 and out:
+            prev = out[-1]
+            out[-1] = RecipeSegment(
+                title=prev.title, raw_text=f"{prev.raw_text}\n\n{raw}"
+            )
             continue
         out.append(RecipeSegment(title=title or _title_from_start(raw), raw_text=raw))
 
@@ -373,124 +386,136 @@ def slice_segments_from_locators(
     return out
 
 
-def _llm_segment_once(
-    user_id: str,
-    cleaned: str,
-    *,
-    hint: str | None,
-    on_progress: ProgressFn,
-) -> list[RecipeSegment]:
-    """Single LLM call on a skeleton (line samples), then slice full text."""
-    # Build a compact skeleton so the prompt stays small
-    lines = [ln.strip() for ln in cleaned.splitlines() if ln.strip()]
-    skeleton_lines: list[str] = []
-    for i, ln in enumerate(lines):
-        if i < 3 or _looks_like_title_line(ln) or (i % 8 == 0 and len(ln) < 80):
-            skeleton_lines.append(ln[:100])
-        if len(skeleton_lines) >= 80:
-            break
-    skeleton = "\n".join(skeleton_lines)[:6000]
-    if on_progress:
-        on_progress(
-            {
-                "stage": "segment",
-                "message": "One LLM pass for recipe titles (skeleton)…",
-                "percent": 25,
-                "prompt_preview": SEGMENT_SYSTEM[:200] + "…",
-            }
-        )
-    prompt = (
-        f"{SEGMENT_SYSTEM}\n\n"
-        f"Document hint: {hint or 'unknown'}\n"
-        f"Skeleton lines from the document (not the full text):\n\n{skeleton}"
+def _clean_title(text: str) -> str:
+    title = re.sub(r"^#+\s*|\*\*", "", text.strip()).strip().rstrip(":").strip()
+    return _title_from_start(title) if len(title) > 80 else (title or "Recipe")
+
+
+def _parse_steps(rows: list[str]) -> list[str]:
+    steps: list[str] = []
+    for row in rows:
+        if re.match(r"^(directions|instructions|steps|method)\s*:?$", row, re.IGNORECASE):
+            continue
+        marker = re.match(r"^(?:step\s+)?[1-9]\d?\s*(?:[.)]|-\s)\s*", row, re.IGNORECASE)
+        bullet = re.match(r"^[-*•]\s+", row)
+        hit = marker or bullet
+        row = row[hit.end() :] if hit else row
+        # Unmarked rows are wrapped continuations of the step above.
+        if steps and not hit:
+            steps[-1] = f"{steps[-1]} {row}"
+        else:
+            steps.append(row)
+    return [s for s in steps if s]
+
+
+def _segment_from_boundary(lines: list[DocLine], b: Boundary) -> RecipeSegment:
+    def block(span: tuple[int, int] | None) -> list[str]:
+        if span is None:
+            return []
+        rows = (ln.text.strip() for ln in lines[span[0] : span[1] + 1])
+        return [r for r in rows if r]
+
+    ingredients = [
+        row
+        for row in (re.sub(r"^[-*•]\s+", "", r) for r in block(b.ingredients))
+        if row and not row.endswith(":") and not row.lower().startswith(("ingredients", "for the "))
+    ]
+    return RecipeSegment(
+        title=_clean_title(lines[b.start].text),
+        raw_text="\n".join(ln.text for ln in lines[b.start : b.end + 1]).strip(),
+        ingredient_lines=ingredients,
+        step_lines=_parse_steps(block(b.steps)),
     )
-    payload = _invoke_json(user_id, prompt, task="segment")
-    locators: list[RecipeLocator] = []
-    for item in payload.get("recipes") or []:
-        if not isinstance(item, dict):
-            continue
-        title = str(item.get("title") or "").strip()
-        start_hint = str(item.get("start_hint") or title).strip()
-        if not title and not start_hint:
-            continue
-        locators.append(
-            RecipeLocator(title=title or start_hint[:60], start_hint=start_hint)
-        )
-    pairs = slice_segments_from_locators(cleaned, locators, base_offset=0)
-    if not pairs:
-        return []
-    # Re-slice by absolute starts across full doc
-    starts = [(p, s.title) for p, s in pairs]
-    earliest: dict[str, tuple[int, str]] = {}
-    for pos, title in starts:
-        key = re.sub(r"\s+", " ", title.lower()).strip()
-        if key not in earliest or pos < earliest[key][0]:
-            earliest[key] = (pos, title)
-    boundary = sorted(earliest.values(), key=lambda x: x[0])
-    out: list[RecipeSegment] = []
-    for i, (start, title) in enumerate(boundary):
-        end = boundary[i + 1][0] if i + 1 < len(boundary) else len(cleaned)
-        raw = cleaned[start:end].strip()
-        if raw:
-            out.append(RecipeSegment(title=title, raw_text=raw))
-    return out
+
+
+def _fallback_segments(lines: list[DocLine]) -> list[RecipeSegment]:
+    """No LLM available: bold titles when the layout has them, else text rules."""
+    starts = [
+        i for i, ln in enumerate(lines) if ln.bold and _looks_like_title_line(ln.text)
+    ]
+    if not starts:
+        return heuristic_segments("\n".join(ln.text for ln in lines))
+    ends = [*(s - 1 for s in starts[1:]), len(lines) - 1]
+    segments = [
+        _segment_from_boundary(lines, Boundary(start=s, end=e))
+        for s, e in zip(starts, ends)
+    ]
+    intro = "\n".join(ln.text for ln in lines[: starts[0]]).strip()
+    if intro:
+        segments[0].raw_text = f"{intro}\n\n{segments[0].raw_text}"
+    return segments
 
 
 def segment_document(
     user_id: str,
     text: str,
     *,
+    lines: list[DocLine] | None = None,
     hint: str | None = None,
     on_progress: ProgressFn = None,
 ) -> list[RecipeSegment]:
-    """Prefer heuristic split (0 LLM). Fall back to one tiny title-list LLM call."""
-    cleaned = strip_page_noise(text)
-    if not cleaned:
-        return []
+    """LLM marks recipe line numbers; rules are only the offline fallback."""
+    return _segment(user_id, text, lines=lines, hint=hint, on_progress=on_progress)[0]
+
+
+def _segment(
+    user_id: str,
+    text: str,
+    *,
+    lines: list[DocLine] | None = None,
+    hint: str | None = None,
+    on_progress: ProgressFn = None,
+) -> tuple[list[RecipeSegment], bool]:
+    """Segments, plus whether the model answered (False = formatting rules only)."""
+    if lines is None:
+        lines = lines_from_text(strip_page_noise(text))
+    if not any(ln.text.strip() for ln in lines):
+        return [], False
 
     def progress(event: dict[str, Any]) -> None:
         if on_progress:
             on_progress(event)
 
-    progress(
-        {
-            "stage": "segment",
-            "message": "Heuristic segment (no LLM)…",
-            "percent": 18,
-        }
+    def invoke(prompt: str, schema: type[BaseModel]) -> BaseModel:
+        return _invoke_structured(
+            user_id, prompt, schema, task="segment", max_retries=_SEGMENT_MAX_RETRIES
+        )
+
+    provider = get_store().get(user_id).provider_for("segment")
+    max_lines, max_chars = _LOCAL_WINDOW if provider == "ollama" else _CLOUD_WINDOW
+    result = find_boundaries(
+        lines,
+        invoke,
+        hint=hint or "unknown",
+        max_lines=max_lines,
+        max_chars=max_chars,
+        looks_like_title=_looks_like_title_line,
+        progress=progress,
     )
-    unique = heuristic_segments(cleaned)
+    warnings = list(result.warnings)
+    segments = [_segment_from_boundary(lines, b) for b in result.boundaries]
+    if result.llm_failed:
+        segments = _fallback_segments(lines)
+        warnings.append("Recipes were split using formatting only; please check them.")
+    elif not segments:
+        warnings.append("No separate recipes were found; the file was saved as one.")
 
-    # If heuristic found only one blob but doc is large, try one LLM title pass
-    if len(unique) <= 1 and len(cleaned) > 2500:
-        try:
-            llm_segs = _llm_segment_once(
-                user_id, cleaned, hint=hint, on_progress=progress
-            )
-            if len(llm_segs) > len(unique):
-                unique = llm_segs
-        except Exception as exc:
-            logger.warning("LLM segment fallback failed: %s", exc)
-            progress(
-                {
-                    "stage": "segment",
-                    "message": f"LLM segment skipped ({exc}); using heuristic",
-                    "percent": 50,
-                }
-            )
-
+    for message in warnings:
+        progress({"stage": "segment", "message": message, "warning": message})
     progress(
         {
             "stage": "segment",
-            "message": f"Found {len(unique)} recipe segment(s): "
-            + (", ".join(s.title for s in unique[:8]) or "none")
-            + ("…" if len(unique) > 8 else ""),
-            "found": len(unique),
-            "titles": [s.title for s in unique],
+            "message": f"Found {len(segments)} recipe segment(s) "
+            f"in {result.llm_calls} AI request(s): "
+            + (", ".join(s.title for s in segments[:8]) or "none")
+            + ("…" if len(segments) > 8 else ""),
+            "found": len(segments),
+            "titles": [s.title for s in segments],
+            "llm_calls": result.llm_calls,
             "percent": 55,
         }
     )
-    return unique
+    return segments, not result.llm_failed
 
 
 def enrich_metadata(
@@ -571,44 +596,143 @@ def metadata_from_rules(segment: RecipeSegment) -> RecipeMetadata:
         cuisine=cuisine,
         ingredient_keywords=keywords,
         tags=[],
+        ingredients=[Ingredient(name=ln) for ln in segment.ingredient_lines],
+        steps=list(segment.step_lines),
     )
+
+
+def _is_ingredient_row(row: str) -> bool:
+    return len(row.split()) <= 8 and bool(re.match(r"^[\d½¼¾⅓⅔⅛]", row))
+
+
+def apply_fields(
+    segment: RecipeSegment, meta: RecipeMetadata, got: Grounded
+) -> RecipeMetadata:
+    """Merge grounded fields; anything the model skipped keeps its verbatim line."""
+    rows = [r.strip() for r in segment.raw_text.splitlines()]
+    data = meta.model_copy(deep=True)
+
+    in_steps: set[int] = set()
+    if got.steps:
+        first, last = got.steps
+        span = [r for r in rows[first : last + 1] if r]
+        new = _parse_steps(span)
+        old_chars = sum(len(s) for s in meta.steps)
+        # Only widen the steps, and never swallow a plain ingredient line.
+        if sum(len(s) for s in new) >= old_chars and not any(
+            _is_ingredient_row(r) and not is_instruction(r) for r in span
+        ):
+            data.steps = new
+            in_steps = set(range(first, last + 1))
+
+    if got.ingredients:
+        covered = {_normalize_row(rows[i]) for i in got.lines | in_steps}
+        ingredients = list(got.ingredients)
+        prev_covered = False
+        for line in segment.ingredient_lines:
+            hit = _normalize_row(line) in covered
+            wrapped = prev_covered and line[:1].islower()
+            prev_covered = hit or wrapped
+            if not prev_covered and not _SECTION_RE.match(line.lower()):
+                ingredients.append(Ingredient(name=line[:120]))
+        data.ingredients = ingredients
+        names = [ing.name.lower()[:60] for ing in ingredients]
+        data.ingredient_keywords = list(
+            dict.fromkeys([*names, *meta.ingredient_keywords])
+        )[:40]
+
+    data.total_time_minutes = got.total_time_minutes or meta.total_time_minutes
+    data.servings = got.servings or meta.servings
+    data.cuisine = got.cuisine or meta.cuisine
+    data.difficulty = got.difficulty or meta.difficulty
+    return data
+
+
+def _normalize_row(row: str) -> str:
+    return re.sub(r"^[-*•]\s+", "", row.strip())
 
 
 def normalize_document(
     user_id: str,
     text: str,
     *,
+    lines: list[DocLine] | None = None,
     hint: str | None = None,
     on_progress: ProgressFn = None,
 ) -> list[tuple[RecipeSegment, RecipeMetadata]]:
-    """Locate recipes → slice verbatim → rule metadata (LLM only if needed)."""
-    segments = segment_document(
-        user_id, text, hint=hint, on_progress=on_progress
-    )
-    if not segments:
-        cleaned = strip_page_noise(text)
-        if not cleaned:
-            return []
-        segments = [
-            RecipeSegment(
-                title=(hint or "Uploaded recipe").rsplit(".", 1)[0][:80],
-                raw_text=cleaned,
+    """LLM locates recipes → slice verbatim → LLM fields checked against the text."""
+
+    def progress(event: dict[str, Any]) -> None:
+        if on_progress:
+            on_progress(event)
+
+    with get_usage_metadata_callback() as usage:
+        segments, llm_ok = _segment(
+            user_id, text, lines=lines, hint=hint, on_progress=on_progress
+        )
+        if not segments:
+            cleaned = strip_page_noise(text)
+            if not cleaned:
+                return []
+            llm_ok = False
+            segments = [
+                RecipeSegment(
+                    title=(hint or "Uploaded recipe").rsplit(".", 1)[0][:80],
+                    raw_text=cleaned,
+                )
+            ]
+
+        fields: dict[int, Grounded] = {}
+        if llm_ok:
+
+            def invoke(prompt: str, schema: type[BaseModel]) -> BaseModel:
+                return _invoke_structured(
+                    user_id,
+                    prompt,
+                    schema,
+                    task="segment",
+                    max_retries=_SEGMENT_MAX_RETRIES,
+                )
+
+            local = get_store().get(user_id).provider_for("segment") == "ollama"
+            result = extract_fields(
+                segments,
+                invoke,
+                max_chars=_LOCAL_WINDOW[1] if local else _CLOUD_WINDOW[1],
+                workers=1 if local else _FIELD_WORKERS,
+                progress=progress,
             )
-        ]
+            fields = result.by_index
+            for message in result.warnings:
+                progress({"stage": "fields", "message": message, "warning": message})
+
+    used = list(usage.usage_metadata.values())
+    if used:
+        tokens_in = sum(u["input_tokens"] for u in used)
+        tokens_out = sum(u["output_tokens"] for u in used)
+        progress(
+            {
+                "stage": "fields",
+                "message": f"AI usage: {tokens_in:,} tokens in, {tokens_out:,} out",
+                "input_tokens": tokens_in,
+                "output_tokens": tokens_out,
+            }
+        )
 
     out: list[tuple[RecipeSegment, RecipeMetadata]] = []
-    for i, seg in enumerate(segments, start=1):
-        if on_progress:
-            on_progress(
-                {
-                    "stage": "metadata",
-                    "current": i,
-                    "total": len(segments),
-                    "percent": 55 + int(35 * i / max(len(segments), 1)),
-                    "message": f"Metadata {i}/{len(segments)}: {seg.title}",
-                }
-            )
-        meta = enrich_metadata(user_id, seg, on_progress=on_progress)
+    for i, seg in enumerate(segments):
+        meta = metadata_from_rules(seg)
+        if i in fields:
+            meta = apply_fields(seg, meta, fields[i])
+        progress(
+            {
+                "stage": "metadata",
+                "current": i + 1,
+                "total": len(segments),
+                "percent": 85 + int(5 * (i + 1) / len(segments)),
+                "message": f"Details {i + 1}/{len(segments)}: {seg.title}",
+            }
+        )
         out.append((seg, meta))
     return out
 
