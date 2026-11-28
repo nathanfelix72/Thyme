@@ -15,6 +15,7 @@ cryptography
 boto3
 python-jose[cryptography]
 pypdf
+pymongo
 chromadb
 sentence-transformers
 tavily-python
