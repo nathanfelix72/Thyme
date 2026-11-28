@@ -15,7 +15,14 @@ from app.modules.calendar.app_credentials import (
 from app.modules.shared import config
 from app.modules.calendar.availability import TimeWindow
 
+# Google Calendar permissions for reading calendars
+# and managing events on calendars the user owns.
 CALENDAR_READONLY_SCOPE = "https://www.googleapis.com/auth/calendar.readonly"
+CALENDAR_WRITE_SCOPE = "https://www.googleapis.com/auth/calendar.events.owned"
+
+GOOGLE_CALENDAR_SCOPES = (
+    f"{CALENDAR_READONLY_SCOPE} {CALENDAR_WRITE_SCOPE}"
+)
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 GOOGLE_CALENDAR_LIST_URL = (
@@ -44,7 +51,7 @@ def build_auth_url(state: str) -> str:
         "client_id": creds.client_id,
         "redirect_uri": redirect_uri(),
         "response_type": "code",
-        "scope": CALENDAR_READONLY_SCOPE,
+        "scope": GOOGLE_CALENDAR_SCOPES,
         "access_type": "offline",
         "prompt": "consent",
         "include_granted_scopes": "true",
@@ -423,3 +430,93 @@ def list_busy_windows(
     )
 
     return busy_windows
+
+
+# ==================================================
+# COOKING EVENT CREATION
+# ==================================================
+# Add a cooking session to the user's primary
+# Google Calendar after the user approves it.
+
+def create_cooking_event(
+    refresh_token: str,
+    *,
+    meal_name: str,
+    start: datetime,
+    end: datetime,
+    event_id: str,
+    description: str = "",
+) -> dict[str, Any]:
+
+    # Validate the requested cooking session.
+    meal_name = meal_name.strip()
+
+    if not meal_name:
+        raise ValueError("Meal name cannot be empty.")
+
+    window = TimeWindow(start, end)
+
+    # Prevent scheduling cooking sessions in the past.
+    if window.start.astimezone(timezone.utc) <= datetime.now(
+        timezone.utc
+    ):
+        raise ValueError("Cannot schedule a meal in the past.")
+
+    # Reuse the existing Google authentication system.
+    access_token = refresh_access_token(refresh_token)
+
+    # Build the Google Calendar event.
+    event = {
+        "id": event_id,
+        "summary": f"Cook: {meal_name}",
+        "description": (
+            f"Meal planned with Thyme.\n\n{description}"
+        ).strip(),
+        "start": {
+            "dateTime": window.start.isoformat(),
+        },
+        "end": {
+            "dateTime": window.end.isoformat(),
+        },
+        "transparency": "opaque",
+        "extendedProperties": {
+            "private": {
+                "source": "thyme",
+                "event_type": "cooking",
+            }
+        },
+    }
+
+    # Create the event on the user's primary calendar.
+    with httpx.Client(timeout=30.0) as client:
+
+        response = client.post(
+            _events_url("primary"),
+            headers={
+                "Authorization": f"Bearer {access_token}"
+            },
+            json=event,
+        )
+
+        # Handle missing calendar write permissions.
+        if response.status_code == 403:
+            raise PermissionError(
+                "Google Calendar write access was denied. "
+                "Check your permissions or reconnect Google Calendar."
+            )
+
+        # Prevent silently creating duplicate events.
+        if response.status_code == 409:
+            raise FileExistsError(
+                "This calendar event already exists."
+            )
+
+        # Handle other Google Calendar errors.
+        if response.status_code >= 400:
+            raise RuntimeError(
+                "Google Calendar event creation failed "
+                f"({response.status_code})."
+            )
+
+        return response.json()
+
