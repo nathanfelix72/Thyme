@@ -224,6 +224,52 @@ function timedEventStyle(layout: TimedLayout): CSSProperties {
   };
 }
 
+/**
+ * Temporary test for live Google Calendar availability.
+ * Uses the existing authenticated API connection.
+ */
+async function testAvailability() {
+  try {
+    // Request cooking availability for our test week.
+    const response = await apiFetch("/api/calendar/availability", {
+      method: "POST",
+      body: JSON.stringify({
+        start_date: "2026-11-30",
+        timezone_name: "America/Boise",
+        cooking_start: "16:00:00",
+        meal_time: "18:00:00",
+        days: 5,
+        buffer_minutes: 15,
+        minimum_minutes: 1,
+        recipe_duration_minutes: 30,
+      }),
+    });
+
+    const data = await response.json();
+
+    // Check whether the API request was successful.
+    if (!response.ok) {
+      console.error("Availability request failed:", data);
+      return;
+    }
+
+    // Display the full response and a simplified daily summary.
+    console.log("THYME LIVE CALENDAR AVAILABILITY:", data);
+
+    console.table(
+      data.availability.map((day: any) => ({
+        Date: day.date,
+        "Total Minutes": day.total_available_minutes,
+        "Longest Window": day.longest_available_minutes,
+        "Suggested Start": day.suggested_slot?.start ?? "None",
+        "Suggested End": day.suggested_slot?.end ?? "None",
+      })),
+    );
+  } catch (error) {
+    console.error("Calendar availability test failed:", error);
+  }
+}
+
 export function CalendarPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [status, setStatus] = useState<GoogleStatus | null>(null);
@@ -236,8 +282,8 @@ export function CalendarPage() {
   const [clientSecret, setClientSecret] = useState("");
   const [showSetup, setShowSetup] = useState(true);
   const [copied, setCopied] = useState(false);
-  const [hiddenCalendars, setHiddenCalendars] = useState<Set<string>>(
-    () => readLocalHiddenCalendars(),
+  const [hiddenCalendars, setHiddenCalendars] = useState<Set<string>>(() =>
+    readLocalHiddenCalendars(),
   );
 
   const startIso = useMemo(() => toIsoDate(weekStart), [weekStart]);
@@ -417,7 +463,9 @@ export function CalendarPage() {
   }
 
   const days = useMemo(() => {
-    return Array.from({ length: 7 }, (_, i) => toIsoDate(addDays(weekStart, i)));
+    return Array.from({ length: 7 }, (_, i) =>
+      toIsoDate(addDays(weekStart, i)),
+    );
   }, [weekStart]);
 
   const hours = useMemo(
@@ -652,6 +700,19 @@ export function CalendarPage() {
             Click Connect, choose your Google account, and allow calendar
             access.
           </p>
+        )}
+
+        {/* Temporary development button for testing live availability. */}
+        {connected && (
+          <div className="settings-actions">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void testAvailability()}
+            >
+              Test Calendar Availability
+            </button>
+          </div>
         )}
 
         {connected && (status?.email || week?.email) && (

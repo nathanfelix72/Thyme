@@ -2,13 +2,21 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import RedirectResponse
 
 from app.modules.calendar import google_client
+
+from app.modules.calendar.availability import (
+    TimeWindow,
+    weekly_availability,
+    choose_cooking_slot,
+)
+
 from app.modules.calendar.app_credentials import (
     clear_stored_credentials,
     save_stored_credentials,
@@ -20,6 +28,10 @@ from app.modules.calendar.schemas import (
     GoogleAuthUrl,
     GoogleStatus,
     WeekPlan,
+    AvailabilityRequest,
+    AvailabilityResponse,
+    DailyAvailability,
+    CookingWindow,
 )
 from app.modules.shared import config
 from app.modules.shared.auth import get_current_user_id
@@ -183,7 +195,6 @@ def week_plan(
         )
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-
     return WeekPlan(
         connected=True,
         start=week_start.isoformat(),
@@ -202,3 +213,175 @@ def _parse_start(start: str | None) -> date | None:
         raise HTTPException(
             status_code=400, detail="start must be YYYY-MM-DD"
         ) from exc
+
+
+# ==================================================
+# MEAL PLANNING AVAILABILITY
+# ==================================================
+
+# Convert internal time windows into API response objects.
+
+def _to_cooking_window(window: TimeWindow) -> CookingWindow:
+    return CookingWindow(
+        start=window.start,
+        end=window.end,
+        duration_minutes=window.duration_minutes,
+    )
+
+
+@router.post("/availability", response_model=AvailabilityResponse)
+def get_cooking_availability(
+    body: AvailabilityRequest,
+    user_id: str = Depends(get_current_user_id),
+) -> AvailabilityResponse:
+    """Calculate cooking availability using Google Calendar."""
+
+    # Retrieve calendar credentials for the authenticated user.
+    settings = get_store().get(user_id)
+
+    if not settings.google_refresh_token:
+        raise HTTPException(
+            status_code=400,
+            detail="Connect Google Calendar before requesting availability.",
+        )
+
+    _require_google_configured()
+
+    # Validate the user's time zone and cooking preferences.
+    try:
+        zone = ZoneInfo(body.timezone_name)
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid time zone.",
+        ) from exc
+
+    if (
+        body.cooking_start.tzinfo is not None
+        or body.meal_time.tzinfo is not None
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Cooking and meal times must be local clock times.",
+        )
+
+    if body.cooking_start >= body.meal_time:
+        raise HTTPException(
+            status_code=400,
+            detail="Cooking must start before the preferred meal time.",
+        )
+
+    # Determine the requested date range.
+    # The end date is exclusive.
+    end_date = body.start_date + timedelta(days=body.days)
+
+    query_start = datetime.combine(
+        body.start_date,
+        body.cooking_start,
+        tzinfo=zone,
+    )
+
+    query_end = datetime.combine(
+        end_date - timedelta(days=1),
+        body.meal_time,
+        tzinfo=zone,
+    )
+
+    # Expand the calendar query to include transition buffers.
+    # This ensures events just outside the cooking window
+    # are still considered when calculating availability.
+    buffer = timedelta(minutes=body.buffer_minutes)
+
+    query_start = query_start.astimezone(timezone.utc) - buffer
+    query_end = query_end.astimezone(timezone.utc) + buffer
+
+    # Retrieve actual busy intervals while respecting
+    # the user's saved calendar preferences.
+    try:
+        busy_windows = google_client.list_busy_windows(
+            settings.google_refresh_token,
+            start=query_start,
+            end=query_end,
+            inactive_calendar_ids=settings.inactive_calendar_ids,
+        )
+    # Report invalid calendar selections to the user.
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        ) from exc
+    # Handle failures communicating with Google Calendar.
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=(
+                "Unable to retrieve Google Calendar availability. "
+                "Check your calendar connection and try again."
+            ),
+        ) from exc
+
+    # Calculate uninterrupted cooking windows for each day.
+    availability = weekly_availability(
+        start_date=body.start_date,
+        busy_windows=busy_windows,
+        timezone_name=body.timezone_name,
+        cooking_start=body.cooking_start,
+        meal_time=body.meal_time,
+        days=body.days,
+        buffer_minutes=body.buffer_minutes,
+        minimum_minutes=body.minimum_minutes,
+    )
+
+    daily_results: list[DailyAvailability] = []
+
+    # Build a structured availability summary for each day.
+    for day, windows in availability.items():
+
+        total_minutes = sum(
+            window.duration_minutes for window in windows
+        )
+
+        longest_minutes = max(
+            (window.duration_minutes for window in windows),
+            default=0,
+        )
+
+        suggested_slot = None
+
+        # If a recipe duration was provided, determine
+        # whether the recipe fits the user's schedule.
+        if body.recipe_duration_minutes is not None:
+
+            slot = choose_cooking_slot(
+                windows,
+                body.recipe_duration_minutes,
+            )
+
+            if slot is not None:
+                suggested_slot = _to_cooking_window(slot)
+
+        daily_results.append(
+            DailyAvailability(
+                date=day,
+                available_windows=[
+                    _to_cooking_window(window)
+                    for window in windows
+                ],
+                total_available_minutes=total_minutes,
+                longest_available_minutes=longest_minutes,
+                suggested_slot=suggested_slot,
+            )
+        )
+
+    # Return the completed availability report.
+    return AvailabilityResponse(
+        connected=True,
+        start_date=body.start_date,
+        end_date=end_date,
+        timezone_name=body.timezone_name,
+        cooking_start=body.cooking_start,
+        meal_time=body.meal_time,
+        buffer_minutes=body.buffer_minutes,
+        recipe_duration_minutes=body.recipe_duration_minutes,
+        availability=daily_results,
+    )

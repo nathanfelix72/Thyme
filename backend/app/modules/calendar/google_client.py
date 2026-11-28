@@ -13,6 +13,7 @@ from app.modules.calendar.app_credentials import (
     resolve_credentials,
 )
 from app.modules.shared import config
+from app.modules.calendar.availability import TimeWindow
 
 CALENDAR_READONLY_SCOPE = "https://www.googleapis.com/auth/calendar.readonly"
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -21,7 +22,7 @@ GOOGLE_CALENDAR_LIST_URL = (
     "https://www.googleapis.com/calendar/v3/users/me/calendarList"
 )
 GOOGLE_PRIMARY_CAL_URL = "https://www.googleapis.com/calendar/v3/calendars/primary"
-
+GOOGLE_FREEBUSY_URL = "https://www.googleapis.com/calendar/v3/freeBusy"
 
 def get_credentials() -> GoogleAppCredentials | None:
     return resolve_credentials()
@@ -285,3 +286,140 @@ def list_week_events(
 
     events.sort(key=lambda e: (e.get("start") or "", e.get("title") or ""))
     return week_start, week_end, events
+
+
+# ==================================================
+# CALENDAR AVAILABILITY
+# ==================================================
+# Retrieve occupied time intervals from Google Calendar.
+# Unlike retrieving individual events, this does not
+# require appointment titles or descriptions.
+
+def list_busy_windows(
+    refresh_token: str,
+    *,
+    start: datetime,
+    end: datetime,
+    inactive_calendar_ids: list[str] | None = None,
+) -> list[TimeWindow]:
+
+    # Make sure the requested period includes time zones
+    # and represents a valid interval.
+    query_window = TimeWindow(start, end)
+
+    # Reuse the existing Google authentication function.
+    access_token = refresh_access_token(refresh_token)
+
+    busy_windows: list[TimeWindow] = []
+
+    with httpx.Client(timeout=45.0) as client:
+
+        # Retrieve the calendars visible to the user.
+        # This reuses existing calendar function.
+        calendars = _list_calendars(client, access_token)
+
+
+        # Retrieve the user's inactive calendar preferences.
+        inactive_ids = set(inactive_calendar_ids or [])
+
+        # Exclude inactive calendars and informational
+        # Google holiday calendars from availability.
+        calendar_ids = list(dict.fromkeys(
+            calendar["id"]
+            for calendar in calendars
+            if calendar["id"] not in inactive_ids
+            and not calendar["id"].lower().endswith(
+                "#holiday@group.v.calendar.google.com"
+            )
+        ))
+
+        # Prevent false availability when no calendars
+        # are eligible to be checked.
+        if not calendar_ids:
+            raise ValueError(
+                "No active calendars available. "
+                "Activate at least one calendar on the Plan page."
+            )
+
+        # Google allows up to 50 calendars per FreeBusy
+        # request, so divide larger lists into batches.
+        for offset in range(0, len(calendar_ids), 50):
+
+            batch = calendar_ids[offset:offset + 50]
+
+            # Request busy intervals for the specified dates.
+            response = client.post(
+                GOOGLE_FREEBUSY_URL,
+                headers={
+                    "Authorization": f"Bearer {access_token}"
+                },
+                json={
+                    "timeMin": query_window.start.astimezone(
+                        timezone.utc
+                    ).isoformat(),
+                    "timeMax": query_window.end.astimezone(
+                        timezone.utc
+                    ).isoformat(),
+                    "timeZone": "UTC",
+                    "items": [
+                        {"id": calendar_id}
+                        for calendar_id in batch
+                    ],
+                    "calendarExpansionMax": 50,
+                },
+            )
+
+            # Do not assume the user is available if
+            # Google fails to retrieve their calendar.
+            if response.status_code >= 400:
+                raise RuntimeError(
+                    "Google Calendar availability request failed "
+                    f"({response.status_code})."
+                )
+
+            data = response.json()
+            calendar_results = data.get("calendars", {})
+
+            # Extract occupied time intervals from each calendar.
+            for calendar_id in batch:
+
+                result = calendar_results.get(calendar_id)
+
+                if result is None or result.get("errors"):
+                    raise RuntimeError(
+                        "Unable to retrieve availability "
+                        "for one of the user's calendars."
+                    )
+
+                if not isinstance(result.get("busy"), list):
+                    raise RuntimeError(
+                        "Google returned incomplete availability data."
+                    )
+
+                for interval in result["busy"]:
+
+                    # Convert Google's timestamps into Python
+                    # datetime objects with time zone information.
+                    busy_start = datetime.fromisoformat(
+                        interval["start"].replace("Z", "+00:00")
+                    )
+
+                    busy_end = datetime.fromisoformat(
+                        interval["end"].replace("Z", "+00:00")
+                    )
+
+                    # Use the TimeWindow structure from
+                    # our availability calculator.
+                    busy_windows.append(
+                        TimeWindow(
+                            start=busy_start,
+                            end=busy_end
+                        )
+                    )
+
+    # Sort occupied intervals chronologically.
+    busy_windows.sort(
+        key=lambda window: window.start.astimezone(timezone.utc)
+    )
+
+    return busy_windows
