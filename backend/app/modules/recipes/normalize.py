@@ -15,6 +15,7 @@ from app.modules.recipes.ingredients import (
     load_ingredient_table,
     resolve_ingredient_id,
     split_quantity_unit_name,
+    strip_modifiers,
 )
 from app.modules.recipes.matcher import build_patterns, match_ingredient_line
 from app.modules.recipes.schemas import (
@@ -578,12 +579,25 @@ def clear_ingredient_cache() -> None:
 
 def _match_ingredient_text(text: str, table: dict[str, dict]) -> str | None:
     """Whole-name/alias match first (precise), then substring/regex match
-    against the line (handles "2 cups chicken broth" style raw lines)."""
+    against the line (handles "2 cups chicken broth" style raw lines), then
+    the same two passes again with preparation/temperature/size modifiers
+    stripped — "warm water" matches a plain "water" entry even without a
+    "warm water" alias on file."""
     ingredient_id = resolve_ingredient_id(text, table)
     if ingredient_id:
         return ingredient_id
     _, patterns = _ingredient_table_and_patterns()
-    return match_ingredient_line(text, patterns)
+    ingredient_id = match_ingredient_line(text, patterns)
+    if ingredient_id:
+        return ingredient_id
+
+    stripped = strip_modifiers(text)
+    if stripped.lower() == text.strip().lower():
+        return None
+    ingredient_id = resolve_ingredient_id(stripped, table)
+    if ingredient_id:
+        return ingredient_id
+    return match_ingredient_line(stripped, patterns)
 
 
 def _resolve_ingredient_lines(

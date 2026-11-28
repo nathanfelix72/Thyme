@@ -164,6 +164,36 @@ def find_duplicate_keys(entries: list[dict]) -> list[str]:
     return problems
 
 
+# Preparation-state/temperature/size words that never change WHICH
+# ingredient something is — "warm water", "cold water", and "water" are
+# the same ingredient; so are "tomatoes" and "tomatoes, diced". Kept
+# deliberately conservative: no color/type words ("black", "red", "green")
+# since those sometimes do denote a genuinely different product (black
+# beans vs. pinto beans, red onion vs. yellow onion).
+SAFE_MODIFIER_WORDS = {
+    "chopped", "diced", "sliced", "minced", "grated", "shredded", "crushed",
+    "melted", "softened", "peeled", "trimmed", "julienned", "cubed", "halved",
+    "quartered", "drained", "rinsed", "undrained", "cooked", "raw", "fresh",
+    "frozen", "dried", "canned", "warm", "cold", "hot", "chilled", "room",
+    "temperature", "large", "small", "medium", "whole", "finely", "coarsely",
+    "thinly", "lightly", "roughly", "packed", "loosely", "divided",
+    "optional", "additional", "boneless", "skinless", "toasted", "roasted",
+    "blanched",
+}
+_MODIFIER_WORD_RE = re.compile(
+    r"\b(?:" + "|".join(sorted(SAFE_MODIFIER_WORDS, key=len, reverse=True)) + r")\b",
+    re.IGNORECASE,
+)
+
+
+def strip_modifiers(text: str) -> str:
+    """Remove preparation-state/temperature/size modifier words. Falls back
+    to the original text if stripping would empty it out entirely."""
+    cleaned = _MODIFIER_WORD_RE.sub("", text)
+    cleaned = re.sub(r"[,\s]+", " ", cleaned).strip(" ,")
+    return cleaned or text.strip()
+
+
 def resolve_ingredient_id(name: str | None, table: dict[str, dict]) -> str | None:
     """Case-insensitive match of `name` against a table id or one of its
     aliases. None if `name` is missing or matches no row."""

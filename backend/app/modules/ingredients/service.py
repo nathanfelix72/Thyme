@@ -20,8 +20,7 @@ from app.modules.ingredients.schemas import IngredientCreate, IngredientEntry, I
 from app.modules.ingredients.store import get_ingredient_store
 from app.modules.recipes.allergen_rules import find_allergens
 from app.modules.recipes.bootstrap import to_id
-from app.modules.recipes.ingredients import resolve_ingredient_id
-from app.modules.recipes.normalize import clear_ingredient_cache
+from app.modules.recipes.normalize import _match_ingredient_text, clear_ingredient_cache
 
 
 def list_ingredients() -> list[IngredientEntry]:
@@ -117,7 +116,7 @@ def resolve_with_agent(name: str, llm: Any) -> tuple[IngredientEntry, bool, bool
     entries = store.list_all()
     table = {e.id: e.model_dump() for e in entries}
 
-    existing_id = resolve_ingredient_id(name, table)
+    existing_id = _match_ingredient_text(name, table)
     if existing_id:
         return store.get(existing_id), False, True  # type: ignore[return-value]
 
