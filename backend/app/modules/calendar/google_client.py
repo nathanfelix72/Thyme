@@ -308,6 +308,7 @@ def list_busy_windows(
     start: datetime,
     end: datetime,
     inactive_calendar_ids: list[str] | None = None,
+    include_primary: bool = False,
 ) -> list[TimeWindow]:
 
     # Make sure the requested period includes time zones
@@ -339,6 +340,19 @@ def list_busy_windows(
                 "#holiday@group.v.calendar.google.com"
             )
         ))
+
+                # Always check the destination calendar when
+        # preparing to create a new cooking event.
+        if include_primary:
+            primary_id = fetch_user_email(access_token)
+
+            if not primary_id:
+                raise RuntimeError(
+                    "Unable to identify the primary calendar."
+                )
+
+            if primary_id not in calendar_ids:
+                calendar_ids.append(primary_id)
 
         # Prevent false availability when no calendars
         # are eligible to be checked.

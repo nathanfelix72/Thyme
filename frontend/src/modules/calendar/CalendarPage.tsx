@@ -270,6 +270,49 @@ async function testAvailability() {
   }
 }
 
+/**
+ * Temporary development test for scheduling
+ * a cooking event on Google Calendar.
+ */
+async function testScheduleCookingEvent() {
+  // Require explicit confirmation before creating the event.
+  const confirmed = window.confirm(
+    "Schedule Chicken Alfredo on Monday, November 30, " +
+      "from 5:30 PM to 6:00 PM?",
+  );
+
+  if (!confirmed) return;
+
+  try {
+    // Send the approved cooking session to the backend.
+    const response = await apiFetch("/api/calendar/cooking-events", {
+      method: "POST",
+      body: JSON.stringify({
+        meal_name: "Chicken Alfredo",
+        start: "2026-11-30T17:30:00-07:00",
+        end: "2026-11-30T18:00:00-07:00",
+        description: "Prepare Chicken Alfredo for dinner.",
+        buffer_minutes: 15,
+        confirmed: true,
+      }),
+    });
+
+    const data = await response.json();
+
+    // Report scheduling errors.
+    if (!response.ok) {
+      console.error("Cooking event scheduling failed:", data);
+      return;
+    }
+
+    // Display the successfully created calendar event.
+    console.log("THYME COOKING EVENT CREATED:", data);
+    console.table(data.event);
+  } catch (error) {
+    console.error("Cooking event test failed:", error);
+  }
+}
+
 export function CalendarPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [status, setStatus] = useState<GoogleStatus | null>(null);
@@ -702,7 +745,7 @@ export function CalendarPage() {
           </p>
         )}
 
-        {/* Temporary development button for testing live availability. */}
+        {/* Temporary development buttons for testing calendar tools. */}
         {connected && (
           <div className="settings-actions">
             <button
@@ -711,6 +754,14 @@ export function CalendarPage() {
               onClick={() => void testAvailability()}
             >
               Test Calendar Availability
+            </button>
+
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void testScheduleCookingEvent()}
+            >
+              Test Schedule Cooking Event
             </button>
           </div>
         )}

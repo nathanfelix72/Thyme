@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from urllib.parse import urlencode
@@ -32,6 +33,9 @@ from app.modules.calendar.schemas import (
     AvailabilityResponse,
     DailyAvailability,
     CookingWindow,
+    CookingEventRequest,
+    ScheduledCookingEvent,
+    CookingEventResponse
 )
 from app.modules.shared import config
 from app.modules.shared.auth import get_current_user_id
@@ -384,4 +388,184 @@ def get_cooking_availability(
         buffer_minutes=body.buffer_minutes,
         recipe_duration_minutes=body.recipe_duration_minutes,
         availability=daily_results,
+    )
+
+
+# ==================================================
+# COOKING EVENT SCHEDULING
+# ==================================================
+
+@router.post(
+    "/cooking-events",
+    response_model=CookingEventResponse,
+    status_code=201,
+)
+def schedule_cooking_event(
+    body: CookingEventRequest,
+    user_id: str = Depends(get_current_user_id),
+) -> CookingEventResponse:
+    """Schedule an approved cooking session on Google Calendar."""
+
+    # Require confirmation before creating an event.
+    if not body.confirmed:
+        raise HTTPException(
+            status_code=400,
+            detail="Confirm the cooking session before scheduling.",
+        )
+
+    # Retrieve the authenticated user's calendar connection.
+    settings = get_store().get(user_id)
+
+    if not settings.google_refresh_token:
+        raise HTTPException(
+            status_code=400,
+            detail="Connect Google Calendar before scheduling meals.",
+        )
+
+    _require_google_configured()
+
+    # Validate the meal name and requested cooking period.
+    meal_name = body.meal_name.strip()
+
+    if not meal_name:
+        raise HTTPException(
+            status_code=400,
+            detail="Meal name cannot be empty.",
+        )
+
+    try:
+        window = TimeWindow(body.start, body.end)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        ) from exc
+
+    start_utc = window.start.astimezone(timezone.utc)
+    end_utc = window.end.astimezone(timezone.utc)
+
+    # Prevent invalid or unreasonable scheduling requests.
+    if start_utc <= datetime.now(timezone.utc):
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot schedule a meal in the past.",
+        )
+
+    if window.duration_minutes < 1:
+        raise HTTPException(
+            status_code=400,
+            detail="Cooking sessions must be at least one minute.",
+        )
+
+    if end_utc - start_utc > timedelta(hours=24):
+        raise HTTPException(
+            status_code=400,
+            detail="Cooking sessions cannot exceed 24 hours.",
+        )
+
+    # Generate a consistent event ID for identical requests.
+    # This helps prevent duplicate events when retrying.
+    event_key = (
+        f"{user_id}|"
+        f"{meal_name.casefold()}|"
+        f"{start_utc.isoformat()}|"
+        f"{end_utc.isoformat()}"
+    )
+
+    event_id = hashlib.sha256(
+        event_key.encode("utf-8")
+    ).hexdigest()
+
+    # Recheck live availability immediately before scheduling.
+    buffer = timedelta(minutes=body.buffer_minutes)
+
+    try:
+        busy_windows = google_client.list_busy_windows(
+            settings.google_refresh_token,
+            start=start_utc - buffer,
+            end=end_utc + buffer,
+            inactive_calendar_ids=settings.inactive_calendar_ids,
+            include_primary=True,
+        )
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="Unable to verify calendar availability.",
+        ) from exc
+
+    # Reject cooking sessions that overlap existing events
+    # or their requested transition buffers.
+    for busy_window in busy_windows:
+
+        busy_start = busy_window.start.astimezone(
+            timezone.utc
+        ) - buffer
+
+        busy_end = busy_window.end.astimezone(
+            timezone.utc
+        ) + buffer
+
+        if start_utc < busy_end and end_utc > busy_start:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "This cooking time conflicts with an "
+                    "existing calendar event. "
+                    "Please choose another time."
+                ),
+            )
+
+    # Create the approved event on Google Calendar.
+    try:
+        created_event = google_client.create_cooking_event(
+            settings.google_refresh_token,
+            meal_name=meal_name,
+            start=window.start,
+            end=window.end,
+            event_id=event_id,
+            description=body.description,
+        )
+
+    except PermissionError as exc:
+        raise HTTPException(
+            status_code=403,
+            detail=str(exc),
+        ) from exc
+
+    except FileExistsError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=str(exc),
+        ) from exc
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        ) from exc
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="Unable to create the Google Calendar event.",
+        ) from exc
+
+    # Return the successfully scheduled cooking session.
+    return CookingEventResponse(
+        success=True,
+        message=f"{meal_name} was added to your Google Calendar.",
+        event=ScheduledCookingEvent(
+            event_id=created_event["id"],
+            meal_name=meal_name,
+            title=created_event.get(
+                "summary",
+                f"Cook: {meal_name}",
+            ),
+            start=window.start,
+            end=window.end,
+            duration_minutes=window.duration_minutes,
+            calendar_id="primary",
+            html_link=created_event.get("htmlLink"),
+        ),
     )

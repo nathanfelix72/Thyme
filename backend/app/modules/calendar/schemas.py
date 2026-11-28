@@ -3,11 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, time
-from pydantic import BaseModel, Field
-
-from pydantic import BaseModel, Field
-
-
+from pydantic import BaseModel, Field, AwareDatetime
 class GoogleStatus(BaseModel):
     configured: bool
     connected: bool
@@ -99,3 +95,42 @@ class AvailabilityResponse(BaseModel):
     availability: list[DailyAvailability] = Field(
         default_factory=list
     )
+
+
+# ==================================================
+# COOKING EVENT SCHEMAS
+# ==================================================
+
+# Define the information required to schedule
+# a cooking session on Google Calendar.
+
+class CookingEventRequest(BaseModel):
+    meal_name: str = Field(min_length=1, max_length=200)
+    start: AwareDatetime
+    end: AwareDatetime
+    description: str = Field(default="", max_length=5000)
+    buffer_minutes: int = Field(default=15, ge=0, le=120)
+    confirmed: bool = False
+
+
+# Represent a cooking event that has been
+# successfully created on Google Calendar.
+
+class ScheduledCookingEvent(BaseModel):
+    event_id: str
+    meal_name: str
+    title: str
+    start: datetime
+    end: datetime
+    duration_minutes: int
+    calendar_id: str
+    html_link: str | None = None
+
+
+# Return the result of a cooking event
+# scheduling request.
+
+class CookingEventResponse(BaseModel):
+    success: bool
+    message: str
+    event: ScheduledCookingEvent
