@@ -13,8 +13,8 @@ type MealPlan = {
   timezone: string; buffer_minutes: number; planned_meals: number;
   total_cooking_minutes: number; meals: PlannedMeal[];
 };
-type DisplayMessage = ChatMessage & { plan?: MealPlan };
-type AgentChatResponse = { message: string; action: string; data: unknown; requires_confirmation: boolean };
+type DisplayMessage = ChatMessage & { plan?: MealPlan; lockedPlan?: boolean };
+type AgentChatResponse = { message: string; action: string; data: unknown; decision?: { action?: string }; requires_confirmation: boolean };
 
 function formatDate(value: string) {
   const [y, m, d] = value.split("-").map(Number);
@@ -78,7 +78,7 @@ function MealPlanPreview({ plan, active, onScheduled, beginScheduling, endSchedu
         <h3>Proposed meal plan</h3>
         <span>{allScheduled ? "Scheduled" : scheduling ? "Scheduling" : scheduledDates.length ? "Partially scheduled" : "Not scheduled"}</span>
       </div>
-      <p className="thyme-chat-plan-summary">{plan.planned_meals} meals · {plan.total_cooking_minutes} minutes of cooking</p>
+      <p className="thyme-chat-plan-summary">{plan.planned_meals} {plan.planned_meals === 1 ? "meal" : "meals"} · {plan.total_cooking_minutes} minutes of cooking</p>
       {plan.meals.map(meal => {
         const url = safeRecipeUrl(meal.source_url);
         return (
@@ -98,7 +98,7 @@ function MealPlanPreview({ plan, active, onScheduled, beginScheduling, endSchedu
       })}
       <div className="thyme-chat-approval">
         {proposed.length > 0 && <button type="button" className="thyme-chat-approve-btn" onClick={() => void approvePlan()} disabled={!active || scheduling || allScheduled}>
-          {scheduling ? "Scheduling meals..." : allScheduled ? "All meals scheduled" : !active ? "Plan not currently active" : scheduledDates.length ? `Retry ${pending.length} remaining meals` : `Approve & Schedule ${pending.length} Meals`}
+          {scheduling ? "Scheduling meals..." : allScheduled ? "All meals scheduled" : !active ? "Plan not currently active" : scheduledDates.length ? `Retry ${pending.length} remaining meals` : `Approve & Schedule ${pending.length} ${pending.length === 1 ? "Meal" : "Meals"}`}
         </button>}
         {scheduledDates.length > 0 && <p className="thyme-chat-schedule-success" role="status">{scheduledDates.length} of {proposed.length} meals successfully added to Google Calendar.</p>}
         <p className="thyme-chat-plan-note">{allScheduled ? "Your cooking events are on your calendar." : scheduling ? "Checking availability and creating events." : !active ? "Only the latest active meal plan can be approved." : Object.keys(failedDates).length ? "Review your calendar and any errors before retrying." : proposed.length ? "Approving this plan will add cooking events to your Google Calendar." : "No cooking events to schedule."}</p>
@@ -117,13 +117,17 @@ export function MealPlannerChat({ onScheduled }: { onScheduled?: () => void }) {
   const lock = useRef(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const busy = loading || scheduling;
+  const latestPlanIndex = messages.reduce((last, item, index) => item.plan ? index : last, -1);
 
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }, [messages, loading]);
 
-  function beginScheduling() {
+  function beginScheduling(index: number) {
     if (lock.current) return false;
     lock.current = true;
     setScheduling(true);
+    // Once an approval is attempted, never edit that draft: a network failure
+    // might mean a real event was created even if the response was lost.
+    setMessages(previous => previous.map((item, i) => i === index ? { ...item, lockedPlan: true } : item));
     return true;
   }
   function endScheduling() { lock.current = false; setScheduling(false); }
@@ -132,9 +136,16 @@ export function MealPlannerChat({ onScheduled }: { onScheduled?: () => void }) {
     const content = text.trim();
     if (!content || lock.current) return;
     lock.current = true;
-    const history = messages.slice(-12).map(({ role, content, plan }) => ({
-      role, content: (plan ? `${content}\nProposed plan data: ${JSON.stringify(plan)}` : content).slice(0, 12000),
-    }));
+    const draft = latestPlanIndex >= 0 ? messages[latestPlanIndex] : undefined;
+    const history = messages.slice(-12).map(({ role, content }) => ({ role, content: content.slice(0, 12000) }));
+    if (draft?.plan && !draft.lockedPlan) {
+      const marker = "Current editable plan: " + JSON.stringify(draft.plan);
+      if (marker.length <= 11990) {
+        // Keep the structured draft separate from normal conversational text.
+        history.push({ role: "assistant", content: "\n" + marker });
+        if (history.length > 12) history.shift();
+      }
+    }
     setMessages(previous => [...previous, { role: "user", content }]);
     setInput(""); setLoading(true); setError(null);
     try {
@@ -143,7 +154,7 @@ export function MealPlannerChat({ onScheduled }: { onScheduled?: () => void }) {
       if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Could not complete your request.");
       const result = data as AgentChatResponse;
       const plan = result.action === "generate_plan" && result.data && typeof result.data === "object" && "meals" in result.data && Array.isArray(result.data.meals) ? result.data as MealPlan : undefined;
-      const reply = plan ? plan.planned_meals > 0 ? `I found ${plan.planned_meals} meals that fit your schedule. Review the proposed plan below. You can ask me to make changes.` : "I couldn't find meals that fit your requested schedule and preferences." : result.message;
+      const reply = plan ? result.decision?.action === "edit_plan" ? result.message : plan.planned_meals > 0 ? `I found ${plan.planned_meals} ${plan.planned_meals === 1 ? "meal" : "meals"} that fit your schedule. Review the proposed plan below. You can ask me to make changes.` : "I couldn't find meals that fit your requested schedule and preferences." : result.message;
       setMessages(previous => [...previous, { role: "assistant", content: reply, plan }]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
@@ -170,7 +181,7 @@ export function MealPlannerChat({ onScheduled }: { onScheduled?: () => void }) {
         {messages.map((message, index) => <div className={`thyme-chat-message ${message.role}`} key={index}>
           <div className="thyme-chat-message-label">{message.role === "user" ? "You" : "Thyme"}</div>
           <div className="thyme-chat-message-content">{message.content}</div>
-          {message.plan && <MealPlanPreview plan={message.plan} active={!loading && index === messages.length - 1} onScheduled={onScheduled} beginScheduling={beginScheduling} endScheduling={endScheduling} />}
+          {message.plan && <MealPlanPreview plan={message.plan} active={!loading && index === latestPlanIndex} onScheduled={onScheduled} beginScheduling={() => beginScheduling(index)} endScheduling={endScheduling} />}
         </div>)}
         {loading && <div className="thyme-chat-message assistant" role="status"><div className="thyme-chat-message-label">Thyme</div><div className="thyme-chat-thinking">Working on your request...</div></div>}
         <div ref={bottomRef} />

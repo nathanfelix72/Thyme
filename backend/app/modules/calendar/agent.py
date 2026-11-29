@@ -1,4 +1,3 @@
-
 """
 Thyme Conversational Meal Planning Agent
 
@@ -12,7 +11,8 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
+from copy import deepcopy
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
@@ -395,6 +395,121 @@ def validate_custom_meal(decision: AgentDecision, message: str, history: list[Ch
 
 
 # ==================================================
+# DETERMINISTIC CALENDAR CONSTRAINTS
+# ==================================================
+
+_MONTHS = {name.lower(): i for i, name in enumerate(("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"), 1)}
+_MONTH = "(?:" + "|".join(_MONTHS) + ")"
+_DATE = re.compile(r"\b(?:(?P<iso>\d{4}-\d{2}-\d{2})|(?P<month>" + _MONTH + r")\s+(?P<day>\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(?P<year>\d{4}))?)\b", re.I)
+_CLOCK = r"(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)"
+_WINDOW = re.compile(r"\b(?:between|from)\s+" + _CLOCK + r"\s+(?:and|to|through|until)\s+" + _CLOCK, re.I)
+
+
+def explicit_dates(text, today):
+    matches = list(_DATE.finditer(text))
+    if not matches:
+        return None
+    if len(matches) > 2:
+        raise ValueError("Please specify one date or one continuous date range.")
+    if len(matches) == 2 and not re.fullmatch(r"\s*(?:,?\s*(?:through|to|until|and)|[-–—])\s*(?:(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),?\s+)?", text[matches[0].end():matches[1].start()], re.I):
+        raise ValueError("Please specify one continuous date range.")
+    years = [int(m.group('year')) if m.group('year') else int(m.group('iso')[:4]) if m.group('iso') else None for m in matches]
+    dates = []
+    for i, m in enumerate(matches):
+        if m.group('iso'):
+            d = date.fromisoformat(m.group('iso'))
+        else:
+            year = years[i] or next((y for y in years if y is not None), today.year)
+            d = date(year, _MONTHS[m.group('month').lower()], int(m.group('day')))
+            if not any(years) and d < (dates[-1] if dates else today):
+                d = date(year + 1, d.month, d.day)
+            elif i == 0 and years[i] is None and len(matches) == 2 and years[1] is not None and not matches[1].group('iso') and d.month > _MONTHS[matches[1].group('month').lower()]:
+                d = date(year - 1, d.month, d.day)
+        dates.append(d)
+    # Support compact ranges, e.g. December 7-11, 2026.
+    if len(matches) == 1 and not matches[0].group('iso'):
+        tail = re.match(r"\s*(?:[-–—]|through|to)\s*(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?\b", text[matches[0].end():], re.I)
+        if tail:
+            first = dates[0]
+            if tail.group(2):
+                first = first.replace(year=int(tail.group(2)))
+            dates = [first, first.replace(day=int(tail.group(1)))]
+    count = (dates[-1] - dates[0]).days + 1
+    if not 1 <= count <= 31 or dates[0] < today:
+        raise ValueError("Choose a future date range of 1 to 31 days, in chronological order.")
+    return dates[0], count
+
+
+def clock_time(hour, minute, meridiem):
+    h, m = int(hour), int(minute or 0)
+    if not 1 <= h <= 12 or not 0 <= m < 60:
+        raise ValueError("Please provide a valid cooking time.")
+    return time(h % 12 + (12 if meridiem.lower().startswith('p') else 0), m)
+
+
+def validate_calendar_constraints(decision, message, history, timezone_name):
+    if decision.action not in ('check_availability', 'generate_plan', 'plan_specific_meal'):
+        return decision
+    today = datetime.now(ZoneInfo(timezone_name)).date()
+    if decision.action == 'generate_plan' and re.search(r'\bchicken (?:dinners?|meals?)\b', message, re.I) and not re.search(r'\b(?:no|without|avoid|exclude) chicken\b', message, re.I):
+        if 'chicken' not in [x.lower() for x in decision.include_ingredients]:
+            decision.include_ingredients.append('chicken')
+        if 'chicken' not in decision.query.lower():
+            decision.query = 'chicken ' + decision.query
+    try:
+        dates = explicit_dates(message, today)
+        if dates is None and decision.action == 'plan_specific_meal' and decision.meal_name:
+            words = [w for w in re.findall(r'\w+', decision.meal_name.lower()) if w not in {'my', 'homemade', 'the', 'a'}]
+            for entry in reversed(history):
+                if entry.role == 'user' and words and all(re.search(r'\b'+re.escape(w)+r'\b', entry.content, re.I) for w in words):
+                    dates = explicit_dates(entry.content, today)
+                    break
+        if dates is None:
+            if re.search(r'\bnext week\b', message, re.I):
+                dates = today + timedelta(days=7-today.weekday()), 7
+            elif re.search(r'\btomorrow\b', message, re.I):
+                dates = today + timedelta(days=1), 1
+            elif re.search(r'\btoday\b', message, re.I):
+                dates = today, 1
+            elif re.search(_MONTH + r'\s+\d|\b\d{1,2}/\d{1,2}\b', message, re.I):
+                raise ValueError('Please specify dates like December 7 through December 11, 2026.')
+        if dates:
+            decision.start_date, decision.days = dates
+            if decision.action == 'plan_specific_meal' and decision.days != 1:
+                raise ValueError('Please choose one date for your homemade meal.')
+        window = _WINDOW.search(message)
+        if window:
+            decision.cooking_start = clock_time(*window.groups()[:3])
+            decision.meal_time = clock_time(*window.groups()[3:])
+        else:
+            deadline = _DINNER_TIME.search(message)
+            if deadline:
+                decision.meal_time = clock_time(*deadline.groups())
+        if decision.cooking_start >= decision.meal_time:
+            raise ValueError('Cooking must start before dinner time. What cooking window would you like?')
+    except ValueError as exc:
+        decision.action = 'respond'
+        decision.message = str(exc)
+    return decision
+
+
+def format_availability(result, timezone_name):
+    zone = ZoneInfo(timezone_name)
+    lines = ['Here is your cooking availability:']
+    for day in result['availability']:
+        label = date.fromisoformat(day['date']).strftime('%A, %B %d')
+        windows = day['available_windows']
+        if not windows:
+            lines.append(f'{label}: No available cooking time.')
+            continue
+        def display(value):
+            return datetime.fromisoformat(value).astimezone(zone).strftime('%I:%M %p').lstrip('0')
+        slots = ', '.join(f"{display(w['start'])}–{display(w['end'])} ({w['duration_minutes']} min)" for w in windows)
+        lines.append(f"{label}: {slots}. Total: {day['total_available_minutes']} minutes.")
+    return '\n'.join(lines)
+
+
+# ==================================================
 # BUILD A CALENDAR REQUEST
 # ==================================================
 
@@ -574,7 +689,7 @@ Rules:
 - Include proposed cooking times.
 - Explain days where no suitable meal was found.
 - Make clear that proposed meals have not been scheduled.
-- Ask whether the user wants to approve the proposed plan.
+- Only discuss approval when a proposed meal plan exists.
 - Never claim that calendar events were created.
 - Keep the response concise and useful.
 - Verify whether the returned meals satisfy the user's request.
@@ -615,6 +730,143 @@ Rules:
 
 
 # ==================================================
+# EDIT AN EXISTING UNSCHEDULED PLAN
+# ==================================================
+
+_PLAN_MARKER = "\nCurrent editable plan: "
+_DAY = r"(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)"
+
+
+def current_editable_plan(history, timezone_name):
+    # The browser supplies only its latest unscheduled draft. It is not
+    # authorization to write to Google Calendar.
+    for entry in reversed(history):
+        if entry.role != "assistant" or _PLAN_MARKER not in entry.content:
+            continue
+        try:
+            plan = json.loads(entry.content.split(_PLAN_MARKER, 1)[1])
+            meals = plan["meals"]
+            if plan["timezone"] != timezone_name or not 1 <= len(meals) <= 31:
+                return None
+            if not isinstance(plan["buffer_minutes"], int) or not 0 <= plan["buffer_minutes"] <= 120:
+                return None
+            dates = [date.fromisoformat(m["date"]) for m in meals]
+            if len(set(dates)) != len(dates):
+                return None
+            for m in meals:
+                if m["status"] == "proposed":
+                    start, end = datetime.fromisoformat(m["start"]), datetime.fromisoformat(m["end"])
+                    if start.tzinfo is None or end.tzinfo is None or not 1 <= m["duration_minutes"] <= 1440:
+                        return None
+                    if (end.timestamp() - start.timestamp()) != 60 * m["duration_minutes"]:
+                        return None
+                    if start.astimezone(ZoneInfo(timezone_name)).date().isoformat() != m["date"]:
+                        return None
+            return plan
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return None
+    return None
+
+
+def edit_result(message, plan=None):
+    return {"message": message, "action": "generate_plan" if plan is not None else "respond",
+            "decision": {"action": "edit_plan"}, "data": plan,
+            "requires_confirmation": bool(plan and plan["planned_meals"]), "calendar_events_created": 0}
+
+
+def edit_existing_plan(user_id, message, timezone_name, history):
+    """Handle common explicit weekday edits without asking the model to rewrite a plan."""
+    text = message.strip().rstrip(".!?")
+    remove = re.fullmatch(r"(?:please )?(?:remove|skip|cancel) " + _DAY + r"(?:['’]s)?(?: (?:meal|dinner))?", text, re.I)
+    move = re.fullmatch(r"(?:please )?move " + _DAY + r"(?:['’]s)?(?: (?:meal|dinner))? to " + _DAY, text, re.I)
+    replace = re.fullmatch(r"(?:please )?(?:replace|change|swap) " + _DAY + r"(?:['’]s)?(?: (?:meal|dinner))? (?:with|to|for) (.+)", text, re.I)
+    quick = re.fullmatch(r"(?:give me something (?:quicker|faster)|(?:make|find) (?:something )?(?:quicker|faster)) on " + _DAY, text, re.I)
+    match = remove or move or replace or quick
+    if not match:
+        # Do not silently regenerate a whole plan for an unsupported edit.
+        if re.match(r"(?:please )?(?:replace|change|swap|remove|skip|cancel|move)\b", text, re.I) and (current_editable_plan(history, timezone_name) or re.search(_DAY, text, re.I)):
+            return edit_result("I can edit one weekday at a time. Try 'Remove Friday's dinner', 'Move Tuesday's meal to Thursday', or 'Replace Wednesday's meal with tacos'.")
+        return None
+    original = current_editable_plan(history, timezone_name)
+    if not original:
+        return edit_result("There is no editable unscheduled plan. Generate a new plan first. Already scheduled events must be changed in Google Calendar.")
+    plan = deepcopy(original)
+    meals = plan["meals"]
+    def find_day(name):
+        matches = [m for m in meals if date.fromisoformat(m["date"]).strftime("%A").casefold() == name.casefold()]
+        return matches[0] if len(matches) == 1 else None
+    target = find_day(match.group(1))
+    if target is None:
+        return edit_result("That weekday is missing or occurs more than once in the draft. Please generate a single-week plan first.")
+    if date.fromisoformat(target["date"]) < datetime.now(ZoneInfo(timezone_name)).date():
+        return edit_result("That day has already passed. Generate a new plan for upcoming dates.")
+    def empty(meal, reason):
+        return {"date": meal["date"], "day": meal["day"], "status": "removed", "reason": reason}
+    if remove:
+        meals[meals.index(target)] = empty(target, "Meal removed at your request.")
+        note = f"Removed {target['day']}'s meal. The other days are unchanged."
+    else:
+        destination = find_day(move.group(2)) if move else target
+        if destination is None:
+            return edit_result("The destination must be a unique weekday in the current plan.")
+        if move and (target is destination or target["status"] != "proposed" or destination["status"] == "proposed"):
+            return edit_result("Choose a different day with no proposed meal, and move a meal that is currently proposed.")
+        if quick and target["status"] != "proposed":
+            return edit_result("There is no meal on that day to shorten.")
+        prefs = plan.get("planning_preferences", {})
+        # Keep the original planning window and check live availability again.
+        request = AvailabilityRequest(start_date=date.fromisoformat(destination["date"]), timezone_name=timezone_name,
+            days=1, cooking_start=time.fromisoformat(prefs.get("cooking_start", "16:00:00")),
+            meal_time=time.fromisoformat(prefs.get("meal_time", "18:00:00")), buffer_minutes=plan["buffer_minutes"])
+        if request.start_date < datetime.now(ZoneInfo(timezone_name)).date():
+            return edit_result("The destination date has passed.")
+        day = get_cooking_availability(user_id, request)["availability"][0]
+        from app.modules.calendar.meal_planner import match_recipe_to_day, is_main_meal
+        if move:
+            recipe = {"recipe_id": target.get("recipe_id"), "title": target["meal_name"], "duration_minutes": target["duration_minutes"],
+                      "servings": target.get("servings"), "source_url": target.get("source_url"), "score": target.get("score")}
+            proposal = match_recipe_to_day(recipe, day)
+        else:
+            limit = day["longest_available_minutes"]
+            if prefs.get("max_time_minutes") is not None:
+                limit = min(limit, prefs["max_time_minutes"])
+            if quick:
+                limit = min(limit, target["duration_minutes"] - 1)
+            query = prefs.get("query", "easy dinner main course") if quick else replace.group(2).strip()
+            if limit <= 0:
+                return edit_result("There is no suitable cooking window on that day. The original plan is unchanged.")
+            recipes = find_meal_recipes(user_id=user_id, query=query, max_time_minutes=limit,
+                include_ingredients=prefs.get("include_ingredients", []), exclude_ingredients=prefs.get("exclude_ingredients", []), include_web=False, limit=20)
+            used = {m.get("recipe_id") for m in meals if m is not target and m["status"] == "proposed"}
+            proposal = None
+            for recipe in recipes:
+                if not is_main_meal(recipe) or recipe["recipe_id"] in used or recipe["recipe_id"] == target.get("recipe_id"):
+                    continue
+                if replace:
+                    # Require a title/cuisine match rather than silently substituting an unrelated meal.
+                    terms = [w for w in re.findall(r"\w+", query.lower()) if w not in {"something", "a", "an", "some", "dinner", "meal", "dish"}]
+                    blob = (recipe["title"] + " " + (recipe.get("cuisine") or "")).lower()
+                    if not terms or not all(re.search(r"\b" + re.escape(w.rstrip("s")) + r"s?\b", blob) for w in terms):
+                        continue
+                proposal = match_recipe_to_day(recipe, day)
+                if proposal:
+                    break
+        if proposal is None:
+            return edit_result("I couldn't find a suitable slot or matching recipe. Your original draft is unchanged. Try a shorter meal or a different day.")
+        meals[meals.index(destination)] = proposal
+        if move:
+            meals[meals.index(target)] = empty(target, "Meal moved at your request.")
+        note = f"{'Moved' if move else 'Updated'} the meal for {destination['day']}. All other unrelated days are unchanged."
+    plan["planned_meals"] = sum(m["status"] == "proposed" for m in meals)
+    plan["total_cooking_minutes"] = sum(m.get("duration_minutes", 0) for m in meals if m["status"] == "proposed")
+    plan["unavailable_days"] = sum(m["status"] == "unavailable" for m in meals)
+    plan["unmatched_days"] = sum(m["status"] == "no_matching_recipe" for m in meals)
+    plan["requires_confirmation"] = bool(plan["planned_meals"])
+    plan["calendar_events_created"] = 0
+    return edit_result(note + " Nothing has been scheduled.", plan)
+
+
+# ==================================================
 # MAIN CONVERSATIONAL AGENT
 # ==================================================
 
@@ -637,18 +889,25 @@ def run_agent(
 
     history = history or []
 
-    # Load the user's configured AI model.
-    model = get_agent_model(user_id)
+    edited = edit_existing_plan(user_id, message, timezone_name, history)
+    if edited is not None:
+        return edited
 
-    # Determine what the user wants.
-    decision = interpret_request(
-        model=model,
-        message=message,
-        timezone_name=timezone_name,
-        history=history,
-    )
+    # Load the user's configured AI model.
+    model = None
+    if re.match(r"^(?:please )?(?:check|show|tell me) (?:my )?(?:cooking )?availability\b", message.strip(), re.I) and (_DATE.search(message) or re.search(r"\b(?:today|tomorrow|next week)\b", message, re.I)):
+        decision = AgentDecision(action="check_availability")
+    else:
+        model = get_agent_model(user_id)
+        decision = interpret_request(
+            model=model,
+            message=message,
+            timezone_name=timezone_name,
+            history=history,
+        )
 
     decision = validate_custom_meal(decision, message, history)
+    decision = validate_calendar_constraints(decision, message, history, timezone_name)
 
     # Execute only the selected, allowed read-only tool.
     result = execute_action(
@@ -657,13 +916,27 @@ def run_agent(
         timezone_name=timezone_name,
     )
 
-    # Generate a conversational explanation.
-    reply = format_response(
-        model=model,
-        user_message=message,
-        decision=decision,
-        result=result,
-    )
+    if isinstance(result, dict) and "meals" in result:
+        result["planning_preferences"] = {
+            "query": decision.query, "include_ingredients": decision.include_ingredients,
+            "exclude_ingredients": decision.exclude_ingredients,
+            "max_time_minutes": decision.max_time_minutes,
+            "cooking_start": decision.cooking_start.isoformat(), "meal_time": decision.meal_time.isoformat(),
+        }
+
+    # Generate a conversational explanation only when necessary.
+    if decision.action == "check_availability":
+        reply = format_availability(result, timezone_name)
+    elif decision.action == "generate_plan":
+        count = result["planned_meals"]
+        reply = f"I found {count} meal{'s' if count != 1 else ''}. Review the proposed plan below. Nothing has been scheduled."
+    else:
+        reply = format_response(
+            model=model,
+            user_message=message,
+            decision=decision,
+            result=result,
+        )
 
     # Return structured data alongside the AI response.
     return {

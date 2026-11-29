@@ -3,6 +3,7 @@ import type { CSSProperties, FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { apiFetch } from "../../lib/api";
 import { AuthGate } from "../rag/AuthGate";
+
 import { MealPlannerChat } from "./MealPlannerChat";
 
 type GoogleStatus = {
@@ -582,9 +583,7 @@ export function CalendarPage() {
           assistant.
         </p>
 
-        <MealPlannerChat
-          onScheduled={() => void load()}
-        />
+        <MealPlannerChat onScheduled={() => void load()} />
 
         {setupVisible && (
           <div className="plan-setup" id="google-setup">
