@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { apiFetch } from "../../lib/api";
 import { AuthGate } from "../rag/AuthGate";
 
 import { MealPlannerChat } from "./MealPlannerChat";
+import type { MealPlan } from "./MealPlannerChat";
+import "./plan-workspace.css";
 
 type GoogleStatus = {
   configured: boolean;
@@ -20,6 +22,7 @@ type CalendarEvent = {
   start: string;
   end: string | null;
   all_day: boolean;
+  proposed?: boolean;
   calendar_id?: string | null;
   calendar_name?: string | null;
   calendar_color?: string | null;
@@ -226,97 +229,13 @@ function timedEventStyle(layout: TimedLayout): CSSProperties {
   };
 }
 
-/**
- * Temporary test for live Google Calendar availability.
- * Uses the existing authenticated API connection.
- */
-async function testAvailability() {
-  try {
-    // Request cooking availability for our test week.
-    const response = await apiFetch("/api/calendar/availability", {
-      method: "POST",
-      body: JSON.stringify({
-        start_date: "2026-11-30",
-        timezone_name: "America/Boise",
-        cooking_start: "16:00:00",
-        meal_time: "18:00:00",
-        days: 5,
-        buffer_minutes: 15,
-        minimum_minutes: 1,
-        recipe_duration_minutes: 30,
-      }),
-    });
-
-    const data = await response.json();
-
-    // Check whether the API request was successful.
-    if (!response.ok) {
-      console.error("Availability request failed:", data);
-      return;
-    }
-
-    // Display the full response and a simplified daily summary.
-    console.log("THYME LIVE CALENDAR AVAILABILITY:", data);
-
-    console.table(
-      data.availability.map((day: any) => ({
-        Date: day.date,
-        "Total Minutes": day.total_available_minutes,
-        "Longest Window": day.longest_available_minutes,
-        "Suggested Start": day.suggested_slot?.start ?? "None",
-        "Suggested End": day.suggested_slot?.end ?? "None",
-      })),
-    );
-  } catch (error) {
-    console.error("Calendar availability test failed:", error);
-  }
-}
-
-/**
- * Temporary development test for scheduling
- * a cooking event on Google Calendar.
- */
-async function testScheduleCookingEvent() {
-  // Require explicit confirmation before creating the event.
-  const confirmed = window.confirm(
-    "Schedule Chicken Alfredo on Monday, November 30, " +
-      "from 5:30 PM to 6:00 PM?",
-  );
-
-  if (!confirmed) return;
-
-  try {
-    // Send the approved cooking session to the backend.
-    const response = await apiFetch("/api/calendar/cooking-events", {
-      method: "POST",
-      body: JSON.stringify({
-        meal_name: "Chicken Alfredo",
-        start: "2026-11-30T17:30:00-07:00",
-        end: "2026-11-30T18:00:00-07:00",
-        description: "Prepare Chicken Alfredo for dinner.",
-        buffer_minutes: 15,
-        confirmed: true,
-      }),
-    });
-
-    const data = await response.json();
-
-    // Report scheduling errors.
-    if (!response.ok) {
-      console.error("Cooking event scheduling failed:", data);
-      return;
-    }
-
-    // Display the successfully created calendar event.
-    console.log("THYME COOKING EVENT CREATED:", data);
-    console.table(data.event);
-  } catch (error) {
-    console.error("Cooking event test failed:", error);
-  }
-}
-
 export function CalendarPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const [preview, setPreview] = useState<MealPlan | null>(null);
+  const timetableRef = useRef<HTMLDivElement>(null);
+  const timetableBodyRef = useRef<HTMLDivElement>(null);
+  const initializedCalendar = useRef<HTMLDivElement | null>(null);
+  const pendingMealFocus = useRef(false);
   const [status, setStatus] = useState<GoogleStatus | null>(null);
   const [week, setWeek] = useState<WeekPlan | null>(null);
   const [weekStart, setWeekStart] = useState(() => sundayOf(new Date()));
@@ -370,7 +289,9 @@ export function CalendarPage() {
     };
   }, []);
 
+  const loadSequence = useRef(0);
   const load = useCallback(async () => {
+    const sequence = ++loadSequence.current;
     setBusy(true);
     setError(null);
     try {
@@ -384,6 +305,7 @@ export function CalendarPage() {
         );
       }
       const nextStatus = (await statusRes.json()) as GoogleStatus;
+      if (sequence !== loadSequence.current) return;
       setStatus(nextStatus);
       setShowSetup(!nextStatus.configured);
 
@@ -394,12 +316,14 @@ export function CalendarPage() {
         const body = await weekRes.json().catch(() => null);
         throw new Error(body?.detail || (await weekRes.text()));
       }
-      setWeek((await weekRes.json()) as WeekPlan);
+      const nextWeek = (await weekRes.json()) as WeekPlan;
+      if (sequence === loadSequence.current) setWeek(nextWeek);
     } catch (err) {
+      if (sequence !== loadSequence.current) return;
       setError(err instanceof Error ? err.message : "Failed to load calendar");
       setShowSetup(true);
     } finally {
-      setBusy(false);
+      if (sequence === loadSequence.current) setBusy(false);
     }
   }, [startIso]);
 
@@ -540,6 +464,55 @@ export function CalendarPage() {
     return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
   }, [week, hiddenCalendars]);
 
+  const onPlanChanged = useCallback((plan: MealPlan | null) => {
+    pendingMealFocus.current = Boolean(plan?.meals.some(meal => meal.status === "proposed" && meal.start));
+    setPreview(plan);
+    if (plan?.meals.length) setWeekStart(sundayOf(parseLocalDate(plan.meals[0].date)));
+  }, []);
+  const onMealScheduled = useCallback((day: string) => {
+    setPreview(plan => plan ? { ...plan, meals: plan.meals.filter(meal => meal.date !== day) } : null);
+  }, []);
+
+  // Focus the dinner hours without hiding morning events or resetting manual scrolling.
+  useLayoutEffect(() => {
+    const scroller = timetableRef.current;
+    const body = timetableBodyRef.current;
+    if (!scroller || !body || !connected || !week) {
+      initializedCalendar.current = null;
+      return;
+    }
+    const headerHeight = scroller.querySelector<HTMLElement>(".plan-timetable-head")?.offsetHeight ?? 0;
+    const bodyTop = body.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+      - scroller.clientTop + scroller.scrollTop;
+    const positionAt = (minutes: number) => bodyTop + (minutes - DAY_START_HOUR * 60) * PX_PER_HOUR / 60;
+    const scrollToMinute = (minutes: number) => {
+      scroller.scrollTop = Math.max(0, positionAt(Math.max(DAY_START_HOUR * 60, minutes)) - headerHeight);
+    };
+
+    const firstMount = initializedCalendar.current !== scroller;
+    if (firstMount) {
+      initializedCalendar.current = scroller;
+      scrollToMinute(14 * 60);
+    }
+    // Only a new or edited proposal requests focus; approval/refresh does not.
+    if (!pendingMealFocus.current) return;
+    if (week.start !== startIso) return;
+    pendingMealFocus.current = false;
+    const starts = (preview?.meals ?? [])
+      .filter(meal => meal.status === "proposed" && meal.start && days.includes(meal.date))
+      .map(meal => minutesSinceMidnight(meal.start!));
+    if (!starts.length) return;
+    const earliest = Math.min(...starts);
+    const latestEnd = Math.max(...(preview?.meals ?? [])
+      .filter(meal => meal.status === "proposed" && meal.end && days.includes(meal.date))
+      .map(meal => minutesSinceMidnight(meal.end!)), earliest);
+    const top = scroller.scrollTop + headerHeight;
+    const bottom = scroller.scrollTop + scroller.clientHeight;
+    if (positionAt(earliest) < top || positionAt(latestEnd) > bottom) {
+      scrollToMinute(earliest - 60);
+    }
+  }, [connected, week, startIso, days, preview]);
+
   const byDay = useMemo(() => {
     const map = new Map<
       string,
@@ -555,8 +528,13 @@ export function CalendarPage() {
       if (ev.all_day) bucket.allDay.push(ev);
       else bucket.timed.push(ev);
     }
+    for (const meal of preview?.meals || []) {
+      if (meal.status !== "proposed" || !meal.start || !meal.end || !meal.meal_name) continue;
+      const event: CalendarEvent = { id: `draft:${meal.date}`, title: `Cook: ${meal.meal_name}`, start: meal.start, end: meal.end, all_day: false, proposed: true };
+      map.get(eventDayKey(event))?.timed.push(event);
+    }
     return map;
-  }, [days, week, hiddenCalendars]);
+  }, [days, week, hiddenCalendars, preview]);
 
   function toggleCalendar(id: string) {
     setHiddenCalendars((prev) => {
@@ -576,14 +554,78 @@ export function CalendarPage() {
   return (
     <AuthGate eyebrow="02 · Plan" title="Plan">
       <section className="page-panel plan-page">
-        <p className="eyebrow">02 · Plan</p>
-        <h1>Plan</h1>
-        <p className="lede">
-          Plan meals around your schedule with Thyme's AI meal planning
-          assistant.
-        </p>
+        <header className="plan-workspace-header">
+          <div><p className="eyebrow">02 · Plan</p><h1>Plan</h1>
+            <p className="lede">Plan meals around your schedule with Thyme.</p></div>
+          <details className="plan-settings-menu">
+            <summary>Calendar settings <span aria-hidden="true">▾</span></summary>
+            <div className="plan-settings-popover">
+              <strong>{connected ? "Google Calendar connected" : "Google Calendar not connected"}</strong>
+        {connected && (status?.email || week?.email) && (
+          <p className="plan-connected-hint">
+            Connected as {status?.email || week?.email}
+            {busy ? " · Refreshing…" : ""}
+          </p>
+        )}
 
-        <MealPlannerChat onScheduled={() => void load()} />
+        {calendarLegend.length > 0 && (
+          <div className="plan-legend-block">
+            <p className="plan-legend-hint">
+              Click a calendar to mark it inactive — stays saved on your profile
+            </p>
+            <ul className="plan-legend">
+              {calendarLegend.map((cal) => (
+                <li key={cal.id}>
+                  <button
+                    type="button"
+                    className={`plan-legend-toggle${cal.visible ? "" : " is-off"}`}
+                    onClick={() => toggleCalendar(cal.id)}
+                    aria-pressed={cal.visible}
+                  >
+                    <span
+                      className="plan-legend-swatch"
+                      style={{ background: cal.color }}
+                    />
+                    {cal.name}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+          <div className="settings-actions">
+            {!connected ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void onConnect()}
+              >
+                Connect Google Calendar
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="text-btn danger"
+                disabled={busy}
+                onClick={() => void onDisconnect()}
+              >
+                Disconnect
+              </button>
+            )}
+            {!setupVisible && (
+              <button
+                type="button"
+                className="text-btn"
+                disabled={busy}
+                onClick={() => setShowSetup(true)}
+              >
+                One-time Google setup
+              </button>
+            )}
+          </div>            </div>
+          </details>
+        </header>
 
         {setupVisible && (
           <div className="plan-setup" id="google-setup">
@@ -679,6 +721,13 @@ export function CalendarPage() {
           </div>
         )}
 
+        {message && <p className="settings-status">{message}</p>}
+        {error && <p className="inline-notice">{error}</p>}
+        {busy && !week && <p className="settings-status">Loading…</p>}
+
+        <div className="plan-workspace">
+          <MealPlannerChat onScheduled={() => void load()} onPlanChanged={onPlanChanged} onMealScheduled={onMealScheduled} />
+          <section className="plan-calendar-pane" aria-label="Weekly calendar">
         <div className="plan-toolbar">
           <div className="plan-week-nav">
             <button
@@ -710,36 +759,7 @@ export function CalendarPage() {
             </button>
           </div>
 
-          <div className="settings-actions">
-            {!connected ? (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void onConnect()}
-              >
-                Connect Google Calendar
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="text-btn danger"
-                disabled={busy}
-                onClick={() => void onDisconnect()}
-              >
-                Disconnect
-              </button>
-            )}
-            {!setupVisible && (
-              <button
-                type="button"
-                className="text-btn"
-                disabled={busy}
-                onClick={() => setShowSetup(true)}
-              >
-                One-time Google setup
-              </button>
-            )}
-          </div>
+
         </div>
 
         {configured && !connected && !setupVisible && (
@@ -749,66 +769,8 @@ export function CalendarPage() {
           </p>
         )}
 
-        {/* Temporary development buttons for testing calendar tools. */}
-        {connected && (
-          <div className="settings-actions">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void testAvailability()}
-            >
-              Test Calendar Availability
-            </button>
-
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void testScheduleCookingEvent()}
-            >
-              Test Schedule Cooking Event
-            </button>
-          </div>
-        )}
-
-        {connected && (status?.email || week?.email) && (
-          <p className="plan-connected-hint">
-            Connected as {status?.email || week?.email}
-            {busy ? " · Refreshing…" : ""}
-          </p>
-        )}
-
-        {calendarLegend.length > 0 && (
-          <div className="plan-legend-block">
-            <p className="plan-legend-hint">
-              Click a calendar to mark it inactive — stays saved on your profile
-            </p>
-            <ul className="plan-legend">
-              {calendarLegend.map((cal) => (
-                <li key={cal.id}>
-                  <button
-                    type="button"
-                    className={`plan-legend-toggle${cal.visible ? "" : " is-off"}`}
-                    onClick={() => toggleCalendar(cal.id)}
-                    aria-pressed={cal.visible}
-                  >
-                    <span
-                      className="plan-legend-swatch"
-                      style={{ background: cal.color }}
-                    />
-                    {cal.name}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        {message && <p className="settings-status">{message}</p>}
-        {error && <p className="inline-notice">{error}</p>}
-        {busy && !week && <p className="settings-status">Loading…</p>}
-
         {connected && week && (
-          <div className="plan-timetable">
+          <div ref={timetableRef} className="plan-timetable" tabIndex={0} aria-label="Scrollable weekly calendar">
             <div className="plan-timetable-head">
               <div className="plan-time-gutter" />
               {days.map((day) => (
@@ -846,7 +808,7 @@ export function CalendarPage() {
               })}
             </div>
 
-            <div className="plan-timetable-body">
+            <div ref={timetableBodyRef} className="plan-timetable-body">
               <div className="plan-time-gutter" style={{ height: gridHeight }}>
                 {hours.map((hour) => (
                   <div
@@ -879,7 +841,7 @@ export function CalendarPage() {
                       return (
                         <div
                           key={ev.id}
-                          className="plan-timed-event"
+                          className={`plan-timed-event${ev.proposed ? " is-proposed" : ev.title.startsWith("Cook: ") ? " is-cooking" : ""}`}
                           style={timedEventStyle(layout)}
                           title={`${formatEventTime(ev)} · ${ev.title}${ev.calendar_name ? ` · ${ev.calendar_name}` : ""}`}
                         >
@@ -898,6 +860,9 @@ export function CalendarPage() {
             </div>
           </div>
         )}
+            <div className="plan-preview-key"><span><i className="key-proposed" /> Proposed meals</span><span><i className="key-cooking" /> Scheduled cooking</span><span>Other events use calendar colors</span></div>
+          </section>
+        </div>
       </section>
     </AuthGate>
   );

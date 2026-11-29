@@ -9,7 +9,7 @@ type PlannedMeal = {
   start?: string; end?: string; servings?: number | null;
   source_url?: string | null; reason?: string;
 };
-type MealPlan = {
+export type MealPlan = {
   timezone: string; buffer_minutes: number; planned_meals: number;
   total_cooking_minutes: number; meals: PlannedMeal[];
 };
@@ -29,8 +29,9 @@ function safeRecipeUrl(value?: string | null) {
 }
 
 // Plan preview and approval. The approval controls are outside the meal loop.
-function MealPlanPreview({ plan, active, onScheduled, beginScheduling, endScheduling }: {
+function MealPlanPreview({ plan, active, onScheduled, onMealScheduled, beginScheduling, endScheduling }: {
   plan: MealPlan; active: boolean; onScheduled?: () => void;
+  onMealScheduled?: (day: string) => void;
   beginScheduling: () => boolean; endScheduling: () => void;
 }) {
   const [scheduling, setScheduling] = useState(false);
@@ -62,6 +63,7 @@ function MealPlanPreview({ plan, active, onScheduled, beginScheduling, endSchedu
           const data = await response.json().catch(() => null);
           if (!response.ok || !data?.success) throw new Error(typeof data?.detail === "string" ? data.detail : "Could not confirm scheduling. Check your calendar before retrying.");
           setScheduledDates(previous => [...previous, meal.date]);
+          onMealScheduled?.(meal.date);
         } catch (err) {
           setFailedDates(previous => ({ ...previous, [meal.date]: err instanceof Error ? err.message : "Scheduling failed. Check your calendar before retrying." }));
         }
@@ -109,7 +111,7 @@ function MealPlanPreview({ plan, active, onScheduled, beginScheduling, endSchedu
 }
 
 // Main chat. A shared lock prevents overlapping requests and approvals.
-export function MealPlannerChat({ onScheduled }: { onScheduled?: () => void }) {
+export function MealPlannerChat({ onScheduled, onPlanChanged, onMealScheduled }: { onScheduled?: () => void; onPlanChanged?: (plan: MealPlan | null) => void; onMealScheduled?: (day: string) => void }) {
   const [messages, setMessages] = useState<DisplayMessage[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
@@ -120,7 +122,7 @@ export function MealPlannerChat({ onScheduled }: { onScheduled?: () => void }) {
   const busy = loading || scheduling;
   const latestPlanIndex = messages.reduce((last, item, index) => item.plan ? index : last, -1);
 
-  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }, [messages, loading]);
+  useEffect(() => { const area = bottomRef.current?.parentElement; if (area) area.scrollTop = area.scrollHeight; }, [messages, loading]);
 
   function beginScheduling(index: number) {
     if (lock.current) return false;
@@ -157,6 +159,7 @@ export function MealPlannerChat({ onScheduled }: { onScheduled?: () => void }) {
       const plan = result.action === "generate_plan" && result.data && typeof result.data === "object" && "meals" in result.data && Array.isArray(result.data.meals) ? result.data as MealPlan : undefined;
       const reply = plan ? result.decision?.action === "edit_plan" ? result.message : plan.planned_meals > 0 ? `I found ${plan.planned_meals} ${plan.planned_meals === 1 ? "meal" : "meals"} that fit your schedule. Review the proposed plan below. You can ask me to make changes.` : plan.meals.some(m => m.status === "already_scheduled") ? "Your existing scheduled meals are shown below. No new meals were proposed." : "I couldn't find meals that fit your requested schedule and preferences." : result.message;
       setMessages(previous => [...previous, { role: "assistant", content: reply, plan }]);
+      if (plan) onPlanChanged?.(plan);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
       setInput(content);
@@ -164,7 +167,7 @@ export function MealPlannerChat({ onScheduled }: { onScheduled?: () => void }) {
     } finally { setLoading(false); lock.current = false; }
   }
   function handleSubmit(event: FormEvent) { event.preventDefault(); void sendMessage(input); }
-  function clearChat() { if (lock.current) return; setMessages([]); setInput(""); setError(null); }
+  function clearChat() { if (lock.current) return; setMessages([]); setInput(""); setError(null); onPlanChanged?.(null); }
 
   return (
     <section className="thyme-chat">
@@ -182,7 +185,7 @@ export function MealPlannerChat({ onScheduled }: { onScheduled?: () => void }) {
         {messages.map((message, index) => <div className={`thyme-chat-message ${message.role}`} key={index}>
           <div className="thyme-chat-message-label">{message.role === "user" ? "You" : "Thyme"}</div>
           <div className="thyme-chat-message-content">{message.content}</div>
-          {message.plan && <MealPlanPreview plan={message.plan} active={!loading && index === latestPlanIndex} onScheduled={onScheduled} beginScheduling={() => beginScheduling(index)} endScheduling={endScheduling} />}
+          {message.plan && <MealPlanPreview plan={message.plan} active={!loading && index === latestPlanIndex} onScheduled={onScheduled} onMealScheduled={onMealScheduled} beginScheduling={() => beginScheduling(index)} endScheduling={endScheduling} />}
         </div>)}
         {loading && <div className="thyme-chat-message assistant" role="status"><div className="thyme-chat-message-label">Thyme</div><div className="thyme-chat-thinking">Working on your request...</div></div>}
         <div ref={bottomRef} />
