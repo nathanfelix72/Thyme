@@ -784,7 +784,7 @@ def edit_existing_plan_basic(user_id, message, timezone_name, history):
     match = remove or move or replace or quick
     if not match:
         # Do not silently regenerate a whole plan for an unsupported edit.
-        if re.match(r"(?:please )?(?:replace|change|swap|remove|skip|cancel|move)\b", text, re.I) and (current_editable_plan(history, timezone_name) or re.search(_DAY, text, re.I)):
+        if re.match(r"(?:please )?(?:replace|change|swap|remove|skip|cancel|move)\b", text, re.I) and not current_editable_plan(history, timezone_name) and re.search(_DAY, text, re.I):
             return edit_result("I can edit one weekday at a time. Try 'Remove Friday's dinner', 'Move Tuesday's meal to Thursday', or 'Replace Wednesday's meal with tacos'.")
         return None
     original = current_editable_plan(history, timezone_name)
@@ -999,6 +999,122 @@ def edit_existing_plan(user_id, message, timezone_name, history):
     return edit_result(note + " Nothing has been scheduled.", plan)
 
 
+
+# ==================================================
+# AI FALLBACK FOR UNRECOGNIZED DRAFT EDITS
+# ==================================================
+
+class DraftEditIntent(BaseModel):
+    action: Literal["none", "clarify", "remove", "move", "swap", "replace", "quicker", "retime", "limit", "avoid"] = "none"
+    day: str | None = None
+    destination: str | None = None
+    all_days: bool = False
+    food: str | None = Field(default=None, max_length=150)
+    clock: str | None = None
+    minutes: int | None = Field(default=None, ge=1, le=1440)
+
+
+def fallback_draft_edit(user_id, message, timezone_name, history):
+    """Translate an unfamiliar edit into an existing, validated Python command.
+
+    Never accept a model-generated plan, recipe ID, calendar write, or invented
+    time/day. A failed interpretation leaves the existing draft untouched.
+    """
+    original = current_editable_plan(history, timezone_name)
+    if not original:
+        return None
+    text = message.strip().replace("’", "'")
+    named_days = {d.casefold() for d in re.findall(r"\b" + _DAY + r"\b", text, re.I)}
+    whole = bool(re.search(r"\b(?:all|every|each|the whole week)\b", text, re.I))
+    # Avoid extra model calls for unrelated questions and new plan requests.
+    if re.match(r"^(?:please )?(?:plan|generate|create|check|show|find|search)\b", text, re.I):
+        return None
+    if not named_days and not whole:
+        return None
+    if re.match(r"^(?:what|which|how long|when|why|is|are|do|does)\b", text, re.I):
+        return None
+    summary = [{"day": m["day"], "date": m["date"], "meal": m.get("meal_name"), "status": m["status"]} for m in original["meals"]]
+    prompt = """Classify a user's requested change to an EXISTING UNSCHEDULED meal plan.
+Return one JSON object, no markdown. Do not write a plan or schedule anything.
+Allowed actions: remove (skip a meal, eating elsewhere), move (to empty day), swap (exchange two days), replace (named desired food), quicker, retime (explicit dinner time), limit (explicit maximum minutes), avoid (explicit unwanted food), none (not a change), clarify (ambiguous or multiple distinct changes).
+Only use weekdays, foods, times and durations explicitly stated in the user message. Do not guess. For retime, clock must include AM/PM, e.g. 7 PM. For all dinners use all_days=true only for retime. For move/swap supply day and destination. For replace/avoid supply food copied from user text. For limit supply integer minutes. Do not treat questions or hypothetical statements as requests to edit. If uncertain choose clarify.
+Example: My parents invited us over for dinner on Wednesday, so we won't need to cook that night. -> {"action":"remove","day":"Wednesday"}
+Example: Could we have tacos instead of the current meal on Friday? -> {"action":"replace","day":"Friday","food":"tacos"}
+Example: Is Wednesday's dinner vegetarian? -> {"action":"none"}
+"""
+    model = get_agent_model(user_id)
+    try:
+        response = model.invoke([SystemMessage(content=prompt + "\nSchema: " + json.dumps(DraftEditIntent.model_json_schema(), separators=(",", ":"))), HumanMessage(content=json.dumps({"draft": summary, "request": text}, ensure_ascii=False))])
+        content = response.content
+        if isinstance(content, list):
+            content = "".join(b.get("text", "") if isinstance(b, dict) else str(b) for b in content)
+        content = str(content).strip()
+        if content.startswith("```"):
+            content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content, flags=re.I).strip()
+        intent = DraftEditIntent.model_validate_json(content)
+    except (ValueError, TypeError, AttributeError):
+        return edit_result("I couldn't reliably interpret that change. Please specify the meal and weekday. Your original draft is unchanged.")
+    if intent.action == "none":
+        return None
+    def clarify():
+        return edit_result("I need a little more detail about that change. Please specify the weekday and what you want changed. Your original draft is unchanged.")
+    if intent.action == "clarify":
+        return clarify()
+    day = (intent.day or "").strip().capitalize()
+    dest = (intent.destination or "").strip().capitalize()
+    if intent.all_days:
+        if intent.action != "retime" or not whole or named_days:
+            return clarify()
+    elif day.casefold() not in named_days:
+        return clarify()
+    if intent.action in ("move", "swap"):
+        if dest.casefold() not in named_days or len(named_days) != 2 or day == dest:
+            return clarify()
+    elif not intent.all_days and len(named_days) != 1:
+        return clarify()
+    food = (intent.food or "").strip()
+    if intent.action in ("replace", "avoid"):
+        if not food or not re.fullmatch(r"[\w '\-]+", food) or not re.search(r"(?<!\w)" + re.escape(food) + r"(?!\w)", text, re.I):
+            return clarify()
+    if intent.action == "remove":
+        # Require explicit evidence of skipping or eating elsewhere. A weekday
+        # and a generic request to change dinner do not authorize removal.
+        if not re.search(r"\b(?:remove|skip|cancel|eating out|eat out|dining out|dine out|(?:won't|will not|don't|do not) (?:need|want|have) to cook|(?:no|not) cooking|invited (?:us|me) over|(?:no|not) (?:need|having) dinner)\b", text, re.I):
+            return clarify()
+        command = f"Remove {day}'s dinner"
+    elif intent.action == "move":
+        command = f"Move {day}'s meal to {dest}"
+    elif intent.action == "swap":
+        command = f"Swap {day} and {dest}'s meals"
+    elif intent.action == "replace":
+        command = f"Replace {day}'s meal with {food}"
+    elif intent.action == "quicker":
+        command = f"Give me something quicker on {day}"
+    elif intent.action == "avoid":
+        command = f"I don't feel like having {food} on {day}"
+    elif intent.action == "retime":
+        clocks = list(re.finditer(r"\b" + _CLOCK + r"\b", text, re.I))
+        supplied = re.fullmatch(_CLOCK, intent.clock or "", re.I)
+        if len(clocks) != 1 or not supplied:
+            return clarify()
+        try:
+            if clock_time(*clocks[0].groups()) != clock_time(*supplied.groups()):
+                return clarify()
+        except ValueError:
+            return clarify()
+        command = f"Make all dinners ready by {intent.clock}" if intent.all_days else f"Can we eat at {intent.clock} on {day}"
+    elif intent.action == "limit":
+        matches = re.findall(r"\b(\d+)\s*(?:minutes?|mins?)\b", text, re.I)
+        if len(matches) != 1 or int(matches[0]) != intent.minutes:
+            return clarify()
+        qualifier = "under" if re.search(r"\b(?:under|less than)\b", text, re.I) else "only have"
+        command = f"I {qualifier} {intent.minutes} minutes on {day}"
+    else:
+        return clarify()
+    result = edit_existing_plan(user_id, command, timezone_name, history)
+    return result if result is not None else clarify()
+
+
 # ==================================================
 # MAIN CONVERSATIONAL AGENT
 # ==================================================
@@ -1022,9 +1138,23 @@ def run_agent(
 
     history = history or []
 
+    # A bare request to change a meal is not permission to remove it.
+    ambiguous = re.fullmatch(
+        r"(?:please\s+)?(?:can (?:you|we)\s+)?(?:change|replace|swap|adjust|update)\s+"
+        r"(?:the |my |our )?(?:" + _DAY + r"(?:'s)?\s+(?:meal|dinner)|(?:meal|dinner)\s+(?:on|for)\s+" + _DAY + r")",
+        message.strip().rstrip(".!?").replace("’", "'"), re.I,
+    )
+    if ambiguous:
+        weekday = next(x for x in ambiguous.groups() if x)
+        return edit_result(f"What would you like to change about {weekday.capitalize()}'s dinner: the recipe, cooking duration, or dinner time? Your original plan is unchanged.")
+
     edited = edit_existing_plan(user_id, message, timezone_name, history)
     if edited is not None:
         return edited
+
+    fallback = fallback_draft_edit(user_id, message, timezone_name, history)
+    if fallback is not None:
+        return fallback
 
     # Load the user's configured AI model.
     model = None
