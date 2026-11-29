@@ -13,15 +13,23 @@ from app.modules.calendar.app_credentials import (
     resolve_credentials,
 )
 from app.modules.shared import config
+from app.modules.calendar.availability import TimeWindow
 
+# Google Calendar permissions for reading calendars
+# and managing events on calendars the user owns.
 CALENDAR_READONLY_SCOPE = "https://www.googleapis.com/auth/calendar.readonly"
+CALENDAR_WRITE_SCOPE = "https://www.googleapis.com/auth/calendar.events.owned"
+
+GOOGLE_CALENDAR_SCOPES = (
+    f"{CALENDAR_READONLY_SCOPE} {CALENDAR_WRITE_SCOPE}"
+)
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 GOOGLE_CALENDAR_LIST_URL = (
     "https://www.googleapis.com/calendar/v3/users/me/calendarList"
 )
 GOOGLE_PRIMARY_CAL_URL = "https://www.googleapis.com/calendar/v3/calendars/primary"
-
+GOOGLE_FREEBUSY_URL = "https://www.googleapis.com/calendar/v3/freeBusy"
 
 def get_credentials() -> GoogleAppCredentials | None:
     return resolve_credentials()
@@ -43,7 +51,7 @@ def build_auth_url(state: str) -> str:
         "client_id": creds.client_id,
         "redirect_uri": redirect_uri(),
         "response_type": "code",
-        "scope": CALENDAR_READONLY_SCOPE,
+        "scope": GOOGLE_CALENDAR_SCOPES,
         "access_type": "offline",
         "prompt": "consent",
         "include_granted_scopes": "true",
@@ -285,3 +293,281 @@ def list_week_events(
 
     events.sort(key=lambda e: (e.get("start") or "", e.get("title") or ""))
     return week_start, week_end, events
+
+
+# ==================================================
+# CALENDAR AVAILABILITY
+# ==================================================
+# Retrieve occupied time intervals from Google Calendar.
+# Unlike retrieving individual events, this does not
+# require appointment titles or descriptions.
+
+def list_busy_windows(
+    refresh_token: str,
+    *,
+    start: datetime,
+    end: datetime,
+    inactive_calendar_ids: list[str] | None = None,
+    include_primary: bool = False,
+) -> list[TimeWindow]:
+
+    # Make sure the requested period includes time zones
+    # and represents a valid interval.
+    query_window = TimeWindow(start, end)
+
+    # Reuse the existing Google authentication function.
+    access_token = refresh_access_token(refresh_token)
+
+    busy_windows: list[TimeWindow] = []
+
+    with httpx.Client(timeout=45.0) as client:
+
+        # Retrieve the calendars visible to the user.
+        # This reuses existing calendar function.
+        calendars = _list_calendars(client, access_token)
+
+
+        # Retrieve the user's inactive calendar preferences.
+        inactive_ids = set(inactive_calendar_ids or [])
+
+        # Exclude inactive calendars and informational
+        # Google holiday calendars from availability.
+        calendar_ids = list(dict.fromkeys(
+            calendar["id"]
+            for calendar in calendars
+            if calendar["id"] not in inactive_ids
+            and not calendar["id"].lower().endswith(
+                "#holiday@group.v.calendar.google.com"
+            )
+        ))
+
+                # Always check the destination calendar when
+        # preparing to create a new cooking event.
+        if include_primary:
+            primary_id = fetch_user_email(access_token)
+
+            if not primary_id:
+                raise RuntimeError(
+                    "Unable to identify the primary calendar."
+                )
+
+            if primary_id not in calendar_ids:
+                calendar_ids.append(primary_id)
+
+        # Prevent false availability when no calendars
+        # are eligible to be checked.
+        if not calendar_ids:
+            raise ValueError(
+                "No active calendars available. "
+                "Activate at least one calendar on the Plan page."
+            )
+
+        # Google allows up to 50 calendars per FreeBusy
+        # request, so divide larger lists into batches.
+        for offset in range(0, len(calendar_ids), 50):
+
+            batch = calendar_ids[offset:offset + 50]
+
+            # Request busy intervals for the specified dates.
+            response = client.post(
+                GOOGLE_FREEBUSY_URL,
+                headers={
+                    "Authorization": f"Bearer {access_token}"
+                },
+                json={
+                    "timeMin": query_window.start.astimezone(
+                        timezone.utc
+                    ).isoformat(),
+                    "timeMax": query_window.end.astimezone(
+                        timezone.utc
+                    ).isoformat(),
+                    "timeZone": "UTC",
+                    "items": [
+                        {"id": calendar_id}
+                        for calendar_id in batch
+                    ],
+                    "calendarExpansionMax": 50,
+                },
+            )
+
+            # Do not assume the user is available if
+            # Google fails to retrieve their calendar.
+            if response.status_code >= 400:
+                raise RuntimeError(
+                    "Google Calendar availability request failed "
+                    f"({response.status_code})."
+                )
+
+            data = response.json()
+            calendar_results = data.get("calendars", {})
+
+            # Extract occupied time intervals from each calendar.
+            for calendar_id in batch:
+
+                result = calendar_results.get(calendar_id)
+
+                if result is None or result.get("errors"):
+                    raise RuntimeError(
+                        "Unable to retrieve availability "
+                        "for one of the user's calendars."
+                    )
+
+                if not isinstance(result.get("busy"), list):
+                    raise RuntimeError(
+                        "Google returned incomplete availability data."
+                    )
+
+                for interval in result["busy"]:
+
+                    # Convert Google's timestamps into Python
+                    # datetime objects with time zone information.
+                    busy_start = datetime.fromisoformat(
+                        interval["start"].replace("Z", "+00:00")
+                    )
+
+                    busy_end = datetime.fromisoformat(
+                        interval["end"].replace("Z", "+00:00")
+                    )
+
+                    # Use the TimeWindow structure from
+                    # our availability calculator.
+                    busy_windows.append(
+                        TimeWindow(
+                            start=busy_start,
+                            end=busy_end
+                        )
+                    )
+
+    # Sort occupied intervals chronologically.
+    busy_windows.sort(
+        key=lambda window: window.start.astimezone(timezone.utc)
+    )
+
+    return busy_windows
+
+
+# ==================================================
+# COOKING EVENT CREATION
+# ==================================================
+# Add a cooking session to the user's primary
+# Google Calendar after the user approves it.
+
+def create_cooking_event(
+    refresh_token: str,
+    *,
+    meal_name: str,
+    start: datetime,
+    end: datetime,
+    event_id: str,
+    description: str = "",
+) -> dict[str, Any]:
+
+    # Validate the requested cooking session.
+    meal_name = meal_name.strip()
+
+    if not meal_name:
+        raise ValueError("Meal name cannot be empty.")
+
+    window = TimeWindow(start, end)
+
+    # Prevent scheduling cooking sessions in the past.
+    if window.start.astimezone(timezone.utc) <= datetime.now(
+        timezone.utc
+    ):
+        raise ValueError("Cannot schedule a meal in the past.")
+
+    # Reuse the existing Google authentication system.
+    access_token = refresh_access_token(refresh_token)
+
+    # Build the Google Calendar event.
+    event = {
+        "id": event_id,
+        "summary": f"Cook: {meal_name}",
+        "description": (
+            f"Meal planned with Thyme.\n\n{description}"
+        ).strip(),
+        "start": {
+            "dateTime": window.start.isoformat(),
+        },
+        "end": {
+            "dateTime": window.end.isoformat(),
+        },
+        "transparency": "opaque",
+        "extendedProperties": {
+            "private": {
+                "source": "thyme",
+                "event_type": "cooking",
+            }
+        },
+    }
+
+    # Create the event on the user's primary calendar.
+    with httpx.Client(timeout=30.0) as client:
+
+        response = client.post(
+            _events_url("primary"),
+            headers={
+                "Authorization": f"Bearer {access_token}"
+            },
+            json=event,
+        )
+
+        # Handle missing calendar write permissions.
+        if response.status_code == 403:
+            raise PermissionError(
+                "Google Calendar write access was denied. "
+                "Check your permissions or reconnect Google Calendar."
+            )
+
+        # Prevent silently creating duplicate events.
+        if response.status_code == 409:
+            raise FileExistsError(
+                "This calendar event already exists."
+            )
+
+        # Handle other Google Calendar errors.
+        if response.status_code >= 400:
+            raise RuntimeError(
+                "Google Calendar event creation failed "
+                f"({response.status_code})."
+            )
+
+        return response.json()
+
+
+
+def list_thyme_cooking_events(refresh_token: str, *, start: datetime, end: datetime) -> list[dict[str, Any]]:
+    """Read tagged cooking events from the primary calendar; fail closed on errors."""
+    window = TimeWindow(start, end)
+    token = refresh_access_token(refresh_token)
+    events = []
+    page = None
+    with httpx.Client(timeout=30.0) as client:
+        while True:
+            params = {
+                'timeMin': window.start.astimezone(timezone.utc).isoformat(),
+                'timeMax': window.end.astimezone(timezone.utc).isoformat(),
+                'singleEvents': 'true', 'showDeleted': 'false', 'maxResults': '250',
+                'privateExtendedProperty': ['source=thyme', 'event_type=cooking'],
+            }
+            if page:
+                params['pageToken'] = page
+            response = client.get(_events_url('primary'), headers={'Authorization': f'Bearer {token}'}, params=params)
+            if response.status_code >= 400:
+                raise RuntimeError(f'Unable to check existing Thyme meals ({response.status_code}).')
+            data = response.json()
+            for item in data.get('items', []):
+                private = (item.get('extendedProperties') or {}).get('private') or {}
+                if item.get('status') == 'cancelled' or private.get('source') != 'thyme' or private.get('event_type') != 'cooking':
+                    continue
+                title = str(item.get('summary') or 'Cooking session')
+                raw_start = (item.get('start') or {}).get('dateTime')
+                raw_end = (item.get('end') or {}).get('dateTime')
+                if not raw_start or not raw_end:
+                    raise RuntimeError('A Thyme cooking event has no valid timed interval. Check Google Calendar.')
+                event_window = TimeWindow(datetime.fromisoformat(raw_start.replace('Z', '+00:00')), datetime.fromisoformat(raw_end.replace('Z', '+00:00')))
+                events.append({'meal_name': title.removeprefix('Cook: '), 'start': event_window.start.isoformat(), 'end': event_window.end.isoformat()})
+            page = data.get('nextPageToken')
+            if not page:
+                break
+    return sorted(events, key=lambda e: datetime.fromisoformat(e['start']).timestamp())
