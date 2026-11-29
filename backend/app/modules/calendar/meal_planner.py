@@ -5,7 +5,8 @@ No calendar events are created by this module.
 from __future__ import annotations
 
 import random
-from datetime import datetime
+from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo
 from typing import Any
 
 from app.modules.calendar.agent_tools import get_cooking_availability, find_meal_recipes
@@ -63,8 +64,34 @@ def select_daily_meal(day: dict[str, Any], recipes: list[dict[str, Any]], used_r
             'available_minutes': available_minutes, 'reason': 'No suitable unused main meal fits the available cooking time and preferences.'}
 
 
+def scheduled_meals_by_date(user_id: str, request: AvailabilityRequest) -> dict[str, list[dict]]:
+    """Check entire local dates, not only the requested cooking window."""
+    from app.modules.calendar.google_client import list_thyme_cooking_events
+    from app.modules.settings.store import get_store
+    settings = get_store().get(user_id)
+    if not settings.google_refresh_token:
+        raise ValueError('Connect Google Calendar first.')
+    zone = ZoneInfo(request.timezone_name)
+    start = datetime.combine(request.start_date, time.min, tzinfo=zone)
+    end = datetime.combine(request.start_date + timedelta(days=request.days), time.min, tzinfo=zone)
+    result = {}
+    for event in list_thyme_cooking_events(settings.google_refresh_token, start=start, end=end):
+        local = datetime.fromisoformat(event['start']).astimezone(zone)
+        if start <= local < end:
+            result.setdefault(local.date().isoformat(), []).append(event)
+    return result
+
+
+def scheduled_day_message(events, timezone_name):
+    zone = ZoneInfo(timezone_name)
+    def clock(value):
+        return datetime.fromisoformat(value).astimezone(zone).strftime('%I:%M %p').lstrip('0')
+    return 'Already scheduled: ' + '; '.join(f"{e['meal_name']} ({clock(e['start'])}–{clock(e['end'])})" for e in events)
+
+
 def generate_meal_plan(user_id: str, request: AvailabilityRequest, query: str = 'easy dinner main course', include_ingredients: list[str] | None = None, exclude_ingredients: list[str] | None = None, allow_repeats: bool = False, include_web: bool = False) -> dict[str, Any]:
     """Generate a fresh plan; cache searches with identical duration limits."""
+    scheduled = scheduled_meals_by_date(user_id, request)
     calendar = get_cooking_availability(user_id, request)
     constrained_days = sorted(calendar['availability'], key=lambda day: day['longest_available_minutes'])
     recipe_cache: dict[int, list[dict[str, Any]]] = {}
@@ -72,6 +99,9 @@ def generate_meal_plan(user_id: str, request: AvailabilityRequest, query: str = 
     proposals = []
     rng = random.Random()
     for day in constrained_days:
+        if day['date'] in scheduled:
+            proposals.append({'date': day['date'], 'day': day['day'], 'status': 'already_scheduled', 'reason': scheduled_day_message(scheduled[day['date']], request.timezone_name)})
+            continue
         available_minutes = day['longest_available_minutes']
         if available_minutes <= 0:
             proposals.append(select_daily_meal(day, [], used_recipe_ids, allow_repeats))
@@ -88,6 +118,7 @@ def generate_meal_plan(user_id: str, request: AvailabilityRequest, query: str = 
         'timezone': calendar['timezone'], 'start_date': request.start_date.isoformat(),
         'requested_days': request.days, 'buffer_minutes': request.buffer_minutes,
         'planned_meals': planned_meals,
+        'already_scheduled_days': sum(p['status'] == 'already_scheduled' for p in proposals),
         'unavailable_days': sum(p['status'] == 'unavailable' for p in proposals),
         'unmatched_days': sum(p['status'] == 'no_matching_recipe' for p in proposals),
         'total_cooking_minutes': sum(p.get('duration_minutes', 0) for p in proposals),

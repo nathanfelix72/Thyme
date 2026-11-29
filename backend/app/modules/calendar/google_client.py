@@ -534,3 +534,40 @@ def create_cooking_event(
 
         return response.json()
 
+
+
+def list_thyme_cooking_events(refresh_token: str, *, start: datetime, end: datetime) -> list[dict[str, Any]]:
+    """Read tagged cooking events from the primary calendar; fail closed on errors."""
+    window = TimeWindow(start, end)
+    token = refresh_access_token(refresh_token)
+    events = []
+    page = None
+    with httpx.Client(timeout=30.0) as client:
+        while True:
+            params = {
+                'timeMin': window.start.astimezone(timezone.utc).isoformat(),
+                'timeMax': window.end.astimezone(timezone.utc).isoformat(),
+                'singleEvents': 'true', 'showDeleted': 'false', 'maxResults': '250',
+                'privateExtendedProperty': ['source=thyme', 'event_type=cooking'],
+            }
+            if page:
+                params['pageToken'] = page
+            response = client.get(_events_url('primary'), headers={'Authorization': f'Bearer {token}'}, params=params)
+            if response.status_code >= 400:
+                raise RuntimeError(f'Unable to check existing Thyme meals ({response.status_code}).')
+            data = response.json()
+            for item in data.get('items', []):
+                private = (item.get('extendedProperties') or {}).get('private') or {}
+                if item.get('status') == 'cancelled' or private.get('source') != 'thyme' or private.get('event_type') != 'cooking':
+                    continue
+                title = str(item.get('summary') or 'Cooking session')
+                raw_start = (item.get('start') or {}).get('dateTime')
+                raw_end = (item.get('end') or {}).get('dateTime')
+                if not raw_start or not raw_end:
+                    raise RuntimeError('A Thyme cooking event has no valid timed interval. Check Google Calendar.')
+                event_window = TimeWindow(datetime.fromisoformat(raw_start.replace('Z', '+00:00')), datetime.fromisoformat(raw_end.replace('Z', '+00:00')))
+                events.append({'meal_name': title.removeprefix('Cook: '), 'start': event_window.start.isoformat(), 'end': event_window.end.isoformat()})
+            page = data.get('nextPageToken')
+            if not page:
+                break
+    return sorted(events, key=lambda e: datetime.fromisoformat(e['start']).timestamp())

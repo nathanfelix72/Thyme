@@ -36,6 +36,7 @@ function MealPlanPreview({ plan, active, onScheduled, beginScheduling, endSchedu
   const [scheduling, setScheduling] = useState(false);
   const [scheduledDates, setScheduledDates] = useState<string[]>([]);
   const [failedDates, setFailedDates] = useState<Record<string, string>>({});
+  const existingCount = plan.meals.filter(m => m.status === "already_scheduled").length;
   const proposed = plan.meals.filter(m => m.status === "proposed");
   const pending = proposed.filter(m => !scheduledDates.includes(m.date));
   const allScheduled = proposed.length > 0 && pending.length === 0;
@@ -76,9 +77,9 @@ function MealPlanPreview({ plan, active, onScheduled, beginScheduling, endSchedu
     <div className="thyme-chat-plan">
       <div className="thyme-chat-plan-header">
         <h3>Proposed meal plan</h3>
-        <span>{allScheduled ? "Scheduled" : scheduling ? "Scheduling" : scheduledDates.length ? "Partially scheduled" : "Not scheduled"}</span>
+        <span>{allScheduled || (existingCount > 0 && proposed.length === 0) ? "Scheduled" : scheduling ? "Scheduling" : scheduledDates.length ? "Partially scheduled" : "Not scheduled"}</span>
       </div>
-      <p className="thyme-chat-plan-summary">{plan.planned_meals} {plan.planned_meals === 1 ? "meal" : "meals"} · {plan.total_cooking_minutes} minutes of cooking</p>
+      <p className="thyme-chat-plan-summary">{plan.planned_meals} {plan.planned_meals === 1 ? "meal" : "meals"} · {plan.total_cooking_minutes} minutes of new cooking{existingCount > 0 && ` · ${existingCount} already scheduled ${existingCount === 1 ? "day" : "days"}`}</p>
       {plan.meals.map(meal => {
         const url = safeRecipeUrl(meal.source_url);
         return (
@@ -154,7 +155,7 @@ export function MealPlannerChat({ onScheduled }: { onScheduled?: () => void }) {
       if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Could not complete your request.");
       const result = data as AgentChatResponse;
       const plan = result.action === "generate_plan" && result.data && typeof result.data === "object" && "meals" in result.data && Array.isArray(result.data.meals) ? result.data as MealPlan : undefined;
-      const reply = plan ? result.decision?.action === "edit_plan" ? result.message : plan.planned_meals > 0 ? `I found ${plan.planned_meals} ${plan.planned_meals === 1 ? "meal" : "meals"} that fit your schedule. Review the proposed plan below. You can ask me to make changes.` : "I couldn't find meals that fit your requested schedule and preferences." : result.message;
+      const reply = plan ? result.decision?.action === "edit_plan" ? result.message : plan.planned_meals > 0 ? `I found ${plan.planned_meals} ${plan.planned_meals === 1 ? "meal" : "meals"} that fit your schedule. Review the proposed plan below. You can ask me to make changes.` : plan.meals.some(m => m.status === "already_scheduled") ? "Your existing scheduled meals are shown below. No new meals were proposed." : "I couldn't find meals that fit your requested schedule and preferences." : result.message;
       setMessages(previous => [...previous, { role: "assistant", content: reply, plan }]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");

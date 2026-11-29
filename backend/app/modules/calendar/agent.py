@@ -35,6 +35,8 @@ from app.modules.calendar.agent_tools import (
 
 from app.modules.calendar.meal_planner import (
     generate_meal_plan,
+    scheduled_meals_by_date,
+    scheduled_day_message,
 )
 
 from app.modules.calendar.schemas import (
@@ -586,6 +588,9 @@ def execute_action(
         request = build_availability_request(decision, timezone_name)
         request.days = 1
         request.recipe_duration_minutes = None
+        existing = scheduled_meals_by_date(user_id, request)
+        if existing:
+            return {"clarification": scheduled_day_message(existing[request.start_date.isoformat()], timezone_name) + ". Change it in Google Calendar first."}
         calendar = get_cooking_availability(user_id, request)
         day = calendar["availability"][0]
         duration = decision.meal_duration_minutes
@@ -802,6 +807,8 @@ def edit_existing_plan_basic(user_id, message, timezone_name, history):
         return edit_result("That day has already passed. Generate a new plan for upcoming dates.")
     def empty(meal, reason):
         return {"date": meal["date"], "day": meal["day"], "status": "removed", "reason": reason}
+    if target["status"] == "already_scheduled":
+        return edit_result("That meal is already on Google Calendar. Change it there first.")
     if remove:
         meals[meals.index(target)] = empty(target, "Meal removed at your request.")
         note = f"Removed {target['day']}'s meal. The other days are unchanged."
@@ -809,6 +816,8 @@ def edit_existing_plan_basic(user_id, message, timezone_name, history):
         destination = find_day(move.group(2)) if move else target
         if destination is None:
             return edit_result("The destination must be a unique weekday in the current plan.")
+        if destination["status"] == "already_scheduled":
+            return edit_result("That day already has a scheduled meal. Change it in Google Calendar first.")
         if move and (target is destination or target["status"] != "proposed" or destination["status"] == "proposed"):
             return edit_result("Choose a different day with no proposed meal, and move a meal that is currently proposed.")
         if quick and target["status"] != "proposed":
@@ -820,6 +829,8 @@ def edit_existing_plan_basic(user_id, message, timezone_name, history):
             meal_time=time.fromisoformat(prefs.get("meal_time", "18:00:00")), buffer_minutes=plan["buffer_minutes"])
         if request.start_date < datetime.now(ZoneInfo(timezone_name)).date():
             return edit_result("The destination date has passed.")
+        if scheduled_meals_by_date(user_id, request):
+            return edit_result("That day already has a scheduled Thyme meal. Change it in Google Calendar first.")
         day = get_cooking_availability(user_id, request)["availability"][0]
         from app.modules.calendar.meal_planner import match_recipe_to_day, is_main_meal
         if move:
@@ -916,6 +927,8 @@ def edit_existing_plan(user_id, message, timezone_name, history):
         if d < today or start >= end:
             raise ValueError("That date or cooking window is not valid. The original plan is unchanged.")
         request = AvailabilityRequest(start_date=d, timezone_name=timezone_name, days=1, cooking_start=start, meal_time=end, buffer_minutes=plan["buffer_minutes"])
+        if meals[i]["status"] == "already_scheduled" or scheduled_meals_by_date(user_id, request):
+            raise ValueError("That day already has a scheduled Thyme meal. Change it in Google Calendar first.")
         return get_cooking_availability(user_id, request)["availability"][0]
     from app.modules.calendar.meal_planner import match_recipe_to_day, is_main_meal
     def fit(meal, i, day):
@@ -1178,10 +1191,6 @@ def named_recipe_plan(user_id, message, timezone_name, history):
         return None
     if key in {'dinner', 'meal', 'meals', 'dinners', 'a meal plan', 'my meals', 'chicken dinners'}:
         return None
-    # Preserve conversational constraints by limiting this fast path to new chats
-    # only.
-    if history:
-        return None
     today = datetime.now(ZoneInfo(timezone_name)).date()
     try:
         dates = explicit_dates(date_text, today)
@@ -1201,16 +1210,24 @@ def named_recipe_plan(user_id, message, timezone_name, history):
     if len(candidates) > 1:
         return edit_result('I found multiple matching saved recipes: ' + '; '.join(r.title for r in candidates[:8]) + '. Please start a new chat with the full recipe name and date, or use a unique title in your library.')
     recipe = candidates[0]
-    if not _passes_ingredient_filters(recipe, [], _merge_excludes(user_id, [])):
-        return edit_result('That saved recipe conflicts with your saved ingredient exclusions. Please choose another recipe.')
     duration = recipe.total_time_minutes
-    if not isinstance(duration, int) or duration <= 0:
-        return edit_result(f'{recipe.title} is in your library, but has no saved cooking duration. Please add its total time in Library, then start a new chat and request it again. I will not guess the duration.')
-    decision = AgentDecision(action='plan_specific_meal', start_date=dates[0], days=1, meal_name=recipe.title, meal_duration_minutes=duration)
+    decision = AgentDecision(action='plan_specific_meal', start_date=dates[0], days=1, meal_name=recipe.title)
     decision = validate_calendar_constraints(decision, message, [], timezone_name)
     if decision.action == 'respond':
         return edit_result(decision.message)
     request = build_availability_request(decision, timezone_name)
+    existing = scheduled_meals_by_date(user_id, request)
+    if existing:
+        return edit_result(scheduled_day_message(existing[request.start_date.isoformat()], timezone_name) + '. Change it in Google Calendar first.')
+    # An explicit date is never inferred from a weekday in an unrelated draft.
+    # Do not discard an active draft or its food/time constraints implicitly.
+    if history:
+        return edit_result(f'{recipe.title} is in your library. {request.start_date.isoformat()} has no scheduled Thyme meal. Start a new chat to plan this specific date without discarding any previous draft or conversational preferences.')
+    if not _passes_ingredient_filters(recipe, [], _merge_excludes(user_id, [])):
+        return edit_result('That saved recipe conflicts with your saved ingredient exclusions. Please choose another recipe.')
+    if not isinstance(duration, int) or not 1 <= duration <= 1440:
+        return edit_result(f'{recipe.title} is in your library, but has no valid saved cooking duration. Please add its total time in Library, then request it again. I will not guess the duration.')
+    decision.meal_duration_minutes = duration
     calendar = get_cooking_availability(user_id, request)
     day = calendar['availability'][0]
     proposal = match_recipe_to_day({'recipe_id': recipe.recipe_id, 'title': recipe.title, 'duration_minutes': duration, 'servings': recipe.servings, 'source_url': recipe.source_url}, day)
