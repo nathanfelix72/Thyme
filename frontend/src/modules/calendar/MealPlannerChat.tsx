@@ -53,7 +53,7 @@ function MealPlanPreview({ plan, active, onScheduled, beginScheduling, endSchedu
         try {
           if (!meal.meal_name || !meal.start || !meal.end) throw new Error("Missing meal scheduling information.");
           attempted = true;
-          const response = await apiFetch("/api/calendar/cooking-events", {
+          const response = await apiFetch(`/api/calendar/cooking-events?timezone_name=${encodeURIComponent(plan.timezone)}`, {
             method: "POST",
             body: JSON.stringify({ meal_name: meal.meal_name, start: meal.start, end: meal.end,
               description: meal.source_url ? `Recipe: ${meal.source_url}` : `Prepare ${meal.meal_name}.`,

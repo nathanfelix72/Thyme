@@ -403,6 +403,7 @@ def get_cooking_availability(
 def schedule_cooking_event(
     body: CookingEventRequest,
     user_id: str = Depends(get_current_user_id),
+    timezone_name: str | None = None,
 ) -> CookingEventResponse:
     """Schedule an approved cooking session on Google Calendar."""
 
@@ -515,6 +516,37 @@ def schedule_cooking_event(
                     "Please choose another time."
                 ),
             )
+
+    # Recheck the entire local cooking date immediately before creating an event.
+    # The browser supplies the same IANA zone used to generate the proposal.
+    # Older callers fall back to the offset supplied with the cooking start.
+    try:
+        zone = ZoneInfo(timezone_name) if timezone_name else window.start.tzinfo
+        local_date = window.start.astimezone(zone).date()
+        day_start = datetime.combine(local_date, datetime.min.time(), tzinfo=zone)
+        day_end = datetime.combine(local_date + timedelta(days=1), datetime.min.time(), tzinfo=zone)
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid cooking time zone.") from exc
+
+    try:
+        existing_meals = google_client.list_thyme_cooking_events(
+            settings.google_refresh_token, start=day_start, end=day_end,
+        )
+        already_scheduled = [
+            event for event in existing_meals
+            if datetime.fromisoformat(event["start"]).astimezone(zone).date() == local_date
+        ]
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="Unable to verify whether a meal is already scheduled. No new event was created.",
+        ) from exc
+
+    if already_scheduled:
+        raise HTTPException(
+            status_code=409,
+            detail="A Thyme meal is already scheduled for this day. Change it in Google Calendar first.",
+        )
 
     # Create the approved event on Google Calendar.
     try:

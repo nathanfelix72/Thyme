@@ -1273,6 +1273,28 @@ def pending_custom_decision(message, history, timezone_name):
     return decision
 
 
+def explicit_homemade_decision(message, timezone_name):
+    """Route explicitly dated homemade meals before weekday draft edits."""
+    match = _NAMED_REQUEST.fullmatch(message.strip().rstrip('.!?'))
+    if not match:
+        return None
+    name, date_text = match.groups()
+    if not re.match(r"^(?:my\s+)?(?:homemade|my own)\s+", name, re.I):
+        return None
+    if not _DATE.search(date_text):
+        return None
+    if re.search(r"\b(?:without|avoid|allergy|allergic|exclude|no)\b", message, re.I):
+        return AgentDecision(action="respond", message="Please confirm the homemade meal's ingredients meet your restrictions before planning it.")
+    decision = AgentDecision(action="plan_specific_meal", meal_name=re.sub(r"^my\s+", "", name, flags=re.I).strip()[:200], days=1)
+    decision = validate_calendar_constraints(decision, message, [], timezone_name)
+    if decision.action == "respond":
+        return decision
+    decision = validate_custom_meal(decision, message, [])
+    if decision.action != "respond":
+        decision = validate_calendar_constraints(decision, message, [], timezone_name)
+    return decision
+
+
 def run_agent(
     user_id: str,
     message: str,
@@ -1293,6 +1315,11 @@ def run_agent(
     history = history or []
 
     pending_decision = pending_custom_decision(message, history, timezone_name)
+    direct_custom = explicit_homemade_decision(message, timezone_name)
+    if direct_custom is not None:
+        if current_editable_plan(history, timezone_name):
+            return edit_result("Start a new chat to plan this homemade meal without replacing your existing draft.")
+        pending_decision = direct_custom
     named = named_recipe_plan(user_id, message, timezone_name, history)
     if named is not None:
         return named
@@ -1307,7 +1334,7 @@ def run_agent(
         weekday = next(x for x in ambiguous.groups() if x)
         return edit_result(f"What would you like to change about {weekday.capitalize()}'s dinner: the recipe, cooking duration, or dinner time? Your original plan is unchanged.")
 
-    edited = edit_existing_plan(user_id, message, timezone_name, history)
+    edited = None if pending_decision is not None else edit_existing_plan(user_id, message, timezone_name, history)
     if edited is not None:
         return edited
 
