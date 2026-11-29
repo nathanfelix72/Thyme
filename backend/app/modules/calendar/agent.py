@@ -1119,6 +1119,30 @@ Example: Is Wednesday's dinner vegetarian? -> {"action":"none"}
 # MAIN CONVERSATIONAL AGENT
 # ==================================================
 
+
+def default_plan_request(message, history, timezone_name):
+    """Recognize only unrestricted, fresh meal planning requests."""
+    if history:
+        return None
+    text = message.strip().rstrip(".!?")
+    text = re.sub(r"\.\s*(?:any type of food is fine|any food is fine)$", "", text, flags=re.I)
+    # Remove only explicitly recognized dates and a dinner deadline.
+    date_phrase = _MONTH + r"\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?"
+    date_phrase = r"(?:" + date_phrase + r"|\d{4}-\d{2}-\d{2})"
+    span = date_phrase + r"(?:\s*(?:[-–—]|through|to|until)\s*(?:" + date_phrase + r"|\d{1,2}(?:,?\s+\d{4})?))?"
+    text = re.sub(r"(?:\s+(?:for|from|on)\s+|\s+)" + span, "", text, flags=re.I)
+    text = re.sub(r"\s*(?:\.\s*|,\s*|\s+)(?:i want )?dinner (?:should be |to be )?ready (?:by|at)\s+" + _CLOCK + r"$", "", text, flags=re.I)
+    text = re.sub(r"\s+(?:for )?(?:next week|this week|today|tomorrow)$", "", text, flags=re.I)
+    if not re.fullmatch(r"(?:please )?(?:(?:make|create|generate)(?: me)? (?:a |my )?(?:weekly )?meal plan|plan (?:my )?(?:weekly )?(?:meals|dinners)|what should i cook)", text.strip(), re.I):
+        return None
+    decision = AgentDecision(action="generate_plan")
+    if re.search(r"\bthis week\b", message, re.I):
+        today = datetime.now(ZoneInfo(timezone_name)).date()
+        decision.start_date = today
+        decision.days = 7 - today.weekday()
+    return decision
+
+
 def run_agent(
     user_id: str,
     message: str,
@@ -1158,7 +1182,10 @@ def run_agent(
 
     # Load the user's configured AI model.
     model = None
-    if re.match(r"^(?:please )?(?:check|show|tell me) (?:my )?(?:cooking )?availability\b", message.strip(), re.I) and (_DATE.search(message) or re.search(r"\b(?:today|tomorrow|next week)\b", message, re.I)):
+    default_decision = default_plan_request(message, history, timezone_name)
+    if default_decision is not None:
+        decision = default_decision
+    elif re.match(r"^(?:please )?(?:check|show|tell me) (?:my )?(?:cooking )?availability\b", message.strip(), re.I) and (_DATE.search(message) or re.search(r"\b(?:today|tomorrow|next week)\b", message, re.I)):
         decision = AgentDecision(action="check_availability")
     else:
         model = get_agent_model(user_id)
@@ -1171,6 +1198,14 @@ def run_agent(
 
     decision = validate_custom_meal(decision, message, history)
     decision = validate_calendar_constraints(decision, message, history, timezone_name)
+
+    if decision.action == "generate_plan":
+        import logging
+        logging.getLogger("uvicorn.error").info(
+            "Meal plan search: required_count=%d excluded_count=%d max_minutes=%s window=%s-%s days=%d",
+            len(decision.include_ingredients), len(decision.exclude_ingredients),
+            decision.max_time_minutes, decision.cooking_start, decision.meal_time, decision.days,
+        )
 
     # Execute only the selected, allowed read-only tool.
     result = execute_action(
