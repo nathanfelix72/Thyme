@@ -1143,6 +1143,119 @@ def default_plan_request(message, history, timezone_name):
     return decision
 
 
+# ==================================================
+# DIRECT SAVED RECIPE LOOKUP (NO EMBEDDINGS OR AI)
+# ==================================================
+
+_NAMED_REQUEST = re.compile(
+    r"^(?:please\s+)?(?:i (?:want|would like) to (?:make|cook)|(?:plan|schedule|make|cook))\s+(.+?)\s+(?:on|for)\s+(.+)$", re.I
+)
+
+
+def _title_key(value):
+    return ' '.join(re.findall(r'\w+', value.casefold()))
+
+
+def named_recipe_plan(user_id, message, timezone_name, history):
+    """Only handle explicit named-meal requests with a single explicit date.
+
+    Never substitute a different recipe silently. Keep saved exclusions in force.
+    Unrecognized requests continue through the existing conversational agent.
+    """
+    text = message.strip().rstrip('.!?')
+    match = _NAMED_REQUEST.fullmatch(text)
+    if not match:
+        return None
+    name, date_text = match.groups()
+    # Do not swallow extra dietary requirements, duration overrides or other clauses.
+    date_pattern = (r'(?:(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),?\s+)?'
+                    + r'(?:' + _MONTH + r'\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?|\d{4}-\d{2}-\d{2})'
+                    + r'(?:[.,]?\s+(?:i want )?dinner (?:ready |to be ready |should be ready )?(?:by|at)\s+' + _CLOCK + r')?')
+    if not re.fullmatch(date_pattern, date_text, re.I):
+        return None
+    key = _title_key(name)
+    if not key or re.search(r'\b(?:homemade|my own|without|avoid|allergy|allergic|no)\b', name, re.I):
+        return None
+    if key in {'dinner', 'meal', 'meals', 'dinners', 'a meal plan', 'my meals', 'chicken dinners'}:
+        return None
+    # Preserve conversational constraints by limiting this fast path to new chats
+    # only.
+    if history:
+        return None
+    today = datetime.now(ZoneInfo(timezone_name)).date()
+    try:
+        dates = explicit_dates(date_text, today)
+    except ValueError as exc:
+        return edit_result(str(exc))
+    if dates is None or dates[1] != 1:
+        return None
+    from app.modules.recipes.store import get_recipe_store
+    from app.modules.rag.service import _merge_excludes, _passes_ingredient_filters
+    from app.modules.calendar.meal_planner import match_recipe_to_day
+
+    recipes = get_recipe_store().list_for_user(user_id)
+    exact = [r for r in recipes if _title_key(r.title) == key]
+    candidates = exact or [r for r in recipes if len(key.split()) >= 2 and (' ' + key + ' ') in (' ' + _title_key(r.title) + ' ')]
+    if not candidates:
+        return None
+    if len(candidates) > 1:
+        return edit_result('I found multiple matching saved recipes: ' + '; '.join(r.title for r in candidates[:8]) + '. Please start a new chat with the full recipe name and date, or use a unique title in your library.')
+    recipe = candidates[0]
+    if not _passes_ingredient_filters(recipe, [], _merge_excludes(user_id, [])):
+        return edit_result('That saved recipe conflicts with your saved ingredient exclusions. Please choose another recipe.')
+    duration = recipe.total_time_minutes
+    if not isinstance(duration, int) or duration <= 0:
+        return edit_result(f'{recipe.title} is in your library, but has no saved cooking duration. Please add its total time in Library, then start a new chat and request it again. I will not guess the duration.')
+    decision = AgentDecision(action='plan_specific_meal', start_date=dates[0], days=1, meal_name=recipe.title, meal_duration_minutes=duration)
+    decision = validate_calendar_constraints(decision, message, [], timezone_name)
+    if decision.action == 'respond':
+        return edit_result(decision.message)
+    request = build_availability_request(decision, timezone_name)
+    calendar = get_cooking_availability(user_id, request)
+    day = calendar['availability'][0]
+    proposal = match_recipe_to_day({'recipe_id': recipe.recipe_id, 'title': recipe.title, 'duration_minutes': duration, 'servings': recipe.servings, 'source_url': recipe.source_url}, day)
+    if proposal is None:
+        return edit_result(f'{recipe.title} takes {duration} minutes, but your longest available cooking window on {day["date"]} is {day["longest_available_minutes"]} minutes. Choose another day or cooking window.')
+    plan = {'timezone': calendar['timezone'], 'start_date': dates[0].isoformat(), 'requested_days': 1, 'buffer_minutes': request.buffer_minutes, 'planned_meals': 1, 'unavailable_days': 0, 'unmatched_days': 0, 'total_cooking_minutes': duration, 'requires_confirmation': True, 'calendar_events_created': 0, 'meals': [proposal], 'planning_preferences': {'query': recipe.title, 'include_ingredients': [], 'exclude_ingredients': [], 'max_time_minutes': None, 'cooking_start': request.cooking_start.isoformat(), 'meal_time': request.meal_time.isoformat()}}
+    return {'message': f'Found {recipe.title} in your library. Review the proposed cooking time below. Nothing has been scheduled.', 'action': 'generate_plan', 'decision': decision.model_dump(mode='json'), 'data': plan, 'requires_confirmation': True, 'calendar_events_created': 0}
+
+
+
+def pending_custom_decision(message, history, timezone_name):
+    """Recover a pending duration question from the immediately preceding exchange."""
+    if len(history) < 2 or history[-1].role != 'assistant' or history[-2].role != 'user':
+        return None
+    pending = re.fullmatch(r"How long does (.{1,200}) take to prepare and cook\? Please tell me the total time in minutes\.", history[-1].content.strip())
+    if not pending:
+        return None
+    # Only intercept explicit duration answers, not unrelated requests or new meals.
+    answer = re.fullmatch(r"\s*(?:it takes?\s+|takes?\s+)?(\d+)\s*(minutes?|mins?|hours?|hrs?)(?:\s*[,.;]?\s*(?:and\s+)?(?:i want\s+)?dinner\s+(?:ready\s+|to be ready\s+|should be ready\s+)?(?:by|at)\s+" + _CLOCK + r")?\s*[.!]?\s*", message, re.I)
+    if not answer:
+        return None
+    name = pending.group(1)
+    original = history[-2].content
+    words = [w for w in re.findall(r'\w+', name.casefold()) if w not in {'my', 'homemade', 'the', 'a'}]
+    if not words or not all(re.search(r'\b'+re.escape(w)+r'\b', original, re.I) for w in words):
+        return None
+    duration = int(answer.group(1)) * (60 if answer.group(2).lower().startswith('h') else 1)
+    if not 1 <= duration <= 1440:
+        return AgentDecision(action='respond', message='Please provide a cooking duration between 1 and 1440 minutes.')
+    decision = AgentDecision(action='plan_specific_meal', meal_name=name, meal_duration_minutes=duration, days=1)
+    decision = validate_calendar_constraints(decision, original, [], timezone_name)
+    if decision.action == 'respond':
+        return decision
+    if decision.start_date is None:
+        return AgentDecision(action='respond', message='Please restate the meal with its date and cooking duration.')
+    if answer.group(3):
+        try:
+            decision.meal_time = clock_time(*answer.groups()[2:])
+        except ValueError as exc:
+            return AgentDecision(action='respond', message=str(exc))
+    if decision.cooking_start >= decision.meal_time:
+        return AgentDecision(action='respond', message='Cooking must start before dinner time. Please restate the meal with a valid cooking window.')
+    return decision
+
+
 def run_agent(
     user_id: str,
     message: str,
@@ -1162,6 +1275,11 @@ def run_agent(
 
     history = history or []
 
+    pending_decision = pending_custom_decision(message, history, timezone_name)
+    named = named_recipe_plan(user_id, message, timezone_name, history)
+    if named is not None:
+        return named
+
     # A bare request to change a meal is not permission to remove it.
     ambiguous = re.fullmatch(
         r"(?:please\s+)?(?:can (?:you|we)\s+)?(?:change|replace|swap|adjust|update)\s+"
@@ -1176,14 +1294,16 @@ def run_agent(
     if edited is not None:
         return edited
 
-    fallback = fallback_draft_edit(user_id, message, timezone_name, history)
+    fallback = None if pending_decision is not None else fallback_draft_edit(user_id, message, timezone_name, history)
     if fallback is not None:
         return fallback
 
     # Load the user's configured AI model.
     model = None
     default_decision = default_plan_request(message, history, timezone_name)
-    if default_decision is not None:
+    if pending_decision is not None:
+        decision = pending_decision
+    elif default_decision is not None:
         decision = default_decision
     elif re.match(r"^(?:please )?(?:check|show|tell me) (?:my )?(?:cooking )?availability\b", message.strip(), re.I) and (_DATE.search(message) or re.search(r"\b(?:today|tomorrow|next week)\b", message, re.I)):
         decision = AgentDecision(action="check_availability")
@@ -1196,8 +1316,9 @@ def run_agent(
             history=history,
         )
 
-    decision = validate_custom_meal(decision, message, history)
-    decision = validate_calendar_constraints(decision, message, history, timezone_name)
+    if pending_decision is None:
+        decision = validate_custom_meal(decision, message, history)
+        decision = validate_calendar_constraints(decision, message, history, timezone_name)
 
     if decision.action == "generate_plan":
         import logging
