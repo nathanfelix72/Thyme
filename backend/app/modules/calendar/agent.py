@@ -774,7 +774,7 @@ def edit_result(message, plan=None):
             "requires_confirmation": bool(plan and plan["planned_meals"]), "calendar_events_created": 0}
 
 
-def edit_existing_plan(user_id, message, timezone_name, history):
+def edit_existing_plan_basic(user_id, message, timezone_name, history):
     """Handle common explicit weekday edits without asking the model to rewrite a plan."""
     text = message.strip().rstrip(".!?")
     remove = re.fullmatch(r"(?:please )?(?:remove|skip|cancel) " + _DAY + r"(?:['’]s)?(?: (?:meal|dinner))?", text, re.I)
@@ -813,7 +813,7 @@ def edit_existing_plan(user_id, message, timezone_name, history):
             return edit_result("Choose a different day with no proposed meal, and move a meal that is currently proposed.")
         if quick and target["status"] != "proposed":
             return edit_result("There is no meal on that day to shorten.")
-        prefs = plan.get("planning_preferences", {})
+        prefs = {**plan.get("planning_preferences", {}), **plan.get("day_preferences", {}).get(destination["date"], {})}
         # Keep the original planning window and check live availability again.
         request = AvailabilityRequest(start_date=date.fromisoformat(destination["date"]), timezone_name=timezone_name,
             days=1, cooking_start=time.fromisoformat(prefs.get("cooking_start", "16:00:00")),
@@ -823,6 +823,11 @@ def edit_existing_plan(user_id, message, timezone_name, history):
         day = get_cooking_availability(user_id, request)["availability"][0]
         from app.modules.calendar.meal_planner import match_recipe_to_day, is_main_meal
         if move:
+            source_prefs = {**plan.get("planning_preferences", {}), **plan.get("day_preferences", {}).get(target["date"], {})}
+            if any(source_prefs.get(k, []) != prefs.get(k, []) for k in ("include_ingredients", "exclude_ingredients")):
+                return edit_result("The days have different food preferences. Replace the destination meal instead.")
+            if prefs.get("max_time_minutes") is not None and target["duration_minutes"] > prefs["max_time_minutes"]:
+                return edit_result("The meal exceeds the destination day's cooking limit.")
             recipe = {"recipe_id": target.get("recipe_id"), "title": target["meal_name"], "duration_minutes": target["duration_minutes"],
                       "servings": target.get("servings"), "source_url": target.get("source_url"), "score": target.get("score")}
             proposal = match_recipe_to_day(recipe, day)
@@ -857,6 +862,134 @@ def edit_existing_plan(user_id, message, timezone_name, history):
         if move:
             meals[meals.index(target)] = empty(target, "Meal moved at your request.")
         note = f"{'Moved' if move else 'Updated'} the meal for {destination['day']}. All other unrelated days are unchanged."
+    plan["planned_meals"] = sum(m["status"] == "proposed" for m in meals)
+    plan["total_cooking_minutes"] = sum(m.get("duration_minutes", 0) for m in meals if m["status"] == "proposed")
+    plan["unavailable_days"] = sum(m["status"] == "unavailable" for m in meals)
+    plan["unmatched_days"] = sum(m["status"] == "no_matching_recipe" for m in meals)
+    plan["requires_confirmation"] = bool(plan["planned_meals"])
+    plan["calendar_events_created"] = 0
+    return edit_result(note + " Nothing has been scheduled.", plan)
+
+
+# ==================================================
+# FLEXIBLE DRAFT EDITS AND PER-DAY CONSTRAINTS
+# ==================================================
+
+def edit_existing_plan(user_id, message, timezone_name, history):
+    text = message.strip().rstrip(".!?").replace("’", "'")
+    original = current_editable_plan(history, timezone_name)
+    days = re.findall(r"\b" + _DAY + r"\b", text, re.I)
+    all_days = bool(re.search(r"\b(?:all|every) (?:my )?(?:dinners?|meals?|days?)\b", text, re.I))
+    if len(days) == 1 and re.fullmatch(r"(?:please )?(?:remove|skip|cancel) (?:the |my )?(?:meal|dinner) (?:for|on) " + _DAY, text, re.I):
+        return edit_existing_plan_basic(user_id, f"Remove {days[0]}'s dinner", timezone_name, history)
+    if len(days) == 1 and re.fullmatch(r"(?:we(?:'re| are)|i(?:'m| am)) (?:eating|going to eat) out (?:on )?" + _DAY + r"(?: instead)?", text, re.I):
+        return edit_existing_plan_basic(user_id, f"Remove {days[0]}'s dinner", timezone_name, history)
+    if len(days) == 1 and re.fullmatch(r"(?:i|we) (?:don't|do not) want to cook on " + _DAY, text, re.I):
+        return edit_existing_plan_basic(user_id, f"Remove {days[0]}'s dinner", timezone_name, history)
+    swap = re.fullmatch(r"(?:please )?swap " + _DAY + r"(?:'s (?:meal|dinner))? (?:and|with) " + _DAY + r"(?:'s)?(?: (?:meals?|dinners?))?", text, re.I)
+    deadline = re.search(r"\b(?:at|by)\s+" + _CLOCK, text, re.I)
+    retime = deadline and (len(days) == 1 or all_days) and not re.match(r"(?:please )?(?:plan|generate|check|show|find)\b", text, re.I) and re.search(r"\b(?:eat|dinners?|meals?|ready|serve)\b", text, re.I)
+    cap = re.search(r"\b(?:only have|at most|no more than|under|less than)\s+(\d+)\s*(minutes?|mins?)\b", text, re.I)
+    avoid = re.fullmatch(r"(?:i|we) (?:don't|do not) (?:feel like having|feel like|want) (.+?) on " + _DAY, text, re.I)
+    if not (swap or retime or (cap and len(days) == 1) or avoid):
+        return edit_existing_plan_basic(user_id, message, timezone_name, history)
+    if not original:
+        return edit_result("There is no editable unscheduled plan. Generate a new plan first. Already scheduled events must be changed in Google Calendar.")
+    plan = deepcopy(original)
+    meals = plan["meals"]
+    zone = ZoneInfo(timezone_name)
+    today = datetime.now(zone).date()
+    def find(name):
+        found = [i for i,m in enumerate(meals) if date.fromisoformat(m["date"]).strftime("%A").casefold() == name.casefold()]
+        if len(found) != 1:
+            raise ValueError("Choose a weekday that occurs exactly once in the draft.")
+        return found[0]
+    def prefs(i):
+        return {**plan.get("planning_preferences", {}), **plan.get("day_preferences", {}).get(meals[i]["date"], {})}
+    def save(i, **changes):
+        plan.setdefault("day_preferences", {}).setdefault(meals[i]["date"], {}).update(changes)
+    def availability(i, end=None):
+        p = prefs(i)
+        start = time.fromisoformat(p.get("cooking_start", "16:00:00"))
+        end = end or time.fromisoformat(p.get("meal_time", "18:00:00"))
+        d = date.fromisoformat(meals[i]["date"])
+        if d < today or start >= end:
+            raise ValueError("That date or cooking window is not valid. The original plan is unchanged.")
+        request = AvailabilityRequest(start_date=d, timezone_name=timezone_name, days=1, cooking_start=start, meal_time=end, buffer_minutes=plan["buffer_minutes"])
+        return get_cooking_availability(user_id, request)["availability"][0]
+    from app.modules.calendar.meal_planner import match_recipe_to_day, is_main_meal
+    def fit(meal, i, day):
+        if meal["status"] != "proposed":
+            raise ValueError("There must be a proposed meal on each selected day.")
+        maximum = prefs(i).get("max_time_minutes")
+        if maximum is not None and meal["duration_minutes"] > maximum:
+            raise ValueError("The meal exceeds that day's cooking limit.")
+        recipe = {"recipe_id": meal.get("recipe_id"), "title": meal["meal_name"], "duration_minutes": meal["duration_minutes"], "servings": meal.get("servings"), "source_url": meal.get("source_url"), "score": meal.get("score")}
+        result = match_recipe_to_day(recipe, day)
+        if not result:
+            raise ValueError("The meal does not fit the requested cooking window.")
+        return result
+    try:
+        if swap:
+            a,b = find(swap.group(1)),find(swap.group(2))
+            if a == b:
+                raise ValueError("Choose two different weekdays.")
+            # Do not move meals across different ingredient restrictions.
+            for key in ("include_ingredients", "exclude_ingredients"):
+                if prefs(a).get(key, []) != prefs(b).get(key, []):
+                    raise ValueError("These days have different food preferences. Replace their meals individually instead.")
+            first = fit(meals[b], a, availability(a))
+            second = fit(meals[a], b, availability(b))
+            meals[a], meals[b] = first, second
+            note = "Swapped the two meals."
+        elif retime:
+            end = clock_time(*deadline.groups())
+            indices = [i for i,m in enumerate(meals) if m["status"] == "proposed"] if all_days else [find(days[0])]
+            if not indices:
+                raise ValueError("There are no proposed meals to reschedule.")
+            for i in indices:
+                meals[i] = fit(meals[i], i, availability(i, end))
+                save(i, meal_time=end.isoformat())
+            note = "Updated the cooking times for the requested meals."
+        else:
+            i = find(days[0])
+            p = prefs(i)
+            day = availability(i)
+            limit = min(day["longest_available_minutes"], p.get("max_time_minutes") or 1440)
+            if cap:
+                limit = min(limit, int(cap.group(1)) - int(bool(re.search(r"\b(?:under|less than)\b", text, re.I))))
+            if limit <= 0:
+                raise ValueError("There is no suitable cooking time on that day.")
+            excluded = list(p.get("exclude_ingredients", []))
+            if avoid:
+                term = avoid.group(1).strip().lower()
+                if term in [x.lower() for x in p.get("include_ingredients", [])]:
+                    raise ValueError("That conflicts with the original required ingredients. Please specify a new meal preference.")
+                excluded.append(term)
+            if cap and meals[i]["status"] == "proposed" and meals[i]["duration_minutes"] <= limit:
+                meals[i] = fit(meals[i], i, day)
+            else:
+                recipes = find_meal_recipes(user_id=user_id, query=p.get("query", "easy dinner main course"), max_time_minutes=limit, include_ingredients=p.get("include_ingredients", []), exclude_ingredients=excluded, include_web=False, limit=20)
+                used = {m.get("recipe_id") for m in meals if m["status"] == "proposed"}
+                replacement = None
+                for recipe in recipes:
+                    if not is_main_meal(recipe) or recipe.get("recipe_id") in used or not 0 < (recipe.get("duration_minutes") or 0) <= limit:
+                        continue
+                    if avoid and re.search(r"\b" + re.escape(term) + r"\b", recipe["title"], re.I):
+                        continue
+                    replacement = match_recipe_to_day(recipe, day)
+                    if replacement:
+                        break
+                if not replacement:
+                    raise ValueError("No suitable alternative was found in your recipe library.")
+                meals[i] = replacement
+            if cap:
+                save(i, max_time_minutes=limit)
+            if avoid:
+                save(i, exclude_ingredients=excluded)
+            note = f"Updated the meal for {meals[i]['day']}."
+    except ValueError as exc:
+        return edit_result(str(exc) + " Your original draft is unchanged.")
     plan["planned_meals"] = sum(m["status"] == "proposed" for m in meals)
     plan["total_cooking_minutes"] = sum(m.get("duration_minutes", 0) for m in meals if m["status"] == "proposed")
     plan["unavailable_days"] = sum(m["status"] == "unavailable" for m in meals)
