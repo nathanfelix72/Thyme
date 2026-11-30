@@ -239,7 +239,7 @@ export function LibraryPage() {
               Find
             </Link>
             <Link to="/upload" className="primary-link-btn">
-              Upload
+              ＋ Import recipes
             </Link>
           </div>
         </div>

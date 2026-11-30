@@ -1,20 +1,17 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
-import { apiFetch } from "../lib/api";
+import { apiFetch, PROFILE_UPDATED_EVENT } from "../lib/api";
 import { watchSystemTheme } from "../lib/theme";
 
 const STORAGE_KEY = "thyme-sidebar-collapsed";
 
 const mainLinks = [
-  { to: "/", label: "Home", end: true, icon: "⌂" },
   { to: "/find", label: "Find", icon: "◎" },
   { to: "/library", label: "Library", icon: "▤" },
-  { to: "/upload", label: "Upload", icon: "↑" },
   { to: "/plan", label: "Plan", icon: "▦" },
   { to: "/shop", label: "Shop", icon: "▣" },
   { to: "/budget", label: "Budget", icon: "◈" },
-  { to: "/ai-settings", label: "AI", icon: "✦" },
   { to: "/profile", label: "Profile", icon: "⚙" },
 ];
 
@@ -40,6 +37,15 @@ export function Layout() {
   useEffect(() => watchSystemTheme(), []);
 
   useEffect(() => {
+    function onProfileUpdated(event: Event) {
+      const detail = (event as CustomEvent<{ displayName: string | null }>).detail;
+      setDisplayName(detail.displayName);
+    }
+    window.addEventListener(PROFILE_UPDATED_EVENT, onProfileUpdated);
+    return () => window.removeEventListener(PROFILE_UPDATED_EVENT, onProfileUpdated);
+  }, []);
+
+  useEffect(() => {
     if (!ready || !signedIn) {
       setDisplayName(null);
       return;
@@ -58,6 +64,26 @@ export function Layout() {
       cancelled = true;
     };
   }, [ready, signedIn]);
+
+  if (!ready || !signedIn) {
+    return (
+      <div className="public-shell">
+        <div className="atmosphere" aria-hidden="true" />
+        <header className="public-header">
+          <NavLink to="/" className="brand" end>
+            <span className="brand-mark" aria-hidden="true" />
+            <span className="brand-name">Thyme</span>
+          </NavLink>
+          <NavLink className="public-header-link" to="/login">
+            Sign up / Log in <span aria-hidden="true">→</span>
+          </NavLink>
+        </header>
+        <main className="public-content">
+          <Outlet />
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className={`shell${collapsed ? " sidebar-collapsed" : ""}`}>
@@ -85,7 +111,6 @@ export function Layout() {
             <NavLink
               key={link.to}
               to={link.to}
-              end={link.end}
               className={({ isActive }) =>
                 isActive ? "sidebar-link is-active" : "sidebar-link"
               }

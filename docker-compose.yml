@@ -1,0 +1,15 @@
+# Local dev only — not used for deployment (see deploy/docker-compose.yml for that).
+# Brings up MongoDB for recipe storage so you don't need JSON files on disk.
+# Start with: docker compose up -d
+# Point the backend at it by setting MONGO_URI in your .env (see .env.example).
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - thyme_mongo_data:/data/db
+
+volumes:
+  thyme_mongo_data:

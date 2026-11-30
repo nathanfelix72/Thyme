@@ -5,15 +5,29 @@ from __future__ import annotations
 import json
 import logging
 import re
+from functools import lru_cache
 from typing import Any, Callable
 
 from langchain_core.callbacks import get_usage_metadata_callback
 from pydantic import BaseModel
 
+from app.modules.recipes.allergen_rules import find_allergens
 from app.modules.recipes.extract import DocLine, lines_from_text
 from app.modules.recipes.fields import Grounded, extract_fields
+from app.modules.recipes.ingredients import (
+    load_ingredient_table,
+    normalize_unit,
+    resolve_ingredient_id,
+    singularize_last_word,
+    split_quantity_unit_name,
+    strip_modifiers,
+)
+from app.modules.recipes.matcher import build_patterns, match_ingredient_line
 from app.modules.recipes.schemas import (
     Ingredient,
+    IngredientAlternative,
+    LlmIngredient,
+    LlmIngredientBatch,
     RecipeLocator,
     RecipeMetadata,
     RecipeSegment,
@@ -114,13 +128,43 @@ _FOOD_WORDS = {
 
 WEB_CLEAN_SYSTEM = """You extract ONE cooking recipe from noisy webpage text.
 Match this schema exactly:
-title, ingredients[{name, quantity, unit}], steps[], difficulty (easy|medium|hard),
+title, ingredients[{name, quantity, unit, alternate_quantity, alternate_unit,
+preparation, category, alternatives[{name, quantity, unit}]}], steps[], difficulty (easy|medium|hard),
 total_time_minutes, servings, cuisine, ingredient_keywords[].
 Rules:
 - IGNORE ads, nav, comments, ratings, related posts, social widgets, equipment-only lists, nutrition tables, and other non-recipe fluff.
 - Keep ONLY the real ingredient list and cooking instructions for this dish.
+- Normalize each ingredient name to the base food; keep quantities, units,
+  equivalent measurements, and preparation separate in their schema fields.
+- When a food matches an existing catalog item, use that item's canonical
+  display name exactly; use a concise new name only when no entry fits.
+- Keep explicit 'or' substitutions under alternatives, leaving the named
+  ingredient as the main item. Do not invent alternatives.
 - ALWAYS fill difficulty, total_time_minutes, servings, cuisine (estimate medium / 30 / 4 / general if missing).
 - If the page is not actually a recipe, return empty ingredients and steps.
+"""
+
+INGREDIENT_NORMALIZE_SYSTEM = """You normalize the ingredient section of one recipe.
+Return one structured ingredient per source line, in the same order.
+For each line:
+- `name` is only the canonical ingredient name. Remove quantities, units,
+  brand names, preparation notes, and parenthetical commentary.
+- Keep quantity and unit separate. Normalize unit spelling (cups -> cup,
+  tablespoons -> tbsp, ounces -> oz) but do not convert the amount.
+- Put a parenthetical equivalent amount such as '(about 80 ounces)' in
+  alternate_quantity and alternate_unit, so both measurements are retained.
+- Put preparation such as 'crushed' in preparation.
+- Split explicit alternatives into separate `alternatives` entries. Keep the
+  originally named ingredient as the main item. Do not promote an alternative
+  to the main ingredient. Carry a stated quantity/unit on the alternative.
+- Match an existing catalog ingredient when it is clearly the same food and
+  use its canonical display name. If genuinely new, return a short canonical
+  ingredient name so code can create a draft catalog entry.
+- Never invent ingredients, alternatives, amounts, or allergens. An `or`
+  signals alternatives only when the source says so.
+Example: '1000 mg Vitamin C (crushed, or 1 tablespoon lemon juice or white
+vinegar)' becomes main name 'Vitamin C', preparation 'crushed', with two
+alternatives: lemon juice (1 tbsp) and white vinegar (no quantity).
 """
 
 _DEFAULT_DIFFICULTY = "medium"
@@ -524,9 +568,31 @@ def enrich_metadata(
     *,
     on_progress: ProgressFn = None,
 ) -> RecipeMetadata:
-    """Rule-based metadata only — no LLM (filters already use raw_text)."""
-    _ = user_id  # kept for call-site compatibility
+    """Derive filters with rules and normalize each ingredient with the AI."""
     meta = metadata_from_rules(segment)
+    lines = _slice_ingredient_lines(segment.raw_text or "")
+    if lines:
+        try:
+            normalized = _normalize_ingredient_lines_ai(user_id, lines)
+            ingredients, ingredient_ids, allergens, needs_check = (
+                _resolve_normalized_ingredients(normalized)
+            )
+            meta = meta.model_copy(
+                update={
+                    "ingredients": ingredients,
+                    "ingredient_ids": ingredient_ids,
+                    "allergens": allergens,
+                    "needs_check": needs_check,
+                    "ingredient_keywords": [i.name.lower() for i in ingredients[:12]],
+                }
+            )
+        except Exception as exc:  # keep uploads usable if AI normalization fails
+            logger.warning("AI ingredient normalization failed for %s: %s", segment.title, exc)
+            if on_progress:
+                on_progress({
+                    "stage": "ingredient_normalize",
+                    "message": f"Ingredient AI normalization failed for “{segment.title}”; keeping parsed lines.",
+                })
     if on_progress:
         on_progress(
             {
@@ -539,6 +605,272 @@ def enrich_metadata(
             }
         )
     return meta
+
+
+_INGREDIENTS_HEADING_RE = re.compile(r"^\s*ingredients\s*:?\s*$", re.IGNORECASE)
+_NEXT_SECTION_RE = re.compile(
+    r"^\s*(instructions?|directions?|steps?|method|preparation)\s*:?\s*$",
+    re.IGNORECASE,
+)
+_BULLET_RE = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s*")
+
+
+def _slice_ingredient_lines(text: str) -> list[str]:
+    """Pure-regex ingredient-section slicer — no LLM. Finds an "Ingredients"
+    heading and collects lines until the next section heading or a blank
+    run, stripping bullet/number markers. Matches both the "Ingredients" /
+    "- line" shape typed recipes usually use and the shape clean_web_snippet
+    writes back into raw_text."""
+    lines = text.splitlines()
+    start = None
+    for i, line in enumerate(lines):
+        if _INGREDIENTS_HEADING_RE.match(line):
+            start = i + 1
+            break
+    if start is None:
+        return []
+
+    out: list[str] = []
+    blank_run = 0
+    for line in lines[start:]:
+        if _NEXT_SECTION_RE.match(line):
+            break
+        if not line.strip():
+            blank_run += 1
+            if blank_run >= 2:
+                break
+            continue
+        blank_run = 0
+        stripped = _BULLET_RE.sub("", line).strip()
+        if stripped:
+            out.append(stripped)
+    return out
+
+
+@lru_cache(maxsize=1)
+def _ingredient_table_and_patterns() -> tuple[dict[str, dict], list[tuple[re.Pattern, str, int]]]:
+    table = load_ingredient_table()
+    return table, build_patterns(table)
+
+
+def clear_ingredient_cache() -> None:
+    """Call after any write to the ingredients table (ingredients/service.py)
+    so new entries/aliases are matched immediately, not after a restart."""
+    _ingredient_table_and_patterns.cache_clear()
+
+
+def _try_match(text: str, table: dict[str, dict], patterns: list[tuple[re.Pattern, str, int]]) -> str | None:
+    return resolve_ingredient_id(text, table) or match_ingredient_line(text, patterns)
+
+
+def _match_ingredient_text(text: str, table: dict[str, dict]) -> str | None:
+    """Whole-name/alias match first (precise), then substring/regex match
+    against the line (handles "2 cups chicken broth" style raw lines).
+
+    On a miss, retries with: preparation/temperature/size modifiers
+    stripped ("warm water" -> "water"), then the last word singularized
+    via standard suffix rules ("diced tomatoes" -> "diced tomato") — both
+    algorithmic, not per-word lookups, so they generalize past whatever
+    specific pairs anyone thought to test. Whatever still doesn't resolve
+    falls through to needs_check, same as always."""
+    _, patterns = _ingredient_table_and_patterns()
+    ingredient_id = _try_match(text, table, patterns)
+    if ingredient_id:
+        return ingredient_id
+
+    candidates = [text]
+    stripped = strip_modifiers(text)
+    if stripped.lower() != text.strip().lower():
+        candidates.append(stripped)
+
+    for candidate in list(candidates):
+        candidates.extend(singularize_last_word(candidate))
+
+    for candidate in candidates[1:]:  # candidates[0] (original text) already tried above
+        ingredient_id = _try_match(candidate, table, patterns)
+        if ingredient_id:
+            return ingredient_id
+    return None
+
+
+def _resolve_ingredient_lines(
+    lines: list[str],
+) -> tuple[list[Ingredient], list[str], list[str], list[str]]:
+    """Match each raw ingredient line against the controlled vocabulary
+    (recipes/data/ingredients.json). Allergens come only from the table plus
+    independent keyword rules (allergen_rules.find_allergens) — never from
+    an LLM. A line matching nothing is listed in needs_check rather than
+    assumed allergen-free."""
+    table, _ = _ingredient_table_and_patterns()
+    ingredients: list[Ingredient] = []
+    ingredient_ids: set[str] = set()
+    allergens: set[str] = set()
+    needs_check: list[str] = []
+
+    for index, line in enumerate(lines):
+        ingredient_id = _match_ingredient_text(line, table)
+        line_allergens = set(table[ingredient_id].get("allergens", [])) if ingredient_id else set()
+        line_allergens |= find_allergens(line)
+        allergens |= line_allergens
+        category = table[ingredient_id].get("category") if ingredient_id else None
+        if ingredient_id is None:
+            needs_check.append(f"ingredients[{index}]: {line!r} did not match the ingredient table")
+        else:
+            ingredient_ids.add(ingredient_id)
+        quantity, unit, name = split_quantity_unit_name(line)
+        ingredients.append(
+            Ingredient(
+                name=(name or line)[:120],
+                quantity=quantity,
+                unit=unit,
+                ingredient_id=ingredient_id,
+                category=category,
+            )
+        )
+
+    return ingredients, sorted(ingredient_ids), sorted(allergens), needs_check
+
+
+def _resolve_normalized_ingredients(
+    ingredients: list[LlmIngredient],
+) -> tuple[list[Ingredient], list[str], list[str], list[str]]:
+    """Resolve normalized main items and alternatives, creating draft rows
+    for genuinely new canonical names so the catalog stays useful to code."""
+    from app.modules.ingredients.service import (
+        add_substitute_ids,
+        ensure_ai_ingredient,
+    )
+
+    resolved: list[Ingredient] = []
+    ingredient_ids: set[str] = set()
+    allergens: set[str] = set()
+    needs_check: list[str] = []
+    catalog = load_ingredient_table()
+    for index, item in enumerate(ingredients):
+        name = item.name.strip()[:120]
+        if not name:
+            needs_check.append(f"ingredients[{index}]: normalized name was empty")
+            continue
+        try:
+            entry = ensure_ai_ingredient(name, item.category, known_table=catalog)
+        except Exception as exc:  # keep the rest of this recipe importable
+            logger.warning("could not save ingredient %r: %s", name, exc)
+            needs_check.append(f"ingredients[{index}]: {name!r} could not be saved")
+            continue
+
+        alternatives: list[IngredientAlternative] = []
+        alternative_ids: list[str] = []
+        for alt in item.alternatives:
+            alt_name = alt.name.strip()[:120]
+            if not alt_name:
+                continue
+            try:
+                alt_entry = ensure_ai_ingredient(alt_name, known_table=catalog)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("could not save alternative %r: %s", alt_name, exc)
+                needs_check.append(f"ingredients[{index}]: alternative {alt_name!r} could not be saved")
+                continue
+            alternatives.append(
+                IngredientAlternative(
+                    name=alt_name,
+                    quantity=alt.quantity.strip()[:40] if alt.quantity else None,
+                    unit=normalize_unit(alt.unit),
+                    ingredient_id=alt_entry.id,
+                )
+            )
+            alternative_ids.append(alt_entry.id)
+            ingredient_ids.add(alt_entry.id)
+            allergens.update(alt_entry.allergens)
+            allergens.update(find_allergens(alt_name))
+
+        if alternative_ids:
+            add_substitute_ids(entry.id, alternative_ids)
+        resolved.append(
+            Ingredient(
+                name=name,
+                quantity=item.quantity.strip()[:40] if item.quantity else None,
+                unit=normalize_unit(item.unit),
+                alternate_quantity=(
+                    item.alternate_quantity.strip()[:40]
+                    if item.alternate_quantity
+                    else None
+                ),
+                alternate_unit=normalize_unit(item.alternate_unit),
+                preparation=item.preparation.strip()[:120] if item.preparation else None,
+                alternatives=alternatives,
+                ingredient_id=entry.id,
+                category=entry.category,
+            )
+        )
+        ingredient_ids.add(entry.id)
+        allergens.update(entry.allergens)
+        allergens.update(find_allergens(name))
+
+    return resolved, sorted(ingredient_ids), sorted(allergens), needs_check
+
+
+def _ingredient_catalog_reference() -> list[dict[str, Any]]:
+    table = load_ingredient_table()
+    catalog = []
+    for entry_id, entry in table.items():
+        aliases = entry.get("aliases") or []
+        catalog.append(
+            {
+                "canonical": aliases[0] if aliases else entry_id.replace("_", " "),
+                "id": entry_id,
+                "aliases": aliases[:6],
+                "substitutes": entry.get("substitutes", []),
+            }
+        )
+    return catalog
+
+
+def _normalize_ingredient_lines_ai(
+    user_id: str,
+    lines: list[str],
+) -> list[LlmIngredient]:
+    """Ask the selected model to normalize ingredient lines against the
+    existing catalog while leaving source text intact."""
+    catalog = _ingredient_catalog_reference()
+    prompt = (
+        f"{INGREDIENT_NORMALIZE_SYSTEM}\n\n"
+        f"Existing ingredient catalog (use its canonical entries when they fit):\n"
+        f"{json.dumps(catalog, ensure_ascii=False)}\n\n"
+        f"Source ingredient lines, in order:\n{json.dumps(lines, ensure_ascii=False)}"
+    )
+    result = _user_model(user_id).with_structured_output(LlmIngredientBatch).invoke(prompt)
+    if not isinstance(result, LlmIngredientBatch):
+        result = LlmIngredientBatch.model_validate(result)
+    if len(result.ingredients) != len(lines):
+        raise ValueError("Ingredient normalization did not preserve the source line count.")
+    return result.ingredients
+
+
+def _resolve_web_ingredients(
+    ingredients: list[Ingredient],
+) -> tuple[list[Ingredient], list[str], list[str], list[str]]:
+    """Resolve cleaned web ingredients and persist any new canonical foods."""
+    return _resolve_normalized_ingredients(
+        [
+            LlmIngredient(
+                name=ing.name,
+                quantity=ing.quantity,
+                unit=ing.unit,
+                alternate_quantity=ing.alternate_quantity,
+                alternate_unit=ing.alternate_unit,
+                preparation=ing.preparation,
+                alternatives=[
+                    {
+                        "name": alt.name,
+                        "quantity": alt.quantity,
+                        "unit": alt.unit,
+                    }
+                    for alt in ing.alternatives
+                ],
+            )
+            for ing in ingredients
+        ]
+    )
 
 
 def metadata_from_rules(segment: RecipeSegment) -> RecipeMetadata:
@@ -589,6 +921,9 @@ def metadata_from_rules(segment: RecipeSegment) -> RecipeMetadata:
         if len(keywords) >= 12:
             break
 
+    lines = _slice_ingredient_lines(text)
+    ingredients, ingredient_ids, allergens, needs_check = _resolve_ingredient_lines(lines)
+
     return RecipeMetadata(
         difficulty=difficulty,  # type: ignore[arg-type]
         total_time_minutes=total_time,
@@ -596,7 +931,10 @@ def metadata_from_rules(segment: RecipeSegment) -> RecipeMetadata:
         cuisine=cuisine,
         ingredient_keywords=keywords,
         tags=[],
-        ingredients=[Ingredient(name=ln) for ln in segment.ingredient_lines],
+        ingredients=ingredients,
+        ingredient_ids=ingredient_ids,
+        allergens=allergens,
+        needs_check=needs_check,
         steps=list(segment.step_lines),
     )
 
@@ -759,6 +1097,30 @@ def _coerce_web_ingredients(raw: Any) -> list[Ingredient]:
                 name=name[:120],
                 quantity=str(qty).strip()[:40] if qty not in (None, "") else None,
                 unit=str(unit).strip()[:40] if unit not in (None, "") else None,
+                alternate_quantity=(
+                    str(item.get("alternate_quantity")).strip()[:40]
+                    if item.get("alternate_quantity") not in (None, "")
+                    else None
+                ),
+                alternate_unit=(
+                    str(item.get("alternate_unit")).strip()[:40]
+                    if item.get("alternate_unit") not in (None, "")
+                    else None
+                ),
+                preparation=(
+                    str(item.get("preparation")).strip()[:120]
+                    if item.get("preparation") not in (None, "")
+                    else None
+                ),
+                alternatives=[
+                    IngredientAlternative(
+                        name=str(alt.get("name") or "").strip()[:120],
+                        quantity=(str(alt.get("quantity")).strip()[:40] if alt.get("quantity") not in (None, "") else None),
+                        unit=(str(alt.get("unit")).strip()[:40] if alt.get("unit") not in (None, "") else None),
+                    )
+                    for alt in item.get("alternatives", [])
+                    if isinstance(alt, dict) and str(alt.get("name") or "").strip()
+                ],
             )
         )
     return out[:40]
@@ -794,6 +1156,19 @@ def _format_clean_raw_text(
             line = " ".join(
                 p for p in [ing.quantity, ing.unit, ing.name] if p
             ).strip()
+            if ing.alternate_quantity or ing.alternate_unit:
+                equivalent = " ".join(
+                    p for p in [ing.alternate_quantity, ing.alternate_unit] if p
+                )
+                line += f" ({equivalent})"
+            if ing.preparation:
+                line += f", {ing.preparation}"
+            if ing.alternatives:
+                options = [
+                    " ".join(p for p in [alt.quantity, alt.unit, alt.name] if p)
+                    for alt in ing.alternatives
+                ]
+                line += " (or " + " or ".join(options) + ")"
             lines.append(f"- {line}")
         lines.append("")
     if steps:
@@ -804,6 +1179,47 @@ def _format_clean_raw_text(
     if source_url:
         lines.append(f"Source: {source_url}")
     return "\n".join(lines).strip()
+
+
+_STOPWORDS = {
+    "the", "and", "for", "with", "into", "then", "until", "from", "that",
+    "this", "your", "add", "stir", "set", "use", "about",
+}
+
+
+def _content_words(text: str) -> set[str]:
+    return {
+        w for w in re.findall(r"[a-z]+", text.lower())
+        if len(w) > 2 and w not in _STOPWORDS
+    }
+
+
+def _is_grounded(claim: str, source: str, *, min_overlap: float = 0.4) -> bool:
+    """Lab3-style evidence check: most of a claimed ingredient/step's
+    significant words should actually appear in the source page text, or
+    it's likely invented rather than cleaned. Adapted for paraphrase (not
+    verbatim-quote) extraction — WEB_CLEAN_SYSTEM asks the model to
+    normalize units/wording, so this checks word overlap, not an exact
+    substring, and tolerates real rewording while still catching a fully
+    fabricated line (near-zero overlap)."""
+    claim_words = _content_words(claim)
+    if not claim_words:
+        return True
+    source_words = _content_words(source)
+    return len(claim_words & source_words) / len(claim_words) >= min_overlap
+
+
+def _is_grounded_ingredient_name(name: str, source: str) -> bool:
+    if _is_grounded(name, source):
+        return True
+    table = load_ingredient_table()
+    ingredient_id = resolve_ingredient_id(name, table)
+    if not ingredient_id:
+        return False
+    return any(
+        _is_grounded(alias, source)
+        for alias in table[ingredient_id].get("aliases", [])
+    )
 
 
 def clean_web_snippet(
@@ -829,6 +1245,8 @@ def clean_web_snippet(
         )
     prompt = (
         f"{WEB_CLEAN_SYSTEM}\n\n"
+        f"Existing ingredient catalog (match canonical entries when they fit):\n"
+        f"{json.dumps(_ingredient_catalog_reference(), ensure_ascii=False)}\n\n"
         f"Page title: {title}\n"
         f"URL: {source_url or 'unknown'}\n\n"
         f"Page text:\n{excerpt}"
@@ -855,6 +1273,42 @@ def clean_web_snippet(
         [ing.model_dump() for ing in cleaned.ingredients]
     )
     steps = _coerce_web_steps(cleaned.steps)
+
+    # Evidence check (lab3-style): drop anything that doesn't actually show
+    # up in the page text the model was given — valid JSON shape doesn't
+    # mean the content is real; this is the only thing that checks truthfulness.
+    ungrounded_ingredients = [
+        i for i in ingredients if not _is_grounded_ingredient_name(i.name, excerpt)
+    ]
+    grounded_ingredients = []
+    ungrounded_alternatives = 0
+    for ingredient in ingredients:
+        if not _is_grounded_ingredient_name(ingredient.name, excerpt):
+            continue
+        grounded_alternatives = [
+            alt for alt in ingredient.alternatives
+            if _is_grounded_ingredient_name(alt.name, excerpt)
+        ]
+        ungrounded_alternatives += len(ingredient.alternatives) - len(grounded_alternatives)
+        grounded_ingredients.append(
+            ingredient.model_copy(update={"alternatives": grounded_alternatives})
+        )
+    ingredients = grounded_ingredients
+    ungrounded_steps = [s for s in steps if not _is_grounded(s, excerpt)]
+    steps = [s for s in steps if _is_grounded(s, excerpt)]
+    if (ungrounded_ingredients or ungrounded_alternatives or ungrounded_steps) and on_progress:
+        on_progress(
+            {
+                "stage": "web_clean",
+                "message": (
+                    f"“{cleaned_title}”: dropped {len(ungrounded_ingredients)} "
+                    f"ingredient(s), {ungrounded_alternatives} alternative(s), and "
+                    f"{len(ungrounded_steps)} step(s) not found "
+                    "in the source page (likely invented, not cleaned)"
+                ),
+            }
+        )
+
     if not ingredients and not steps:
         if on_progress:
             on_progress(
@@ -882,6 +1336,8 @@ def clean_web_snippet(
     if not keywords and ingredients:
         keywords = [ing.name.lower() for ing in ingredients[:12]]
 
+    ingredients, ingredient_ids, allergens, needs_check = _resolve_web_ingredients(ingredients)
+
     raw_text = _format_clean_raw_text(
         cleaned_title, ingredients, steps, source_url=source_url
     )
@@ -894,6 +1350,9 @@ def clean_web_snippet(
         ingredient_keywords=keywords,
         tags=[],
         ingredients=ingredients,
+        ingredient_ids=ingredient_ids,
+        allergens=allergens,
+        needs_check=needs_check,
         steps=steps,
     )
     if on_progress:

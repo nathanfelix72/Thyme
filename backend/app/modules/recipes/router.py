@@ -6,6 +6,7 @@ import json
 from collections.abc import Iterator
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
@@ -21,16 +22,22 @@ from app.modules.recipes.schemas import (
     SummarizeResponse,
     UploadResponse,
 )
+from app.modules.recipes.resolve_gaps import rematch_library, resolve_remaining_with_ai
+from app.modules.recipes.seed_import import import_seed_catalog, reseed_recipe_database
 from app.modules.recipes.service import (
     delete_recipe,
     get_recipe,
     import_recipe,
+    ingest_from_url,
     ingest_pasted_text,
     ingest_upload,
     list_summaries,
     update_recipe,
 )
+from app.modules.recipes.web import UrlFetchError, recipe_text_from_url
+from app.modules.settings.store import get_store
 from app.modules.shared.auth import get_current_user_id
+from app.modules.shared.llm import build_chat_model
 from app.modules.shared.schemas import StubStatus
 
 router = APIRouter(prefix="/api/recipes", tags=["recipes"])
@@ -39,6 +46,10 @@ router = APIRouter(prefix="/api/recipes", tags=["recipes"])
 class PasteRequest(BaseModel):
     text: str
     source_doc: str = "paste.txt"
+
+
+class UrlRequest(BaseModel):
+    url: str
 
 
 @router.get("", response_model=StubStatus)
@@ -66,6 +77,51 @@ async def upload_recipe(
         uploaded=len(recipes),
         recipes=[r.summary() for r in recipes],
     )
+
+
+@router.post("/preview-upload", response_model=list[Recipe])
+async def preview_upload_recipe(
+    file: UploadFile = File(...),
+    user_id: str = Depends(get_current_user_id),
+) -> list[Recipe]:
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="Empty file")
+    try:
+        return ingest_upload(
+            user_id, filename=file.filename or "upload.txt", data=data, persist=False
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/preview-paste", response_model=list[Recipe])
+def preview_pasted_recipe(
+    body: PasteRequest,
+    user_id: str = Depends(get_current_user_id),
+) -> list[Recipe]:
+    if not body.text.strip():
+        raise HTTPException(status_code=400, detail="Empty text")
+    try:
+        return ingest_pasted_text(user_id, body.text, source_doc=body.source_doc, persist=False)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/preview-url", response_model=list[Recipe])
+async def preview_url_recipe(
+    body: UrlRequest,
+    user_id: str = Depends(get_current_user_id),
+) -> list[Recipe]:
+    if not body.url.strip():
+        raise HTTPException(status_code=400, detail="Empty URL")
+    try:
+        final_url, text, _method = await run_in_threadpool(recipe_text_from_url, body.url)
+        return ingest_from_url(user_id, source_url=final_url, text=text, persist=False)
+    except UrlFetchError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/upload-progress")
@@ -157,6 +213,95 @@ def paste_recipe(
         uploaded=len(recipes),
         recipes=[r.summary() for r in recipes],
     )
+
+
+@router.post("/upload-url", response_model=UploadResponse)
+async def upload_from_url(
+    body: UrlRequest,
+    user_id: str = Depends(get_current_user_id),
+) -> UploadResponse:
+    """Fetch a recipe page by URL and import it (schema.org JSON-LD, else page text)."""
+    if not body.url.strip():
+        raise HTTPException(status_code=400, detail="Empty URL")
+    try:
+        # Blocking network I/O — keep it off the event loop.
+        final_url, text, _method = await run_in_threadpool(recipe_text_from_url, body.url)
+    except UrlFetchError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    try:
+        recipes = ingest_from_url(user_id, source_url=final_url, text=text)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return UploadResponse(
+        uploaded=len(recipes),
+        recipes=[r.summary() for r in recipes],
+    )
+
+
+@router.post("/import-seed-catalog", response_model=UploadResponse)
+async def import_seed_catalog_endpoint(
+    user_id: str = Depends(get_current_user_id),
+) -> UploadResponse:
+    """Import the bundled starter recipe set (recipes/data/recipes_cleaned.csv)
+    into the caller's own library. Purely deterministic — see seed_import.py."""
+    try:
+        recipes = await run_in_threadpool(import_seed_catalog, user_id)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return UploadResponse(
+        uploaded=len(recipes),
+        recipes=[r.summary() for r in recipes],
+    )
+
+
+@router.post("/reseed-database", response_model=UploadResponse)
+async def reseed_database_endpoint(
+    user_id: str = Depends(get_current_user_id),
+) -> UploadResponse:
+    """Replace the caller's recipe library with the bundled starter seed."""
+    try:
+        recipes = await run_in_threadpool(reseed_recipe_database, user_id)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return UploadResponse(
+        uploaded=len(recipes),
+        recipes=[recipe.summary() for recipe in recipes],
+    )
+
+
+class ResolveGapsRequest(BaseModel):
+    # Tier 1 (re-run the deterministic matcher) always runs. This adds
+    # tier 2 — one AI resolution per distinct still-unresolved name across
+    # the whole library — on top of it.
+    use_ai: bool = False
+
+
+class ResolveGapsResponse(BaseModel):
+    updated: int
+
+
+@router.post("/resolve-gaps", response_model=ResolveGapsResponse)
+async def resolve_gaps_endpoint(
+    body: ResolveGapsRequest,
+    user_id: str = Depends(get_current_user_id),
+) -> ResolveGapsResponse:
+    """Re-check every needs_check ingredient line in the caller's library
+    against the ingredient table — free pass first, then (optionally) the
+    AI agent for whatever's still unresolved."""
+    updated = await run_in_threadpool(rematch_library, user_id)
+    if body.use_ai:
+        settings = get_store().get(user_id)
+        try:
+            llm = build_chat_model(
+                settings.provider,
+                openai_api_key=settings.openai_api_key,
+                anthropic_api_key=settings.anthropic_api_key,
+                ollama_model=settings.ollama_model,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        updated += await run_in_threadpool(resolve_remaining_with_ai, user_id, llm)
+    return ResolveGapsResponse(updated=updated)
 
 
 @router.get("/list", response_model=RecipeListResponse)

@@ -82,6 +82,17 @@ def delete_from_index(user_id: str, recipe_id: str) -> None:
         pass
 
 
+def delete_from_index_many(user_id: str, recipe_ids: list[str]) -> None:
+    if not recipe_ids:
+        return
+    col = _collection(user_id)
+    try:
+        col.delete(ids=recipe_ids)
+    except Exception:
+        # Missing ids are fine; not every recipe was necessarily indexed.
+        pass
+
+
 def search_recipes(
     user_id: str,
     *,

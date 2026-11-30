@@ -6,12 +6,16 @@ import {
   recipePlainText,
 } from "./helpers";
 import { KeywordBadges } from "./KeywordBadges";
-import type { Recipe } from "./types";
+import type { Recipe, RecipeIngredientAlternative } from "./types";
 
 type IngredientDraft = {
   name: string;
   quantity: string;
   unit: string;
+  alternate_quantity: string;
+  alternate_unit: string;
+  preparation: string;
+  alternatives: RecipeIngredientAlternative[];
 };
 
 type EditDraft = {
@@ -75,11 +79,19 @@ function toDraft(recipe: Recipe): EditDraft {
             name: ing.name || "",
             quantity: ing.quantity || "",
             unit: ing.unit || "",
+            alternate_quantity: ing.alternate_quantity || "",
+            alternate_unit: ing.alternate_unit || "",
+            preparation: ing.preparation || "",
+            alternatives: ing.alternatives || [],
           }))
         : (recipe.ingredient_keywords || []).map((name) => ({
             name,
             quantity: "",
             unit: "",
+            alternate_quantity: "",
+            alternate_unit: "",
+            preparation: "",
+            alternatives: [],
           })),
     steps: recipe.steps.length > 0 ? [...recipe.steps] : [""],
     raw_text: recipe.raw_text || "",
@@ -107,6 +119,7 @@ export function RecipeDrawer({
 }: Props) {
   const canPersist = persistEdits ?? Boolean(onDelete);
   const [checked, setChecked] = useState<Record<string, boolean>>({});
+  const [ingredientChoice, setIngredientChoice] = useState<Record<number, number>>({});
   const [sourceOpen, setSourceOpen] = useState(true);
   const [copied, setCopied] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -128,6 +141,7 @@ export function RecipeDrawer({
 
   useEffect(() => {
     setChecked({});
+    setIngredientChoice({});
     setSourceOpen(true);
     setCopied(false);
     setEditing(false);
@@ -262,6 +276,12 @@ export function RecipeDrawer({
         name: ing.name.trim(),
         quantity: ing.quantity.trim() || null,
         unit: ing.unit.trim() || null,
+        alternate_quantity: ing.alternate_quantity.trim() || null,
+        alternate_unit: ing.alternate_unit.trim() || null,
+        preparation: ing.preparation.trim() || null,
+        alternatives: ing.alternatives,
+        ingredient_id: null,
+        category: null,
       }))
       .filter((ing) => ing.name);
     const steps = editDraft.steps.map((s) => s.trim()).filter(Boolean);
@@ -537,7 +557,11 @@ export function RecipeDrawer({
                         ...draft,
                         ingredients: [
                           ...draft.ingredients,
-                          { name: "", quantity: "", unit: "" },
+                          {
+                            name: "", quantity: "", unit: "",
+                            alternate_quantity: "", alternate_unit: "",
+                            preparation: "", alternatives: [],
+                          },
                         ],
                       })
                     }
@@ -743,7 +767,18 @@ export function RecipeDrawer({
                   <h3>Ingredients</h3>
                   <ul className="cook-checklist">
                     {lines.map((line, idx) => {
-                      const key = `${idx}-${line}`;
+                      const ingredient = active.ingredients[idx];
+                      const alternatives = ingredient?.alternatives || [];
+                      const selectedOption = ingredientChoice[idx] ?? -1;
+                      const alternate = selectedOption >= 0 ? alternatives[selectedOption] : null;
+                      const displayedLine = ingredient
+                        ? formatIngredientLine(alternate || ingredient)
+                        : line;
+                      const key = `${idx}-${ingredient?.ingredient_id || ingredient?.name || line}`;
+                      const nextOption = (selectedOption + 2) % (alternatives.length + 1);
+                      const nextName = nextOption === 0
+                        ? ingredient?.name
+                        : alternatives[nextOption - 1]?.name;
                       return (
                         <li key={key}>
                           <label className="cook-check">
@@ -760,9 +795,24 @@ export function RecipeDrawer({
                             <span
                               className={checked[key] ? "is-done" : undefined}
                             >
-                              {line}
+                              {displayedLine}
                             </span>
                           </label>
+                          {alternatives.length ? (
+                            <button
+                              type="button"
+                              className="ingredient-option-toggle"
+                              aria-label={`Switch to ${nextName || "next ingredient option"}`}
+                              title={`Next option: ${nextName || "original ingredient"}`}
+                              onClick={() => setIngredientChoice((prev) => ({
+                                ...prev,
+                                [idx]: nextOption === 0 ? -1 : nextOption - 1,
+                              }))}
+                            >
+                              <span aria-hidden="true">↻</span>
+                              <span>{selectedOption + 2}/{alternatives.length + 1}</span>
+                            </button>
+                          ) : null}
                         </li>
                       );
                     })}

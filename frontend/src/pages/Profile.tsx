@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
-import { apiFetch } from "../lib/api";
+import { apiFetch, PROFILE_UPDATED_EVENT } from "../lib/api";
+import { SettingsTabs } from "../components/SettingsTabs";
+import { errorDetail } from "../modules/rag/helpers";
 import {
   applyTheme,
   type ThemePreference,
@@ -28,10 +30,13 @@ const empty: ProfileState = {
 
 export function Profile() {
   const { email } = useAuth();
+  const [searchParams] = useSearchParams();
+  const activeTab = searchParams.get("tab") === "preferences" ? "preferences" : "system";
   const [profile, setProfile] = useState<ProfileState>(empty);
   const [alwaysExclude, setAlwaysExclude] = useState("");
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [seeding, setSeeding] = useState(false);
 
   async function load() {
     const res = await apiFetch("/api/settings");
@@ -61,7 +66,7 @@ export function Profile() {
       const res = await apiFetch("/api/settings", {
         method: "PUT",
         body: JSON.stringify({
-          display_name: profile.display_name,
+          display_name: profile.display_name.trim(),
           theme: profile.theme,
           units: profile.units,
           default_servings: profile.default_servings,
@@ -83,6 +88,11 @@ export function Profile() {
       setProfile(next);
       setAlwaysExclude(next.always_exclude_ingredients.join(", "));
       applyTheme(next.theme);
+      window.dispatchEvent(
+        new CustomEvent(PROFILE_UPDATED_EVENT, {
+          detail: { displayName: next.display_name || null },
+        }),
+      );
       setStatus("Saved.");
     } catch (err) {
       setStatus(err instanceof Error ? err.message : "Save failed");
@@ -91,96 +101,126 @@ export function Profile() {
     }
   }
 
+  async function onReseedDatabase() {
+    const confirmed = window.confirm(
+      "This will delete every recipe in your library and replace it with the bundled starter collection. Continue?",
+    );
+    if (!confirmed) return;
+    setSeeding(true);
+    setStatus("Re-seeding your recipe database…");
+    try {
+      const res = await apiFetch("/api/recipes/reseed-database", {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(errorDetail(data, "Could not re-seed the database"));
+      setStatus(`Database re-seeded with ${data.uploaded ?? 0} starter recipes.`);
+    } catch (err) {
+      setStatus(err instanceof Error ? err.message : "Could not re-seed the database");
+    } finally {
+      setSeeding(false);
+    }
+  }
+
   return (
     <section className="home">
-      <p className="eyebrow">Account</p>
-      <h1>Profile</h1>
+      <SettingsTabs active={activeTab} />
+      <p className="eyebrow">Account setup</p>
+      <h1>{activeTab === "system" ? "System" : "Preferences"}</h1>
       <p className="lede">
-        Personal preferences for cooking and the app. Model keys and per-task
-        AI routing are under <Link to="/ai-settings">AI settings</Link>.
+        {activeTab === "system"
+          ? "Set your account display name and how Thyme looks on your device."
+          : "Choose the cooking defaults Thyme should use for recipes and meal searches."}
       </p>
 
       <form className="settings-form" onSubmit={onSave}>
-        <label>
-          Display name
-          <input
-            value={profile.display_name}
-            onChange={(e) =>
-              setProfile({ ...profile, display_name: e.target.value })
-            }
-            placeholder={email || "Your name"}
-            autoComplete="nickname"
-          />
-          <span className="field-hint">
-            Shown in the sidebar when set. Sign-in email stays separate.
-          </span>
-        </label>
+        {activeTab === "system" ? (
+          <>
+            <label>
+              Display name
+              <input
+                value={profile.display_name}
+                onChange={(e) =>
+                  setProfile({ ...profile, display_name: e.target.value })
+                }
+                placeholder={email || "Your name"}
+                autoComplete="nickname"
+              />
+              <span className="field-hint">
+                Shown in the sidebar when set. Sign-in email stays separate.
+              </span>
+            </label>
 
-        <label>
-          Theme
-          <select
-            value={profile.theme}
-            onChange={(e) => {
-              const theme = e.target.value as ThemePreference;
-              setProfile({ ...profile, theme });
-              applyTheme(theme);
-            }}
-          >
-            <option value="system">System</option>
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
-          </select>
-        </label>
+            <label>
+              Theme
+              <select
+                value={profile.theme}
+                onChange={(e) => {
+                  const theme = e.target.value as ThemePreference;
+                  setProfile({ ...profile, theme });
+                  applyTheme(theme);
+                }}
+              >
+                <option value="system">System</option>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+              </select>
+            </label>
+          </>
+        ) : (
+          <>
+            <label>
+              Measurement units
+              <select
+                value={profile.units}
+                onChange={(e) =>
+                  setProfile({ ...profile, units: e.target.value as Units })
+                }
+              >
+                <option value="us">US (cups, °F)</option>
+                <option value="metric">Metric (g, ml, °C)</option>
+              </select>
+              <span className="field-hint">
+                Preference for future scaling and display helpers.
+              </span>
+            </label>
 
-        <label>
-          Measurement units
-          <select
-            value={profile.units}
-            onChange={(e) =>
-              setProfile({ ...profile, units: e.target.value as Units })
-            }
-          >
-            <option value="us">US (cups, °F)</option>
-            <option value="metric">Metric (g, ml, °C)</option>
-          </select>
-          <span className="field-hint">
-            Preference for future scaling and display helpers.
-          </span>
-        </label>
+            <label>
+              Default servings
+              <input
+                type="number"
+                min={1}
+                max={48}
+                value={profile.default_servings}
+                onChange={(e) =>
+                  setProfile({
+                    ...profile,
+                    default_servings: Math.max(
+                      1,
+                      Math.min(48, Number(e.target.value) || 1),
+                    ),
+                  })
+                }
+              />
+              <span className="field-hint">
+                Starting point when a recipe has no servings listed.
+              </span>
+            </label>
 
-        <label>
-          Default servings
-          <input
-            type="number"
-            min={1}
-            max={48}
-            value={profile.default_servings}
-            onChange={(e) =>
-              setProfile({
-                ...profile,
-                default_servings: Math.max(
-                  1,
-                  Math.min(48, Number(e.target.value) || 1),
-                ),
-              })
-            }
-          />
-          <span className="field-hint">
-            Starting point when a recipe has no servings listed.
-          </span>
-        </label>
-
-        <label>
-          Always exclude (allergies)
-          <input
-            value={alwaysExclude}
-            onChange={(e) => setAlwaysExclude(e.target.value)}
-            placeholder="peanuts, shellfish, dairy"
-          />
-          <span className="field-hint">
-            Applied on every recipe search for this account. Comma-separated.
-          </span>
-        </label>
+            <label>
+              Always exclude (allergies)
+              <input
+                value={alwaysExclude}
+                onChange={(e) => setAlwaysExclude(e.target.value)}
+                placeholder="peanuts, shellfish, dairy"
+              />
+              <span className="field-hint">
+                Applied on every recipe search for this account. Comma-separated.
+              </span>
+            </label>
+          </>
+        )}
 
         <div className="settings-actions">
           <button type="submit" disabled={busy}>
@@ -190,6 +230,21 @@ export function Profile() {
       </form>
 
       {status ? <p className="settings-status">{status}</p> : null}
+
+      {activeTab === "system" ? (
+        <div className="stub-box" style={{ marginTop: "1.25rem" }}>
+          <p className="stub-label">Starter data</p>
+          <p>
+            Replace your recipe library with the bundled starter collection.
+            This removes recipes you have added; the shared ingredient catalog stays in place.
+          </p>
+          <div className="settings-actions">
+            <button type="button" disabled={seeding} onClick={() => void onReseedDatabase()}>
+              {seeding ? "Re-seeding…" : "Re-seed Database"}
+            </button>
+          </div>
+        </div>
+      ) : null}
     </section>
   );
 }

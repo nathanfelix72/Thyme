@@ -33,8 +33,15 @@ export function formatIngredientLine(ing: {
   name: string;
   quantity: string | null;
   unit: string | null;
+  alternate_quantity?: string | null;
+  alternate_unit?: string | null;
+  preparation?: string | null;
 }): string {
-  return [ing.quantity, ing.unit, ing.name].filter(Boolean).join(" ");
+  const main = [ing.quantity, ing.unit, ing.name].filter(Boolean).join(" ");
+  const alternate = [ing.alternate_quantity, ing.alternate_unit]
+    .filter(Boolean)
+    .join(" ");
+  return `${main}${alternate ? ` (${alternate})` : ""}${ing.preparation ? `, ${ing.preparation}` : ""}`;
 }
 
 export function recipePlainText(recipe: Recipe): string {
@@ -43,7 +50,12 @@ export function recipePlainText(recipe: Recipe): string {
   if (recipe.ingredients.length > 0) {
     lines.push("Ingredients");
     for (const ing of recipe.ingredients) {
-      lines.push(`- ${formatIngredientLine(ing)}`);
+      const alternatives = (ing.alternatives || []).map((alt) =>
+        formatIngredientLine(alt),
+      );
+      lines.push(
+        `- ${formatIngredientLine(ing)}${alternatives.length ? ` (or ${alternatives.join(" or ")})` : ""}`,
+      );
     }
     lines.push("");
   }

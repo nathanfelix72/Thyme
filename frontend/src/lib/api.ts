@@ -7,6 +7,8 @@ import { cognitoConfigured } from "./amplify";
  */
 const apiBase = (import.meta.env.VITE_API_BASE as string | undefined)?.trim() || "";
 
+export const PROFILE_UPDATED_EVENT = "thyme:profile-updated";
+
 export function getApiBase(): string {
   return apiBase;
 }

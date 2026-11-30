@@ -9,11 +9,13 @@ fastapi
 uvicorn
 python-multipart
 httpx
+beautifulsoup4
 pydantic
 cryptography
 boto3
 python-jose[cryptography]
 pypdf
+pymongo
 chromadb
 sentence-transformers
 tavily-python

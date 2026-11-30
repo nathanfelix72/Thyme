@@ -1,6 +1,7 @@
 """Per-user recipe persistence.
 
-Local: JSON under backend/data/recipes/.
+Local: JSON under backend/data/recipes/, or MongoDB when MONGO_URI is set
+(see docker-compose.yml at the repo root).
 AWS: DynamoDB thyme-recipes (user_id PK, recipe_id SK).
 """
 
@@ -8,6 +9,7 @@ from __future__ import annotations
 
 import json
 from decimal import Decimal
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -25,6 +27,8 @@ class RecipeStore(Protocol):
     def put_many(self, recipes: list[Recipe]) -> list[Recipe]: ...
 
     def delete(self, user_id: str, recipe_id: str) -> bool: ...
+
+    def delete_many(self, user_id: str, recipe_ids: list[str]) -> int: ...
 
 
 class LocalRecipeStore:
@@ -84,6 +88,16 @@ class LocalRecipeStore:
         self._write(user_id, data)
         return True
 
+    def delete_many(self, user_id: str, recipe_ids: list[str]) -> int:
+        data = self._read(user_id)
+        existing = [recipe_id for recipe_id in recipe_ids if recipe_id in data]
+        if not existing:
+            return 0
+        for recipe_id in existing:
+            del data[recipe_id]
+        self._write(user_id, data)
+        return len(existing)
+
 
 def _to_dynamo(value: Any) -> Any:
     if isinstance(value, float):
@@ -105,6 +119,65 @@ def _from_dynamo(value: Any) -> Any:
     if isinstance(value, list):
         return [_from_dynamo(v) for v in value]
     return value
+
+
+@lru_cache(maxsize=1)
+def _mongo_collection() -> Any:
+    from pymongo import MongoClient
+
+    client = MongoClient(config.MONGO_URI)
+    collection = client[config.MONGO_DB_NAME]["recipes"]
+    collection.create_index("user_id")
+    return collection
+
+
+class MongoRecipeStore:
+    """Local store backed by MongoDB (docker-compose.yml at the repo root).
+
+    Used automatically instead of LocalRecipeStore when MONGO_URI is set.
+    Documents are keyed by Mongo's _id = recipe_id (already a UUID from
+    service.py, so globally unique — no need for a compound key here).
+    """
+
+    def __init__(self) -> None:
+        self._collection = _mongo_collection()
+
+    def put(self, recipe: Recipe) -> Recipe:
+        doc = recipe.model_dump()
+        doc["_id"] = doc["recipe_id"]
+        self._collection.replace_one({"_id": doc["_id"]}, doc, upsert=True)
+        return recipe
+
+    def put_many(self, recipes: list[Recipe]) -> list[Recipe]:
+        for recipe in recipes:
+            self.put(recipe)
+        return recipes
+
+    def get(self, user_id: str, recipe_id: str) -> Recipe | None:
+        doc = self._collection.find_one({"_id": recipe_id, "user_id": user_id})
+        if not doc:
+            return None
+        doc.pop("_id", None)
+        return Recipe.model_validate(doc)
+
+    def list_for_user(self, user_id: str) -> list[Recipe]:
+        recipes = []
+        for doc in self._collection.find({"user_id": user_id}):
+            doc.pop("_id", None)
+            recipes.append(Recipe.model_validate(doc))
+        return recipes
+
+    def delete(self, user_id: str, recipe_id: str) -> bool:
+        result = self._collection.delete_one({"_id": recipe_id, "user_id": user_id})
+        return result.deleted_count > 0
+
+    def delete_many(self, user_id: str, recipe_ids: list[str]) -> int:
+        if not recipe_ids:
+            return 0
+        result = self._collection.delete_many(
+            {"_id": {"$in": recipe_ids}, "user_id": user_id}
+        )
+        return int(result.deleted_count)
 
 
 class DynamoRecipeStore:
@@ -153,8 +226,16 @@ class DynamoRecipeStore:
         self._table.delete_item(Key={"user_id": user_id, "recipe_id": recipe_id})
         return True
 
+    def delete_many(self, user_id: str, recipe_ids: list[str]) -> int:
+        deleted = 0
+        for recipe_id in recipe_ids:
+            deleted += int(self.delete(user_id, recipe_id))
+        return deleted
+
 
 def get_recipe_store() -> RecipeStore:
     if config.THYME_ENV == "aws":
         return DynamoRecipeStore()
+    if config.MONGO_URI:
+        return MongoRecipeStore()
     return LocalRecipeStore()

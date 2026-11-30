@@ -34,6 +34,12 @@ OLLAMA_NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX", "8192"))
 # Optional Fernet key for encrypting BYOK secrets at rest
 THYME_SECRETS_KEY = os.getenv("THYME_SECRETS_KEY", "")
 
+# Optional local Mongo (docker compose up -d, repo root) — when set, recipe
+# storage uses MongoRecipeStore instead of per-user JSON files. Ignored when
+# THYME_ENV=aws (Dynamo always wins there).
+MONGO_URI = os.getenv("MONGO_URI", "").strip()
+MONGO_DB_NAME = os.getenv("MONGO_DB_NAME", "thyme")
+
 # AWS (filled from Terraform outputs — safe to use in local for Cognito login/admin)
 AWS_REGION = os.getenv("AWS_REGION", "us-west-1")
 USER_SECRETS_TABLE = os.getenv("USER_SECRETS_TABLE", "thyme-user-secrets")

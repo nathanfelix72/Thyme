@@ -11,12 +11,30 @@ Difficulty = Literal["easy", "medium", "hard"]
 RecipeSource = Literal["upload", "web"]
 
 
-class Ingredient(BaseModel):
-    """Legacy optional structured ingredient — not required for ingest."""
+class IngredientAlternative(BaseModel):
+    """A recipe-specific, normalized substitute for one ingredient."""
 
     name: str
     quantity: str | None = None
     unit: str | None = None
+    ingredient_id: str | None = None
+
+
+class Ingredient(BaseModel):
+    """Normalized ingredient identity plus source quantities and options."""
+
+    name: str
+    quantity: str | None = None
+    unit: str | None = None
+    alternate_quantity: str | None = None
+    alternate_unit: str | None = None
+    preparation: str | None = None
+    alternatives: list[IngredientAlternative] = Field(default_factory=list)
+    # Resolved against recipes/data/ingredients.json (see ingredients.py). None
+    # means the name/line didn't match the controlled vocabulary — tracked in
+    # needs_check below rather than silently treated as allergen-free.
+    ingredient_id: str | None = None
+    category: str | None = None
 
 
 class Recipe(BaseModel):
@@ -33,6 +51,11 @@ class Recipe(BaseModel):
     ingredient_keywords: list[str] = Field(default_factory=list)
     # Optional / usually empty — kept for backward compatibility with stored items
     ingredients: list[Ingredient] = Field(default_factory=list)
+    # Resolved ids (deduped) for main ingredients and their explicit
+    # alternatives, plus the allergen union read off the catalog/rules.
+    ingredient_ids: list[str] = Field(default_factory=list)
+    allergens: list[str] = Field(default_factory=list)
+    needs_check: list[str] = Field(default_factory=list)
     steps: list[str] = Field(default_factory=list)
     source_url: str | None = None
     source_doc: str | None = None
@@ -78,6 +101,7 @@ class Recipe(BaseModel):
             total_time_minutes=self.total_time_minutes,
             cuisine=self.cuisine,
             ingredient_keywords=list(self.ingredient_keywords),
+            allergens=list(self.allergens),
             preview=preview,
             source_doc=self.source_doc,
             source_url=self.source_url,
@@ -92,6 +116,7 @@ class RecipeSummary(BaseModel):
     total_time_minutes: int | None = None
     cuisine: str | None = None
     ingredient_keywords: list[str] = Field(default_factory=list)
+    allergens: list[str] = Field(default_factory=list)
     preview: str = ""
     source_doc: str | None = None
     source_url: str | None = None
@@ -123,11 +148,35 @@ class RecipeSegmentBatch(BaseModel):
     recipes: list[RecipeSegment] = Field(default_factory=list)
 
 
+class IngredientAlternativeDraft(BaseModel):
+    name: str
+    quantity: str | None = None
+    unit: str | None = None
+
+
+class LlmIngredient(BaseModel):
+    """AI normalization output. IDs, catalog categories, and allergens are
+    resolved or validated in code after the model returns this draft."""
+
+    name: str
+    quantity: str | None = None
+    unit: str | None = None
+    alternate_quantity: str | None = None
+    alternate_unit: str | None = None
+    preparation: str | None = None
+    category: str | None = None
+    alternatives: list[IngredientAlternativeDraft] = Field(default_factory=list)
+
+
+class LlmIngredientBatch(BaseModel):
+    ingredients: list[LlmIngredient] = Field(default_factory=list)
+
+
 class WebRecipeClean(BaseModel):
     """Structured LLM output for noisy web recipe pages (Lab3-style)."""
 
     title: str = ""
-    ingredients: list[Ingredient] = Field(default_factory=list)
+    ingredients: list[LlmIngredient] = Field(default_factory=list)
     steps: list[str] = Field(default_factory=list)
     difficulty: Difficulty = "medium"
     total_time_minutes: int = 30
@@ -146,6 +195,9 @@ class RecipeMetadata(BaseModel):
     ingredient_keywords: list[str] = Field(default_factory=list)
     tags: list[str] = Field(default_factory=list)
     ingredients: list[Ingredient] = Field(default_factory=list)
+    ingredient_ids: list[str] = Field(default_factory=list)
+    allergens: list[str] = Field(default_factory=list)
+    needs_check: list[str] = Field(default_factory=list)
     steps: list[str] = Field(default_factory=list)
 
 

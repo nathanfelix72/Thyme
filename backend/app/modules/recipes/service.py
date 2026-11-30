@@ -8,10 +8,12 @@ from typing import Any, Callable
 
 from app.modules.recipes.extract import extract_lines
 from app.modules.recipes.normalize import (
+    _resolve_web_ingredients,
     normalize_document,
     recipes_from_web_snippets as normalize_web,
 )
 from app.modules.recipes.schemas import (
+    Ingredient,
     Recipe,
     RecipeMetadata,
     RecipeSegment,
@@ -50,6 +52,9 @@ def _from_segment(
         tags=list(meta.tags),
         ingredient_keywords=list(meta.ingredient_keywords),
         ingredients=list(meta.ingredients),
+        ingredient_ids=list(meta.ingredient_ids),
+        allergens=list(meta.allergens),
+        needs_check=list(meta.needs_check),
         steps=list(meta.steps),
         source_url=source_url,
         source_doc=source_doc,
@@ -65,6 +70,7 @@ def ingest_upload(
     data: bytes,
     store: RecipeStore | None = None,
     on_progress: ProgressFn = None,
+    persist: bool = True,
 ) -> list[Recipe]:
     """Parse an uploaded file: verbatim segments + metadata columns."""
     store = store or get_recipe_store()
@@ -111,8 +117,9 @@ def ingest_upload(
                 "percent": 92,
             }
         )
-    store.put_many(recipes)
-    _index_many(user_id, recipes)
+    if persist:
+        store.put_many(recipes)
+        _index_many(user_id, recipes)
     return recipes
 
 
@@ -123,6 +130,7 @@ def ingest_pasted_text(
     source_doc: str = "paste.txt",
     store: RecipeStore | None = None,
     on_progress: ProgressFn = None,
+    persist: bool = True,
 ) -> list[Recipe]:
     store = store or get_recipe_store()
     pairs = normalize_document(
@@ -138,8 +146,39 @@ def ingest_pasted_text(
         )
         for seg, meta in pairs
     ]
-    store.put_many(recipes)
-    _index_many(user_id, recipes)
+    if persist:
+        store.put_many(recipes)
+        _index_many(user_id, recipes)
+    return recipes
+
+
+def ingest_from_url(
+    user_id: str,
+    *,
+    source_url: str,
+    text: str,
+    store: RecipeStore | None = None,
+    on_progress: ProgressFn = None,
+    persist: bool = True,
+) -> list[Recipe]:
+    """Normalize text already fetched from a single recipe page (see recipes/web.py)."""
+    store = store or get_recipe_store()
+    pairs = normalize_document(
+        user_id, text, hint=source_url, on_progress=on_progress
+    )
+    recipes = [
+        _from_segment(
+            user_id,
+            seg,
+            meta,
+            source="web",
+            source_url=source_url,
+        )
+        for seg, meta in pairs
+    ]
+    if persist:
+        store.put_many(recipes)
+        _index_many(user_id, recipes)
     return recipes
 
 
@@ -308,9 +347,31 @@ def update_recipe(
                         if payload.get("unit")
                         else None
                     ),
+                    "alternate_quantity": (
+                        str(payload["alternate_quantity"]).strip()[:40]
+                        if payload.get("alternate_quantity")
+                        else None
+                    ),
+                    "alternate_unit": (
+                        str(payload["alternate_unit"]).strip()[:40]
+                        if payload.get("alternate_unit")
+                        else None
+                    ),
+                    "preparation": (
+                        str(payload["preparation"]).strip()[:120]
+                        if payload.get("preparation")
+                        else None
+                    ),
+                    "alternatives": payload.get("alternatives") or [],
                 }
             )
-        data["ingredients"] = cleaned_ings[:60]
+        resolved, ingredient_ids, allergens, needs_check = _resolve_web_ingredients(
+            [Ingredient.model_validate(item) for item in cleaned_ings]
+        )
+        data["ingredients"] = [ing.model_dump() for ing in resolved][:60]
+        data["ingredient_ids"] = ingredient_ids
+        data["allergens"] = allergens
+        data["needs_check"] = needs_check
         if "ingredient_keywords" not in updates and cleaned_ings:
             data["ingredient_keywords"] = _keywords_from_ingredients(
                 cleaned_ings, None

@@ -1,0 +1,376 @@
+<!doctype html>
+<title>Local Recipe Search</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap');
+
+  :root {
+    --paper: #f6f7f2;
+    --paper-raised: #eef0e7;
+    --ink: #1b2318;
+    --ink-soft: #4a5444;
+    --sage: #4f6b4a;
+    --sage-deep: #30452c;
+    --sage-tint: #e3e9dd;
+    --clay: #b9704a;
+    --clay-tint: #f3e3d8;
+    --mist: #d8ded2;
+    --rule: #cdd4c4;
+    --code-bg: #eceee4;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: #141a12;
+      --paper-raised: #1b2318;
+      --ink: #e9ede3;
+      --ink-soft: #aab5a2;
+      --sage: #8fb286;
+      --sage-deep: #b7d2ad;
+      --sage-tint: #223123;
+      --clay: #e0966c;
+      --clay-tint: #2e2219;
+      --mist: #2b3327;
+      --rule: #333d2e;
+      --code-bg: #1b2318;
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --paper: #141a12;
+    --paper-raised: #1b2318;
+    --ink: #e9ede3;
+    --ink-soft: #aab5a2;
+    --sage: #8fb286;
+    --sage-deep: #b7d2ad;
+    --sage-tint: #223123;
+    --clay: #e0966c;
+    --clay-tint: #2e2219;
+    --mist: #2b3327;
+    --rule: #333d2e;
+    --code-bg: #1b2318;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: 'IBM Plex Sans', system-ui, sans-serif;
+    font-size: 16px;
+    line-height: 1.65;
+    margin: 0;
+    padding: 4.5rem 1.5rem 7rem;
+  }
+
+  main {
+    max-width: 700px;
+    margin: 0 auto;
+  }
+
+  .eyebrow {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 0.72rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--sage);
+    margin: 0 0 0.6rem;
+  }
+
+  h1 {
+    font-family: 'Fraunces', Georgia, serif;
+    font-weight: 600;
+    font-size: 2.6rem;
+    line-height: 1.05;
+    letter-spacing: -0.01em;
+    margin: 0 0 0.5rem;
+    text-wrap: balance;
+  }
+
+  .subtitle {
+    font-size: 1.1rem;
+    color: var(--ink-soft);
+    max-width: 34em;
+    margin: 0 0 1.75rem;
+    text-wrap: balance;
+  }
+
+  .meta {
+    display: flex;
+    gap: 1.25rem;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 0.78rem;
+    color: var(--ink-soft);
+    border-top: 1px solid var(--rule);
+    border-bottom: 1px solid var(--rule);
+    padding: 0.7rem 0;
+    margin-bottom: 3rem;
+  }
+  .meta span { white-space: nowrap; }
+  .meta b { color: var(--ink); font-weight: 500; }
+
+  section { margin-bottom: 3.25rem; }
+
+  h2 {
+    font-family: 'Fraunces', Georgia, serif;
+    font-weight: 600;
+    font-size: 1.5rem;
+    letter-spacing: -0.005em;
+    margin: 0 0 0.9rem;
+    display: flex;
+    align-items: baseline;
+    gap: 0.6rem;
+  }
+  h2 .num {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 0.85rem;
+    font-weight: 500;
+    color: var(--sage);
+    letter-spacing: 0;
+  }
+
+  h3 {
+    font-family: 'IBM Plex Sans', sans-serif;
+    font-weight: 600;
+    font-size: 1rem;
+    margin: 1.6rem 0 0.6rem;
+  }
+
+  p { margin: 0 0 1rem; max-width: 38em; }
+  p:last-child { margin-bottom: 0; }
+
+  ul, ol { margin: 0 0 1rem; padding-left: 1.3rem; max-width: 38em; }
+  li { margin-bottom: 0.4rem; }
+  li::marker { color: var(--sage); }
+
+  code {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 0.86em;
+    background: var(--code-bg);
+    padding: 0.1em 0.35em;
+    border-radius: 3px;
+  }
+
+  pre {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 0.82rem;
+    line-height: 1.6;
+    background: var(--code-bg);
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+    padding: 1rem 1.1rem;
+    overflow-x: auto;
+    margin: 0 0 1rem;
+  }
+  pre code { background: none; padding: 0; }
+
+  .callout {
+    border-left: 3px solid var(--sage);
+    background: var(--sage-tint);
+    border-radius: 0 8px 8px 0;
+    padding: 0.9rem 1.1rem;
+    margin: 1.1rem 0;
+    font-size: 0.93rem;
+  }
+  .callout.later {
+    border-left-color: var(--clay);
+    background: var(--clay-tint);
+  }
+  .callout .tag {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 0.68rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--sage-deep);
+    display: block;
+    margin-bottom: 0.3rem;
+  }
+  .callout.later .tag { color: var(--clay); }
+
+  .diagram {
+    background: var(--paper-raised);
+    border: 1px solid var(--rule);
+    border-radius: 10px;
+    padding: 1.5rem;
+    margin: 1.2rem 0 1.5rem;
+    overflow-x: auto;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.88rem;
+    margin: 0.5rem 0 1.2rem;
+  }
+  caption {
+    text-align: left;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+    margin-bottom: 0.5rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 0.55rem 0.8rem;
+    border-bottom: 1px solid var(--rule);
+    vertical-align: top;
+  }
+  th {
+    font-weight: 600;
+    font-size: 0.78rem;
+    letter-spacing: 0.02em;
+    color: var(--ink-soft);
+    border-bottom: 1px solid var(--ink-soft);
+  }
+  td code { white-space: nowrap; }
+  tr:last-child td { border-bottom: none; }
+  .status-new { color: var(--sage-deep); font-weight: 500; }
+  .status-edit { color: var(--clay); font-weight: 500; }
+
+  .steps {
+    list-style: none;
+    padding: 0;
+    margin: 0 0 1.2rem;
+    display: grid;
+    gap: 0.6rem;
+  }
+  .steps li {
+    display: grid;
+    grid-template-columns: 1.6rem 1fr;
+    gap: 0.7rem;
+    align-items: start;
+  }
+  .steps .n {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 0.78rem;
+    color: var(--sage);
+    border: 1px solid var(--mist);
+    border-radius: 50%;
+    width: 1.6rem;
+    height: 1.6rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  footer {
+    max-width: 700px;
+    margin: 3.5rem auto 0;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--rule);
+    font-size: 0.85rem;
+    color: var(--ink-soft);
+  }
+
+  a { color: var(--sage-deep); text-decoration-color: var(--mist); }
+
+  @media (max-width: 560px) {
+    body { padding: 3rem 1.1rem 5rem; }
+    h1 { font-size: 2rem; }
+    .meta { flex-wrap: wrap; gap: 0.6rem 1.1rem; }
+  }
+</style>
+
+<main>
+  <p class="eyebrow">Thyme — RAG / Understand module</p>
+  <h1>Local Recipe Search</h1>
+  <p class="subtitle">A zero-cost, local-first plan for storing uploaded recipes and letting the AI search them by meaning — no AWS, no paid APIs, built to swap into DynamoDB later without a rewrite.</p>
+  <div class="meta">
+    <span><b>Status</b> Proposed</span>
+    <span><b>Owner</b> Michelle Johanson</span>
+    <span><b>Scope</b> <code>recipes</code> + <code>rag</code> modules</span>
+    <span><b>Cost</b> $0</span>
+  </div>
+
+  <section>
+    <h2><span class="num">01</span>Why this shape</h2>
+    <p>Two stubs already sketch the target flow: <code>recipes/service.py</code> wants a <code>RecipeStore</code>, and <code>rag/service.py</code> wants an <code>Embedder</code> + <code>Retriever</code>. The <code>settings</code> module already proves the pattern we should copy — a <code>LocalSecretsStore</code> and a (currently unused) <code>DynamoSecretsStore</code> sitting behind one interface, switched by <code>THYME_ENV</code>.</p>
+    <p>We apply that same split to recipes. Locally, "the database" is a JSON file per user under <code>backend/data/</code>, and "AI search" is brute-force cosine similarity over embeddings computed by a local Ollama model. No vector database, no cloud calls, no bill.</p>
+    <div class="callout">
+      <span class="tag">Why brute force works here</span>
+      Semantic search over embeddings is normally a job for a vector database. But a vector DB earns its cost at hundreds of thousands of rows — one user's recipe box is tens to low hundreds. Comparing a query embedding against every stored embedding with NumPy takes single-digit milliseconds at that size, so standing up Chroma/FAISS/OpenSearch would be solving a problem we don't have yet.
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">02</span>How a recipe moves through the system</h2>
+    <div class="diagram">
+      <pre class="mermaid">
+flowchart TD
+  A["User uploads recipe text"] --> B["LLM extraction\nRecipeExtraction schema"]
+  B --> C["Ingredient resolution\ningredients.resolve_ingredient_id"]
+  C --> D["Recipe\n(flat, stored shape)"]
+  D --> E["LocalRecipeStore.create()\nbackend/data/recipes_&lt;user_id&gt;.json"]
+  E --> F["embed_text()\nOllama nomic-embed-text"]
+  F --> G["Embedding stored\nalongside the recipe"]
+  H["User asks a question\n'what can I make with chicken?'"] --> I["embed_text() on the query"]
+  I --> J["cosine_similarity vs. every\nstored embedding for that user"]
+  G -.-> J
+  J --> K["Top-k matching recipes"]
+  K --> L["build_chat_model()\nOllama or BYOK"]
+  L --> M["Answer grounded in the\nuser's own recipes"]
+      </pre>
+    </div>
+    <p>Nothing here is new infrastructure — it's the same <code>RecipeExtraction → Recipe</code> pipeline already defined in <code>recipes/schemas.py</code>, plus one new field (the embedding) and one new comparison step.</p>
+  </section>
+
+  <section>
+    <h2><span class="num">03</span>What gets built</h2>
+    <h3>New files</h3>
+    <table>
+      <caption>recipes module</caption>
+      <tr><th>File</th><th>Role</th></tr>
+      <tr><td><code>recipes/store.py</code></td><td>Implements the existing <code>RecipeStore</code> protocol. <code>LocalRecipeStore</code> reads/writes one JSON file per user, keyed by <code>recipe_id</code> — mirrors <code>settings/store.py</code> exactly, down to the file layout.</td></tr>
+    </table>
+    <table>
+      <caption>rag module</caption>
+      <tr><th>File</th><th>Role</th></tr>
+      <tr><td><code>rag/embeddings.py</code></td><td><code>embed_text(text: str) → list[float]</code>, via LangChain's Ollama embeddings wrapper. One function, same shape as <code>shared/llm.py</code>'s model factory.</td></tr>
+      <tr><td><code>rag/index.py</code></td><td><code>cosine_similarity()</code> + <code>search(query, user_id, k=5)</code> — loads a user's stored embeddings and ranks them. This is the entire "vector index."</td></tr>
+    </table>
+    <h3>Stubs that get filled in (no new files)</h3>
+    <table>
+      <tr><th>File</th><th>Change</th></tr>
+      <tr><td><code>recipes/service.py</code></td><td><span class="status-edit">edit</span> — <code>InMemoryRecipeStoreStub</code> replaced by a <code>get_store()</code> factory, same as <code>settings/store.py:get_store</code>.</td></tr>
+      <tr><td><code>recipes/router.py</code></td><td><span class="status-edit">edit</span> — <code>/upload</code> and <code>/list</code> call the real store instead of returning <code>StubStatus</code>.</td></tr>
+      <tr><td><code>rag/service.py</code></td><td><span class="status-edit">edit</span> — <code>RagPipelineStub.index_recipe</code> and <code>.ask</code> get real bodies: embed → store, and embed → search → prompt the chat model with retrieved recipes as context.</td></tr>
+      <tr><td><code>rag/router.py</code></td><td><span class="status-edit">edit</span> — <code>/chat</code> and <code>/index</code> call the filled-in pipeline.</td></tr>
+      <tr><td><code>backend/requirements.txt</code></td><td><span class="status-new">add</span> — <code>numpy</code> for the cosine math. Everything else (<code>langchain-ollama</code>) is already listed.</td></tr>
+    </table>
+  </section>
+
+  <section>
+    <h2><span class="num">04</span>Local setup</h2>
+    <ol class="steps">
+      <li><span class="n">1</span><div>Pull an embedding model — chat and embedding models are different; <code>qwen2.5:7b</code> doesn't embed.
+        <pre><code>ollama pull nomic-embed-text</code></pre>
+      </div></li>
+      <li><span class="n">2</span><div>Add the model name to <code>shared/config.py</code> next to <code>OLLAMA_MODEL</code>, e.g. <code>OLLAMA_EMBED_MODEL</code>, defaulting to <code>nomic-embed-text</code>.</div></li>
+      <li><span class="n">3</span><div>Add <code>numpy</code> to <code>backend/requirements.txt</code> and <code>pip install -r</code>.</div></li>
+      <li><span class="n">4</span><div>Nothing else — no Docker, no DynamoDB Local, no API keys. <code>THYME_ENV=local</code> (the current default) routes everything to the JSON store.</div></li>
+    </ol>
+  </section>
+
+  <section>
+    <h2><span class="num">05</span>Swapping to AWS later</h2>
+    <p>The Terraform for a <code>thyme-recipes</code> DynamoDB table already exists in <code>infra/dynamodb.tf</code>, unapplied. When we're ready:</p>
+    <div class="callout later">
+      <span class="tag">Future — not built now</span>
+      Add a <code>DynamoRecipeStore</code> next to <code>LocalRecipeStore</code>, same protocol — identical move to what <code>settings/store.py</code> already did for secrets. Store the embedding as a <code>list&lt;number&gt;</code> attribute on the same item as the recipe JSON. <code>get_store()</code> picks the class based on <code>THYME_ENV</code>, same as settings. The cosine-similarity search code doesn't change — it just loads embeddings from Dynamo instead of a file. Only reach for a real vector engine (OpenSearch, pgvector) if a single user's recipe count grows into the thousands.
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">06</span>Open questions for the team</h2>
+    <ul>
+      <li>Chunking: do we embed one vector per recipe, or per section (ingredients vs. steps)? Starting with one-per-recipe is simplest and likely enough at this data size.</li>
+      <li>Do we re-embed on every edit, or only on create? (Recommend: re-embed on any field change that affects searchable text.)</li>
+      <li>Confirm <code>nomic-embed-text</code> (274M params) is an acceptable local footprint for every teammate's laptop.</li>
+    </ul>
+  </section>
+
+  <footer>
+    Thyme · AI meal planning · local-dev architecture note
+  </footer>
+</main>

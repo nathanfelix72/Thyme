@@ -20,26 +20,31 @@ export function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [code, setCode] = useState("");
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   if (!cognitoConfigured) {
     return (
-      <section className="home">
-        <h1>Login</h1>
-        <p className="lede">Cognito is not configured in this build.</p>
+      <section className="account-page">
+        <div className="account-card account-card-message">
+          <p className="eyebrow">Account</p>
+          <h1>Login is not available yet</h1>
+          <p className="account-copy">Cognito is not configured in this build.</p>
+        </div>
       </section>
     );
   }
 
   if (signedIn) {
     return (
-      <section className="home">
-        <h1>You are signed in</h1>
-        <p className="lede">
-          <Link to="/ai-settings">Go to AI settings</Link>
-        </p>
+      <section className="account-page">
+        <div className="account-card account-card-message">
+          <p className="eyebrow">You’re all set</p>
+          <h1>You are signed in</h1>
+          <p className="account-copy"><Link to="/ai-settings">Go to AI settings</Link></p>
+        </div>
       </section>
     );
   }
@@ -115,105 +120,204 @@ export function Login() {
           ? "Set new password"
           : "Log in";
 
+  const description =
+    mode === "signup"
+      ? "Create an account to start planning meals that fit your week."
+      : mode === "confirm"
+        ? "Enter the confirmation code we sent to your email."
+        : mode === "newpassword"
+          ? "Choose a new password to finish setting up your account. Invited admins can enter their temporary password here."
+          : "Welcome back. Sign in to pick up where you left off.";
+
   return (
-    <section className="home">
-      <p className="eyebrow">Account</p>
-      <h1>{title}</h1>
-      <p className="lede">
-        Cognito email/password. After signup, confirm the code from your inbox.
-        Invited admins: use the temporary password from email, then choose a new one.
-      </p>
+    <section className="account-page">
+      <div className="account-card">
+        <aside className="account-aside">
+          <span className="account-aside-kicker">A little more ease, every day</span>
+          <div className="account-aside-illustration" aria-hidden="true">
+            <span className="account-sprig sprig-a" />
+            <span className="account-sprig sprig-b" />
+            <span className="account-sprig sprig-c" />
+            <span className="account-sun" />
+          </div>
+          <h2>Good food.<br />Fewer loose ends.</h2>
+          <p>Keep the recipes, plans, and little details of your week in one welcoming place.</p>
+          <div className="account-aside-footer"><span /> Recipes · Plans · Groceries</div>
+        </aside>
 
-      <form className="settings-form" onSubmit={onSubmit}>
-        {mode !== "newpassword" ? (
-          <label>
-            Email
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-              autoComplete="username"
-            />
-          </label>
-        ) : null}
+        <div className="account-main">
+          <p className="eyebrow">Your Thyme account</p>
+          <h1>{title}</h1>
+          <p className="account-copy">{description}</p>
 
-        {mode === "signin" || mode === "signup" ? (
-          <label>
-            Password
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              minLength={8}
-              autoComplete={mode === "signin" ? "current-password" : "new-password"}
-            />
-          </label>
-        ) : null}
-
-        {mode === "newpassword" ? (
-          <label>
-            New password
-            <input
-              type="password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              required
-              minLength={8}
-              autoComplete="new-password"
-            />
-          </label>
-        ) : null}
-
-        {mode === "confirm" ? (
-          <label>
-            Confirmation code
-            <input
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              required
-              autoComplete="one-time-code"
-            />
-          </label>
-        ) : null}
-
-        <div className="settings-actions">
-          <button type="submit" disabled={busy}>
-            {mode === "signin"
-              ? "Log in"
-              : mode === "signup"
-                ? "Sign up"
-                : mode === "newpassword"
-                  ? "Save password"
-                  : "Confirm"}
-          </button>
-          {mode === "confirm" ? (
-            <button type="button" disabled={busy} onClick={onResend}>
-              Resend code
-            </button>
+          {mode === "signin" || mode === "signup" ? (
+            <div className="account-tabs" role="tablist" aria-label="Account action">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === "signin"}
+                className={mode === "signin" ? "is-active" : ""}
+                onClick={() => {
+                  setMode("signin");
+                  setStatus(null);
+                }}
+              >
+                Log in
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === "signup"}
+                className={mode === "signup" ? "is-active" : ""}
+                onClick={() => {
+                  setMode("signup");
+                  setStatus(null);
+                }}
+              >
+                Sign up
+              </button>
+            </div>
           ) : null}
-        </div>
-      </form>
 
-      <p className="settings-status">
-        {mode === "signin" ? (
-          <>
-            No account?{" "}
-            <button type="button" className="text-btn" onClick={() => setMode("signup")}>
-              Sign up
-            </button>
-          </>
-        ) : mode === "signup" ? (
-          <>
-            Have an account?{" "}
-            <button type="button" className="text-btn" onClick={() => setMode("signin")}>
-              Log in
-            </button>
-          </>
-        ) : null}
-      </p>
-      {status ? <p className="settings-status">{status}</p> : null}
+          <form className="settings-form account-form" onSubmit={onSubmit}>
+            {mode !== "newpassword" ? (
+              <label>
+                Email
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                  autoComplete="username"
+                />
+              </label>
+            ) : null}
+
+            {mode === "signin" || mode === "signup" ? (
+              <label>
+                Password
+                <span className="password-control">
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                    minLength={8}
+                    autoComplete={mode === "signin" ? "current-password" : "new-password"}
+                  />
+                  <button
+                    type="button"
+                    className="password-visibility"
+                    onClick={() => setShowPassword((visible) => !visible)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    aria-pressed={showPassword}
+                    title={showPassword ? "Hide password" : "Show password"}
+                  >
+                    {showPassword ? (
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M3 3l18 18M10.6 10.7a2 2 0 002.7 2.7M9.9 5.2A10.8 10.8 0 0112 5c5.2 0 8.5 4.2 9.5 6-.4.8-1.4 2.1-3 3.4M6.2 6.3C3.9 7.8 2.8 10 2.5 11c1 1.8 4.3 6 9.5 6 1 0 2-.2 2.8-.5" />
+                      </svg>
+                    ) : (
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M2.5 12S5.8 6 12 6s9.5 6 9.5 6-3.3 6-9.5 6-9.5-6-9.5-6z" />
+                        <circle cx="12" cy="12" r="2.5" />
+                      </svg>
+                    )}
+                  </button>
+                </span>
+              </label>
+            ) : null}
+
+            {mode === "newpassword" ? (
+              <label>
+                New password
+                <span className="password-control">
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    required
+                    minLength={8}
+                    autoComplete="new-password"
+                  />
+                  <button
+                    type="button"
+                    className="password-visibility"
+                    onClick={() => setShowPassword((visible) => !visible)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    aria-pressed={showPassword}
+                    title={showPassword ? "Hide password" : "Show password"}
+                  >
+                    {showPassword ? (
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M3 3l18 18M10.6 10.7a2 2 0 002.7 2.7M9.9 5.2A10.8 10.8 0 0112 5c5.2 0 8.5 4.2 9.5 6-.4.8-1.4 2.1-3 3.4M6.2 6.3C3.9 7.8 2.8 10 2.5 11c1 1.8 4.3 6 9.5 6 1 0 2-.2 2.8-.5" />
+                      </svg>
+                    ) : (
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M2.5 12S5.8 6 12 6s9.5 6 9.5 6-3.3 6-9.5 6-9.5-6-9.5-6z" />
+                        <circle cx="12" cy="12" r="2.5" />
+                      </svg>
+                    )}
+                  </button>
+                </span>
+              </label>
+            ) : null}
+
+            {mode === "confirm" ? (
+              <label>
+                Confirmation code
+                <input
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  required
+                  autoComplete="one-time-code"
+                />
+              </label>
+            ) : null}
+
+            <div className="settings-actions account-actions">
+              <button type="submit" disabled={busy}>
+                {busy
+                  ? "Please wait…"
+                  : mode === "signin"
+                    ? "Log in"
+                    : mode === "signup"
+                      ? "Create account"
+                      : mode === "newpassword"
+                        ? "Save password"
+                        : "Confirm email"}
+                {!busy && mode !== "confirm" && mode !== "newpassword" ? (
+                  <span aria-hidden="true">→</span>
+                ) : null}
+              </button>
+              {mode === "confirm" ? (
+                <button
+                  type="button"
+                  className="account-resend"
+                  disabled={busy}
+                  onClick={onResend}
+                >
+                  Resend code
+                </button>
+              ) : null}
+            </div>
+          </form>
+          {status ? (
+            <p className="account-status" role="status">
+              {status}
+            </p>
+          ) : null}
+          {mode === "signup" ? (
+            <p className="account-email-note">
+              We’ll send a confirmation code to your email to finish creating your account.
+            </p>
+          ) : null}
+          <p className="account-privacy">Your account details stay private and secure.</p>
+          <p className="account-admin-note">
+            Invited admins: use the temporary password from email, then choose a new one.
+          </p>
+        </div>
+      </div>
     </section>
   );
 }

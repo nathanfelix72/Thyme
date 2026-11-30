@@ -1,80 +1,66 @@
-import { Link } from "react-router-dom";
-
-const areas = [
-  {
-    to: "/find",
-    num: "01",
-    title: "Find",
-    blurb: "Search your library with filters and similarity.",
-  },
-  {
-    to: "/library",
-    num: "02",
-    title: "Library",
-    blurb: "Browse saved recipes and open them in cook mode.",
-  },
-  {
-    to: "/upload",
-    num: "03",
-    title: "Upload",
-    blurb: "Add recipes from files or a filtered web search.",
-  },
-  {
-    to: "/plan",
-    num: "04",
-    title: "Plan",
-    blurb: "Spread meals across the week with recipe links.",
-  },
-  {
-    to: "/shop",
-    num: "05",
-    title: "Shop",
-    blurb: "Build the grocery list and order from major stores.",
-  },
-  {
-    to: "/budget",
-    num: "06",
-    title: "Budget",
-    blurb: "Keep meals and groceries within a Plaid-backed budget.",
-  },
-];
+import { Link, Navigate } from "react-router-dom";
+import { useAuth } from "../auth/AuthContext";
 
 export function Home() {
+  const { signedIn } = useAuth();
+
+  if (signedIn) return <Navigate to="/find" replace />;
+
   return (
-    <section className="page-panel home">
-      <p className="eyebrow">AI meal-planning agent</p>
-      <h1>Thyme</h1>
-      <p className="lede">
-        From “I have no time, I just need to eat out” to a planned, shopped,
-        on-budget week.
-      </p>
-      <div className="home-split">
-        <div>
-          <h2>The problem</h2>
-          <p>
-            Choosing meals, grocery shopping, and budgeting are separate
-            chores — so time, food, and money get wasted.
-          </p>
-        </div>
-        <div>
-          <h2>The solution</h2>
-          <p>
-            One AI assistant that understands your needs in plain language and
-            handles the rest.
-          </p>
-        </div>
-      </div>
-      <ul className="area-list">
-        {areas.map((area) => (
-          <li key={area.to}>
-            <Link to={area.to} className="area-card">
-              <span className="area-num">{area.num}</span>
-              <strong>{area.title}</strong>
-              <span>{area.blurb}</span>
+      <section className="public-home">
+        <div className="public-hero">
+          <div className="public-hero-copy">
+            <p className="eyebrow">A calmer way to eat well</p>
+            <h1>Make room for the good stuff.</h1>
+            <p className="public-lede">
+              Thyme brings recipes, meal planning, groceries, and your food
+              budget together, so getting dinner on the table feels a little
+              easier.
+            </p>
+            <Link className="public-cta" to="/login">
+              Sign up / Log in <span aria-hidden="true">→</span>
             </Link>
-          </li>
-        ))}
-      </ul>
-    </section>
+            <p className="public-cta-note">Your next good meal starts here.</p>
+          </div>
+          <div className="public-hero-art" aria-hidden="true">
+            <div className="hero-orbit hero-orbit-one" />
+            <div className="hero-orbit hero-orbit-two" />
+            <div className="hero-plate">
+              <span className="hero-leaf leaf-one" />
+              <span className="hero-leaf leaf-two" />
+              <span className="hero-leaf leaf-three" />
+              <span className="hero-tomato" />
+              <span className="hero-carrot" />
+              <span className="hero-herb">✳</span>
+            </div>
+            <span className="hero-note hero-note-top">A week that works for you</span>
+            <span className="hero-note hero-note-bottom">Plan · cook · enjoy</span>
+          </div>
+        </div>
+
+        <div className="public-how">
+          <div className="public-how-heading">
+            <p className="eyebrow">Less juggling, more enjoying</p>
+            <h2>From “what’s for dinner?” to all taken care of.</h2>
+          </div>
+          <div className="public-steps">
+            <article className="public-step">
+              <span>01</span>
+              <h3>Find your next favorite</h3>
+              <p>Keep recipes you love and discover ideas that fit your tastes.</p>
+            </article>
+            <article className="public-step">
+              <span>02</span>
+              <h3>Make a plan that fits</h3>
+              <p>Turn busy days and good intentions into a flexible meal plan.</p>
+            </article>
+            <article className="public-step">
+              <span>03</span>
+              <h3>Shop with a little more ease</h3>
+              <p>Gather what you need and keep an eye on your grocery budget.</p>
+            </article>
+          </div>
+        </div>
+      </section>
   );
 }
