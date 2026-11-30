@@ -90,6 +90,13 @@ def normalize_quantity(quantity: str | None) -> str | None:
 # word in split_quantity_unit_name without accepting arbitrary words
 # (e.g. "flour" after a number shouldn't be mistaken for a unit).
 _CANONICAL_UNITS = set(_UNIT_ALIASES.values())
+_COMPACT_UNIT_TOKENS = sorted(
+    (set(_UNIT_ALIASES) | _CANONICAL_UNITS) - {"g"}, key=len, reverse=True
+)
+_COMPACT_UNIT_RE = re.compile(
+    rf"^(?P<unit>{'|'.join(re.escape(unit) for unit in _COMPACT_UNIT_TOKENS)})"
+    r"(?=[A-Z])(?P<name>[A-Za-z].*)"
+)
 
 _UNICODE_FRACTIONS = "¼½¾⅓⅔⅛⅜⅝⅞"
 
@@ -136,9 +143,80 @@ def split_quantity_unit_name(line: str) -> tuple[str | None, str | None, str]:
         if candidate in _CANONICAL_UNITS:
             unit = candidate
             rest = rest[unit_match.end():]
+        else:
+            # Some PDFs serialize a compact amount as "4ozPancetta".
+            # Only split a known unit when a capitalization boundary follows.
+            compact_match = _COMPACT_UNIT_RE.match(rest)
+            if compact_match:
+                unit = normalize_unit(compact_match.group("unit"))
+                rest = compact_match.group("name")
 
     rest = _LEADING_OF_RE.sub("", rest.strip()).strip(" ,")
     return quantity, unit, rest or text
+
+
+def split_trailing_note(text: str) -> tuple[str, str | None]:
+    """Pulls a trailing ", note" or "(note)" off the end of a line —
+    "garlic clove, minced" -> ("garlic clove", "minced"); "garlic clove
+    (scored, see tip)" -> ("garlic clove", "scored, see tip"). Nested
+    parens are balanced so "(scored (surface cut a few times))" comes back
+    whole rather than truncating at the first ")". Returns (text, None)
+    when nothing looks like a trailing note."""
+    cleaned = text.strip()
+
+    if cleaned.endswith(")"):
+        depth = 0
+        open_index = None
+        for index in range(len(cleaned) - 1, -1, -1):
+            char = cleaned[index]
+            if char == ")":
+                depth += 1
+            elif char == "(":
+                depth -= 1
+                if depth == 0:
+                    open_index = index
+                    break
+        if open_index is not None:
+            note = cleaned[open_index + 1 : -1].strip()
+            core = cleaned[:open_index].strip(" ,")
+            if core:
+                return core, (note or None)
+
+    core, _, note = cleaned.partition(",")
+    core = core.strip()
+    note = note.strip()
+    if core and note:
+        return core, note
+    return cleaned, None
+
+
+def extract_trailing_unit(name: str, unit: str | None) -> tuple[str, str | None]:
+    """Some units — "clove", "stick", "sprig" — are as often written after
+    the ingredient as before it: "garlic clove" means the same thing as
+    "clove of garlic". If `unit` wasn't already found up front and `name`
+    ends in a recognized unit word, split it off here: ("garlic clove",
+    None) -> ("garlic", "clove").
+
+    Skipped when nothing but prep/size filler would be left to name the
+    ingredient — "whole cloves" is the spice itself (plural "cloves" *is*
+    the ingredient), not a quantity of something measured in cloves, so
+    stripping "cloves" there would leave no name at all."""
+    if unit:
+        return name, unit
+    tokens = name.strip().rsplit(None, 1)
+    if len(tokens) != 2:
+        return name, unit
+    prefix, last_word = tokens
+    candidate = normalize_unit(last_word)
+    if candidate not in _CANONICAL_UNITS:
+        return name, unit
+    # strip_modifiers() deliberately falls back to its input when stripping
+    # would empty it out — exactly the case this guard needs to catch, so
+    # the bare regex substitution is used here instead of that helper.
+    content = re.sub(r"[,\s]+", " ", _MODIFIER_WORD_RE.sub("", prefix)).strip(" ,")
+    if not content:
+        return name, unit
+    return prefix, candidate
 
 
 def load_ingredient_entries(path: Path | None = None) -> list[dict]:

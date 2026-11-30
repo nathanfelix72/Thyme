@@ -8,11 +8,22 @@ type IngredientValue = {
   ingredient_id: string | null;
 };
 
+/** What `onChange` carries after an AI resolve: quantity/unit/notes parsed out
+ * of the raw text, so the caller can fill its own fields with whatever
+ * wasn't already there instead of the typed detail just vanishing. Only
+ * `name`/`ingredient_id` are set otherwise (a plain dropdown pick, or
+ * free typing). */
+export type IngredientSelectChange = IngredientValue & {
+  quantity?: string | null;
+  unit?: string | null;
+  preparation?: string | null;
+};
+
 type Props = {
   value: IngredientValue;
   options: IngredientOption[];
   disabled?: boolean;
-  onChange: (value: IngredientValue) => void;
+  onChange: (value: IngredientSelectChange) => void;
 };
 
 export function RecipeIngredientSelect({ value, options, disabled, onChange }: Props) {
@@ -66,6 +77,9 @@ export function RecipeIngredientSelect({ value, options, disabled, onChange }: P
       onChange({
         name: label,
         ingredient_id: id,
+        quantity: typeof data.quantity === "string" ? data.quantity : null,
+        unit: typeof data.unit === "string" ? data.unit : null,
+        preparation: typeof data.preparation === "string" ? data.preparation : null,
       });
       setOpen(false);
     } catch (err) {

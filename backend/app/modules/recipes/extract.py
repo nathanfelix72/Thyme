@@ -8,10 +8,27 @@ from io import BytesIO
 from typing import Any
 
 
+_COMPACT_MEASURE_RE = re.compile(
+    r"(?i)(?P<quantity>\d+(?:\.\d+)?)(?P<unit>tablespoons?|tbsps?|tbsp|"
+    r"teaspoons?|tsps?|tsp|cups?|ounces?|oz|pounds?|lbs?|grams?|g|"
+    r"milliliters?|ml|kilograms?|kg)(?=[A-Za-z])"
+)
+
+
+def _space_compact_measurements(text: str) -> str:
+    """Repair PDF text runs that omit spaces between amount, unit, and name."""
+    text = _COMPACT_MEASURE_RE.sub(
+        lambda match: f"{match.group('quantity')} {match.group('unit')} ", text
+    )
+    # Some print layouts also join a bare count to a capitalized ingredient.
+    return re.sub(r"(?<=\d)(?=[A-Z])", " ", text)
+
+
 @dataclass
 class DocLine:
     text: str
     bold: bool = False
+    page_number: int | None = None
 
 
 def extract_lines(filename: str, data: bytes) -> list[DocLine]:
@@ -73,8 +90,9 @@ def _clean_pdf_page(text: str) -> str:
 
 
 def _page_lines(page: Any) -> list[DocLine]:
-    """Rebuild visual lines from text positions (one word per line PDFs included)."""
+    """Read PDF lines in visual order, preserving bold title hints when possible."""
     rows: list[tuple[float, list[tuple[str, bool]]]] = []
+    bold_fragments: list[str] = []
 
     def visit(text: str, cm: Any, tm: Any, font: Any, _size: Any) -> None:
         if not text:
@@ -85,13 +103,34 @@ def _page_lines(page: Any) -> list[DocLine]:
             return
         y = tm[4] * cm[1] + tm[5] * cm[3] + cm[5]
         base = str((font or {}).get("/BaseFont", "")).lower()
-        piece = (re.sub(r"\s+", " ", text), "bold" in base or "black" in base)
+        is_bold = "bold" in base or "black" in base
+        if is_bold:
+            bold_fragments.append(re.sub(r"\s+", " ", text).strip())
+        piece = (re.sub(r"\s+", " ", text), is_bold)
         if rows and abs(rows[-1][0] - y) <= 2:
             rows[-1][1].append(piece)
         else:
             rows.append((y, [piece]))
 
     plain = page.extract_text(visitor_text=visit) or ""
+    try:
+        layout = page.extract_text(extraction_mode="layout") or ""
+    except (TypeError, ValueError):
+        layout = ""
+    if layout.strip():
+        bold_words = [
+            re.sub(r"[^a-z0-9]+", "", fragment.lower())
+            for fragment in bold_fragments
+            if len(re.sub(r"[^a-z0-9]+", "", fragment.lower())) >= 4
+        ]
+        out = []
+        for raw_line in layout.splitlines():
+            cleaned = _space_compact_measurements(raw_line.rstrip())
+            normalized = re.sub(r"[^a-z0-9]+", "", cleaned.lower())
+            bold = any(word in normalized for word in bold_words)
+            out.append(DocLine(cleaned, bold))
+        return out
+
     out: list[DocLine] = []
     for _y, pieces in rows:
         text = re.sub(r"\s+", " ", "".join(t for t, _ in pieces)).strip()
@@ -100,13 +139,16 @@ def _page_lines(page: Any) -> list[DocLine]:
         bold = sum(len(t) for t, b in words if b)
         # Starts bold and is mostly bold: "**Title** (from Grandma)" yes, "**Note:** ..." no
         is_bold = words[0][1] and bold >= 0.4 * size
-        out.append(DocLine(text, is_bold))
+        out.append(DocLine(_space_compact_measurements(text), is_bold))
 
     want = re.sub(r"\s+", "", plain)
     got = re.sub(r"\s+", "", "".join(ln.text for ln in out))
     if got != want:
         # Layout callback lost or reordered text; never trade content for layout.
-        return lines_from_text(_clean_pdf_page(plain))
+        return [
+            DocLine(_space_compact_measurements(line.text))
+            for line in lines_from_text(_clean_pdf_page(plain))
+        ]
     return out
 
 
@@ -114,10 +156,13 @@ def _extract_pdf_lines(data: bytes) -> list[DocLine]:
     from pypdf import PdfReader
 
     lines: list[DocLine] = []
-    for page in PdfReader(BytesIO(data)).pages:
-        lines.extend(_page_lines(page))
+    for page_number, page in enumerate(PdfReader(BytesIO(data)).pages, start=1):
+        page_lines = _page_lines(page)
+        for line in page_lines:
+            line.page_number = page_number
+        lines.extend(page_lines)
     filled = [ln for ln in lines if ln.text.strip()]
     if sum(ln.bold for ln in filled) > 0.4 * len(filled):
         # Bold everywhere carries no signal.
-        lines = [DocLine(ln.text) for ln in lines]
+        lines = [DocLine(ln.text, page_number=ln.page_number) for ln in lines]
     return lines

@@ -478,8 +478,20 @@ def _response_text(result: Any) -> str:
 
 def _chat_context(hits: list[SearchHit]) -> str:
     sections = []
-    for hit in hits:
+    for index, hit in enumerate(hits, start=1):
         recipe = hit.recipe
+        page_label = ""
+        if recipe.source_page_start is not None:
+            page_label = (
+                f"pp. {recipe.source_page_start}–{recipe.source_page_end}"
+                if recipe.source_page_end and recipe.source_page_end != recipe.source_page_start
+                else f"p. {recipe.source_page_start}"
+            )
+        source_parts = []
+        if recipe.source_doc:
+            source_parts.append(f"uploaded file: {recipe.source_doc}" + (f", {page_label}" if page_label else ""))
+        if recipe.source_url:
+            source_parts.append(f"original URL: {recipe.source_url}")
         pantry_note = (
             f"Pantry ingredients used: {', '.join(hit.pantry_matches)}"
             if hit.pantry_matches
@@ -489,7 +501,9 @@ def _chat_context(hits: list[SearchHit]) -> str:
             "\n".join(
                 line
                 for line in (
+                    f"[{index}]",
                     f"Recipe: {recipe.title}",
+                    "Citation details: " + ("; ".join(source_parts) if source_parts else "no source metadata recorded"),
                     pantry_note,
                     f"Cuisine: {recipe.cuisine or 'unspecified'}",
                     f"Total time: {recipe.total_time_minutes or 'unspecified'} minutes",
@@ -543,8 +557,9 @@ def answer_chat(user_id: str, message: str, *, limit: int = 4) -> ChatResponse:
                     "recipe context provided below. Recommend the best matches for the "
                     "user's request. Do not invent ingredients, steps, or times that "
                     "aren't in the context. If the context doesn't support the request, "
-                    "say so and offer the closest option. Keep the answer concise and "
-                    "name the recipes you used."
+                    "say so and offer the closest option. Keep the answer concise, "
+                    "name the recipes you used, and cite them with the matching [N] "
+                    "marker. Never invent a source URL, filename, or page number."
                 )
             ),
             HumanMessage(
@@ -639,7 +654,8 @@ def recommend(user_id: str, message: str, filters: SearchRequest, *, limit: int 
         SystemMessage(content=(
             "You are Thyme, a concise recipe assistant. Recommend the single best recipe from the supplied candidates, explaining why it fits. "
             "Use only the supplied recipe data; never invent ingredients, times, or steps. If none fit perfectly, say what tradeoff the best option makes. "
-            "When relevant, favor recipes that use ingredients in the user's pantry, but treat pantry items as helpful context rather than requirements."
+                "When relevant, favor recipes that use ingredients in the user's pantry, but treat pantry items as helpful context rather than requirements. "
+                "Cite every recipe recommendation with its matching [N] marker. Use only the exact citation details supplied for that source; never invent a filename, page, or URL."
         )),
         HumanMessage(content=f"Recent conversation:\n{json.dumps(earlier_turns, ensure_ascii=False)}\n\nCurrent user request: {message}\nCurrent pantry: {json.dumps(pantry_items, ensure_ascii=False)}\n\nFiltered recipe candidates:\n{_chat_context(matches)}"),
     ])

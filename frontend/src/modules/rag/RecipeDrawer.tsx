@@ -277,6 +277,14 @@ export function RecipeDrawer({
       setEditError(`Choose or resolve “${unresolved.name.trim()}” from the ingredient database before saving.`);
       return;
     }
+    const unresolvedAlt = editDraft.ingredients
+      .flatMap((ingredient) => ingredient.alternatives)
+      .find((alt) => alt.name.trim() && !alt.ingredient_id);
+    if (unresolvedAlt) {
+      setEditBusy(false);
+      setEditError(`Choose or resolve alternative “${unresolvedAlt.name.trim()}” from the ingredient database before saving.`);
+      return;
+    }
     const ingredients = editDraft.ingredients
       .map((ing) => ({
         name: ing.name.trim(),
@@ -286,7 +294,7 @@ export function RecipeDrawer({
         alternate_quantity: ing.alternate_quantity.trim() || null,
         alternate_unit: ing.alternate_unit.trim() || null,
         preparation: ing.preparation.trim() || null,
-        alternatives: ing.alternatives,
+        alternatives: ing.alternatives.filter((alt) => alt.name.trim()),
         category: null,
       }))
       .filter((ing) => ing.name);
@@ -598,6 +606,12 @@ export function RecipeDrawer({
                             ...ing,
                             name: value.name,
                             ingredient_id: value.ingredient_id,
+                            // An AI resolve parses quantity/unit/notes out of whatever was
+                            // typed into this one field — fill them in, but never overwrite
+                            // something already entered in its own field.
+                            quantity: ing.quantity.trim() || value.quantity || ing.quantity,
+                            unit: ing.unit.trim() || value.unit || ing.unit,
+                            preparation: ing.preparation.trim() || value.preparation || ing.preparation,
                           };
                           setDraft({ ...draft, ingredients });
                         }}
@@ -617,6 +631,110 @@ export function RecipeDrawer({
                       >
                         ×
                       </button>
+                      <div className="recipe-edit-note">
+                        <input
+                          placeholder="Notes (e.g. minced, divided, for garnish)"
+                          aria-label={`Notes for ${ing.name || "ingredient"}`}
+                          value={ing.preparation}
+                          disabled={editBusy}
+                          onChange={(e) => {
+                            const ingredients = [...draft.ingredients];
+                            ingredients[idx] = { ...ing, preparation: e.target.value };
+                            setDraft({ ...draft, ingredients });
+                          }}
+                        />
+                      </div>
+                      <div className="recipe-edit-alternatives">
+                        <div className="recipe-edit-alt-head">
+                          <span>Swap options</span>
+                          <button
+                            type="button"
+                            className="text-btn"
+                            disabled={editBusy}
+                            onClick={() => {
+                              const ingredients = [...draft.ingredients];
+                              ingredients[idx] = {
+                                ...ing,
+                                alternatives: [
+                                  ...ing.alternatives,
+                                  { name: "", ingredient_id: null, quantity: null, unit: null },
+                                ],
+                              };
+                              setDraft({ ...draft, ingredients });
+                            }}
+                          >
+                            + Add alternative
+                          </button>
+                        </div>
+                        {ing.alternatives.length > 0 ? (
+                          <ul className="recipe-edit-alt-list">
+                            {ing.alternatives.map((alt, altIdx) => (
+                              <li key={`alt-${idx}-${altIdx}`} className="recipe-edit-alternative">
+                                <input
+                                  className="recipe-edit-qty"
+                                  placeholder="Qty"
+                                  value={alt.quantity || ""}
+                                  disabled={editBusy}
+                                  onChange={(e) => {
+                                    const ingredients = [...draft.ingredients];
+                                    const alternatives = [...ing.alternatives];
+                                    alternatives[altIdx] = { ...alt, quantity: e.target.value || null };
+                                    ingredients[idx] = { ...ing, alternatives };
+                                    setDraft({ ...draft, ingredients });
+                                  }}
+                                />
+                                <input
+                                  className="recipe-edit-unit"
+                                  placeholder="Unit"
+                                  value={alt.unit || ""}
+                                  disabled={editBusy}
+                                  onChange={(e) => {
+                                    const ingredients = [...draft.ingredients];
+                                    const alternatives = [...ing.alternatives];
+                                    alternatives[altIdx] = { ...alt, unit: e.target.value || null };
+                                    ingredients[idx] = { ...ing, alternatives };
+                                    setDraft({ ...draft, ingredients });
+                                  }}
+                                />
+                                <RecipeIngredientSelect
+                                  value={{ name: alt.name, ingredient_id: alt.ingredient_id }}
+                                  options={ingredientOptions}
+                                  disabled={editBusy}
+                                  onChange={(value) => {
+                                    const ingredients = [...draft.ingredients];
+                                    const alternatives = [...ing.alternatives];
+                                    alternatives[altIdx] = {
+                                      ...alt,
+                                      name: value.name,
+                                      ingredient_id: value.ingredient_id,
+                                      quantity: (alt.quantity || "").trim() ? alt.quantity : value.quantity || alt.quantity,
+                                      unit: (alt.unit || "").trim() ? alt.unit : value.unit || alt.unit,
+                                    };
+                                    ingredients[idx] = { ...ing, alternatives };
+                                    setDraft({ ...draft, ingredients });
+                                  }}
+                                />
+                                <button
+                                  type="button"
+                                  className="text-btn danger"
+                                  aria-label={`Remove alternative ${alt.name || ""}`.trim()}
+                                  disabled={editBusy}
+                                  onClick={() => {
+                                    const ingredients = [...draft.ingredients];
+                                    ingredients[idx] = {
+                                      ...ing,
+                                      alternatives: ing.alternatives.filter((_, i) => i !== altIdx),
+                                    };
+                                    setDraft({ ...draft, ingredients });
+                                  }}
+                                >
+                                  ×
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
+                      </div>
                     </li>
                   ))}
                 </ul>
@@ -860,28 +978,23 @@ export function RecipeDrawer({
                   </button>
                   {sourceOpen ? (
                     <div className="cook-source-details">
+                      {active.source_doc ? (
+                        <p className="recipe-source-origin">
+                          Uploaded from {active.source_doc}
+                          {active.source_page_start ? active.source_page_end && active.source_page_end !== active.source_page_start
+                            ? ` · pages ${active.source_page_start}–${active.source_page_end}`
+                            : ` · page ${active.source_page_start}` : ""}
+                        </p>
+                      ) : null}
                       {active.source_url ? (
                         <p>
-                          <a href={active.source_url} target="_blank" rel="noreferrer">
-                            {active.source_url}
+                          <a href={active.source_url} target="_blank" rel="noopener noreferrer">
+                            Original source ↗
                           </a>
                         </p>
-                      ) : (
-                        <>
-                          <p className="recipe-source-origin">
-                            {active.source_doc === "paste.txt"
-                              ? "Pasted text"
-                              : active.source_doc
-                                ? `Extracted from ${active.source_doc}`
-                                : "Imported text"}
-                          </p>
-                          {active.raw_text?.trim() ? (
-                            <pre className="raw-recipe cook-source">
-                              {active.raw_text}
-                            </pre>
-                          ) : null}
-                        </>
-                      )}
+                      ) : null}
+                      {!active.source_doc && !active.source_url ? <p className="recipe-source-origin">Imported text</p> : null}
+                      {active.raw_text?.trim() ? <pre className="raw-recipe cook-source">{active.raw_text}</pre> : null}
                     </div>
                   ) : null}
                 </section>

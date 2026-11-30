@@ -1291,6 +1291,10 @@ h1 {
 .chat-turn { display: flex; flex-direction: column; gap: .7rem; }
 .chat-turn-user { align-items: flex-end; }
 .chat-bubble { max-width: min(88%, 42rem); padding: .85rem 1rem; border: 1px solid var(--line); border-radius: 18px 18px 18px 5px; background: var(--panel-soft); line-height: 1.6; white-space: pre-wrap; }
+.chat-citations { display:grid; gap:.4rem; width:min(88%,42rem); margin:-.3rem 0 0; padding-left:0; list-style:none; color:var(--muted); font-size:.78rem; }
+.chat-citations li { display:flex; flex-wrap:wrap; align-items:center; gap:.3rem .55rem; }
+.chat-citation-number { color:var(--leaf-deep); font-weight:800; }
+.chat-citations a { color:var(--leaf-deep); font-weight:700; }
 .chat-turn-user .chat-bubble { border-color: transparent; border-radius: 18px 18px 5px 18px; background: var(--leaf); color: var(--btn-fg); }
 .chat-recommendations { width: min(100%, 42rem); display: grid; gap: .6rem; }
 .recommendation-label { margin: 0; color: var(--muted); font-size: .77rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
@@ -1312,7 +1316,7 @@ h1 {
 .send-recipe-btn:disabled { opacity: .5; cursor: not-allowed; }
 .advanced-filters { display: grid; gap: .8rem; margin-top: .55rem; padding: 1rem .5rem .35rem; border-top: 1px solid var(--line); }
 .advanced-filters label, .recipe-review-card label { display: grid; gap: .35rem; color: var(--muted); font-size: .84rem; font-weight: 600; }
-.advanced-filters input:not([type="checkbox"]), .advanced-filters select, .recipe-review-card input, .recipe-import-text { width: 100%; padding: .65rem .75rem; border: 1px solid var(--line); border-radius: 10px; background: var(--input-bg); color: var(--ink); font: inherit; font-weight: 400; }
+.advanced-filters input:not([type="checkbox"]), .advanced-filters select, .recipe-review-card input, .recipe-review-card select, .recipe-review-card textarea, .recipe-import-text { width: 100%; padding: .65rem .75rem; border: 1px solid var(--line); border-radius: 10px; background: var(--input-bg); color: var(--ink); font: inherit; font-weight: 400; }
 .web-search-toggle { display: flex; align-items: center; gap: .4rem; padding: .5rem .65rem; border-radius: 9px; color: var(--leaf-deep); font: inherit; font-size: .82rem; font-weight: 600; cursor: pointer; }
 .web-search-toggle:hover { background: var(--panel-soft); }
 .web-search-toggle input { accent-color: var(--leaf-deep); width: 1rem; height: 1rem; cursor: pointer; }
@@ -1367,6 +1371,23 @@ h1 {
 .import-review-count { margin: 0 0 .8rem; color: var(--leaf-deep); font-size: .85rem; font-weight: 700; }
 .import-review-count span { float: right; color: var(--muted); font-weight: 500; }
 .recipe-review-card { display: grid; gap: .9rem; padding: 1rem; border: 1px solid var(--line); border-radius: 15px; background: var(--panel-soft); }
+.import-recipe-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; }
+.import-recipe-tags { grid-column: 1 / -1; }
+.import-review-section { display: grid; gap: .65rem; padding-top: .85rem; border-top: 1px solid var(--line); }
+.import-review-section-head { display: flex; align-items: center; justify-content: space-between; gap: .7rem; }
+.import-review-section-head h3 { margin: 0; color: var(--ink); font-family: var(--font-display); font-size: 1.15rem; }
+.import-ingredient-list { display: grid; gap: .55rem; }
+.import-ingredient-row { display: grid; grid-template-columns: 5rem 6rem minmax(10rem, 1.2fr) minmax(9rem, 1fr) auto; align-items: start; gap: .5rem; }
+.import-ingredient-row .recipe-ingredient-picker { min-width: 0; }
+.import-ingredient-row .recipe-ingredient-picker input { min-height: 2.75rem; }
+.import-ingredient-row > button, .import-step-list > li > button { align-self: center; }
+.import-step-list { display: grid; gap: .55rem; margin: 0; padding: 0; list-style: none; }
+.import-step-list > li { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr) auto; align-items: start; gap: .5rem; }
+.import-step-list > li > span { padding-top: .7rem; color: var(--muted); font-weight: 700; }
+.import-review-empty { margin: 0; color: var(--muted); font-size: .84rem; }
+.import-original-text { padding-top: .75rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .85rem; }
+.import-original-text summary { cursor: pointer; font-weight: 600; }
+.import-original-text textarea { margin-top: .65rem; }
 .import-success { padding: 2rem 1rem; text-align: center; }
 .import-success > span { display: inline-grid; place-items: center; width: 2.6rem; height: 2.6rem; border-radius: 50%; background: var(--leaf); color: var(--btn-fg); }
 .import-success .primary-link-btn { display: inline-flex; margin-top: .5rem; }
@@ -1377,6 +1398,10 @@ h1 {
 
 @media (max-width: 680px) {
   .find-heading { flex-direction: column; }
+  .import-recipe-fields { grid-template-columns: 1fr; }
+  .import-recipe-tags { grid-column: auto; }
+  .import-ingredient-row { grid-template-columns: 4rem 5rem minmax(0, 1fr) auto; }
+  .import-ingredient-row > input[placeholder="Preparation (optional)"] { grid-column: 1 / 4; }
   .chat-thread { max-height: 48vh; padding: 1rem 0; }
   .chat-bubble { max-width: 94%; }
   .import-source-grid { grid-template-columns: 1fr; }
@@ -2306,6 +2331,49 @@ h1 {
 }
 
 .recipe-edit-ingredient {
+  display: grid;
+  grid-template-columns: 4.5rem 4.5rem minmax(0, 1fr) auto;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.recipe-edit-note {
+  grid-column: 1 / -1;
+}
+
+.recipe-edit-note input {
+  width: 100%;
+  font-size: 0.85rem;
+}
+
+.recipe-edit-alternatives {
+  grid-column: 1 / -1;
+  border-top: 1px dashed var(--line);
+  padding-top: 0.4rem;
+  margin-top: 0.15rem;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.recipe-edit-alt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.recipe-edit-alt-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.recipe-edit-alternative {
   display: grid;
   grid-template-columns: 4.5rem 4.5rem minmax(0, 1fr) auto;
   gap: 0.4rem;
@@ -3490,6 +3558,62 @@ h1 {
   overflow-wrap: anywhere;
   line-height: 1.6;
   font-size: 0.95rem;
+}
+
+.thyme-chat-message.user .thyme-chat-message-content {
+  white-space: pre-wrap;
+}
+
+.thyme-chat-message.assistant .thyme-chat-message-content {
+  white-space: normal;
+}
+
+.thyme-chat-message-content > *:first-child {
+  margin-top: 0;
+}
+
+.thyme-chat-message-content > *:last-child {
+  margin-bottom: 0;
+}
+
+.thyme-chat-message-content p,
+.thyme-chat-message-content ul,
+.thyme-chat-message-content ol,
+.thyme-chat-message-content blockquote {
+  margin: 0.5em 0;
+}
+
+.thyme-chat-message-content ul,
+.thyme-chat-message-content ol {
+  padding-left: 1.4em;
+}
+
+.thyme-chat-message-content li {
+  margin: 0.2em 0;
+}
+
+.thyme-chat-message-content code {
+  background: rgba(128, 128, 128, 0.15);
+  border-radius: 4px;
+  padding: 0.1em 0.35em;
+  font-size: 0.9em;
+}
+
+.thyme-chat-message-content pre {
+  background: rgba(128, 128, 128, 0.15);
+  border-radius: 8px;
+  padding: 0.75em;
+  overflow-x: auto;
+}
+
+.thyme-chat-message-content pre code {
+  background: none;
+  padding: 0;
+}
+
+.thyme-chat-message-content a {
+  color: inherit;
+  text-decoration: underline;
 }
 
 /* Structured meal plan */

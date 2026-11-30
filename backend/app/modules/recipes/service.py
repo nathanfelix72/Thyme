@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+import re
 from datetime import datetime, timezone
 from typing import Any, Callable
 
@@ -22,6 +23,7 @@ from app.modules.recipes.schemas import (
 from app.modules.recipes.store import RecipeStore, get_recipe_store
 
 ProgressFn = Callable[[dict[str, Any]], None] | None
+_SOURCE_URL_RE = re.compile(r"https?://[^\s<>\]\[(){}]+", re.IGNORECASE)
 
 
 def _now() -> str:
@@ -42,6 +44,42 @@ def _require_ingredient_refs(recipes: list[Recipe]) -> None:
                     raise ValueError(
                         f"Alternative '{alternative.name}' must exist in the ingredient database before saving."
                     )
+
+
+def _source_url_from_text(text: str) -> str | None:
+    """Find a printed original source URL in an uploaded document segment."""
+    match = _SOURCE_URL_RE.search(text)
+    if not match:
+        return None
+    return match.group(0).rstrip(".,;:")
+
+
+def _backfill_segment_pages(segment: RecipeSegment, lines: list[Any]) -> None:
+    """Recover page ranges when a fallback segmenter did not retain line spans."""
+    if segment.source_page_start is not None:
+        return
+    full_text = "\n".join(line.text for line in lines)
+    excerpt = segment.raw_text.strip()
+    start = full_text.find(excerpt) if excerpt else -1
+    if start < 0:
+        title = segment.title.strip().casefold()
+        start = next(
+            (full_text.find(line.text) for line in lines if title and title in line.text.casefold()),
+            -1,
+        )
+    if start < 0:
+        return
+    end = start + (len(excerpt) if excerpt else len(segment.title))
+    offsets: list[tuple[int, int, int | None]] = []
+    cursor = 0
+    for line in lines:
+        line_end = cursor + len(line.text)
+        offsets.append((cursor, line_end, line.page_number))
+        cursor = line_end + 1
+    pages = [page for left, right, page in offsets if page is not None and left <= end and right >= start]
+    if pages:
+        segment.source_page_start = min(pages)
+        segment.source_page_end = max(pages)
 
 
 def _from_segment(
@@ -73,6 +111,8 @@ def _from_segment(
         steps=list(meta.steps),
         source_url=source_url,
         source_doc=source_doc,
+        source_page_start=segment.source_page_start,
+        source_page_end=segment.source_page_end,
         created_at=stamp,
         updated_at=stamp,
     )
@@ -113,6 +153,9 @@ def ingest_upload(
     pairs = normalize_document(
         user_id, text, lines=lines, hint=filename, on_progress=on_progress
     )
+    for segment, _meta in pairs:
+        _backfill_segment_pages(segment, lines)
+    document_source_url = _source_url_from_text(text) if len(pairs) == 1 else None
     recipes = [
         _from_segment(
             user_id,
@@ -120,6 +163,7 @@ def ingest_upload(
             meta,
             source="upload",
             source_doc=filename,
+            source_url=_source_url_from_text(seg.raw_text) or document_source_url,
         )
         for seg, meta in pairs
     ]

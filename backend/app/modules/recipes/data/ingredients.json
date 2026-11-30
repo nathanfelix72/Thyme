@@ -5395,6 +5395,20 @@
     "vegetarian": true
   },
   {
+    "id": "balsamic_vinegar",
+    "aliases": [
+      "balsamic vinegar",
+      "balsamic"
+    ],
+    "allergens": [],
+    "pantry_staple": true,
+    "substitutes": [],
+    "category": "condiment",
+    "status": null,
+    "vegan": true,
+    "vegetarian": true
+  },
+  {
     "id": "worcestershire_sauce",
     "aliases": [
       "worcestershire sauce",

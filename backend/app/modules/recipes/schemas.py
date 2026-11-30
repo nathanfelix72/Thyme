@@ -59,6 +59,8 @@ class Recipe(BaseModel):
     steps: list[str] = Field(default_factory=list)
     source_url: str | None = None
     source_doc: str | None = None
+    source_page_start: int | None = None
+    source_page_end: int | None = None
     created_at: str = Field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat()
     )
@@ -105,6 +107,8 @@ class Recipe(BaseModel):
             preview=preview,
             source_doc=self.source_doc,
             source_url=self.source_url,
+            source_page_start=self.source_page_start,
+            source_page_end=self.source_page_end,
         )
 
 
@@ -120,6 +124,8 @@ class RecipeSummary(BaseModel):
     preview: str = ""
     source_doc: str | None = None
     source_url: str | None = None
+    source_page_start: int | None = None
+    source_page_end: int | None = None
 
 
 class RecipeSegment(BaseModel):
@@ -129,6 +135,8 @@ class RecipeSegment(BaseModel):
     raw_text: str
     ingredient_lines: list[str] = Field(default_factory=list)
     step_lines: list[str] = Field(default_factory=list)
+    source_page_start: int | None = None
+    source_page_end: int | None = None
 
 
 class RecipeLocator(BaseModel):
