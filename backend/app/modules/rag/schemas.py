@@ -11,6 +11,7 @@ from app.modules.recipes.schemas import Difficulty, Recipe
 
 class SearchRequest(BaseModel):
     include_ingredients: list[str] = Field(default_factory=list)
+    require_pantry_match: bool = False
     exclude_ingredients: list[str] = Field(default_factory=list)
     include_ingredient_ids: list[str] = Field(default_factory=list)
     exclude_ingredient_ids: list[str] = Field(default_factory=list)
@@ -35,6 +36,7 @@ class SearchHit(BaseModel):
     score: float
     reason: str
     origin: Literal["local", "web"] = "local"
+    pantry_matches: list[str] = Field(default_factory=list)
 
 
 class SearchResponse(BaseModel):

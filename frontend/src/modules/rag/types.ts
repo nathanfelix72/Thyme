@@ -62,6 +62,7 @@ export type SearchHit = {
   score: number;
   reason: string;
   origin: "local" | "web";
+  pantry_matches: string[];
 };
 
 export type ActivityEvent = {

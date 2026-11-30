@@ -61,6 +61,8 @@ To resolve those automatically, use **Library → Resolve ingredient gaps**, opt
 
 The ingredients table lives in Mongo once you're running it, auto-seeded from `backend/app/modules/recipes/data/ingredients.json` on first use. If you clean it up, write the current table back to that same file and commit it, so teammates get the improved version instead of re-seeding from scratch.
 
+Add ingredients you have on hand under **Pantry**. In Find, **Advanced filters** can require a recipe to use at least one pantry item; pantry matches also receive a small ranking boost. The Pantry page is the shared source for manual entries and chat updates.
+
 ## Tests
 
 ```bash

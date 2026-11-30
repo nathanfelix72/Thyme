@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from difflib import SequenceMatcher
 import json
 import re
+from difflib import SequenceMatcher
 from typing import Any, Callable
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -12,6 +12,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from app.modules.rag.index import index_recipe, search_recipes
 from app.modules.rag.schemas import ChatResponse, RecommendResponse, SearchHit, SearchRequest, SearchResponse
 from app.modules.rag.web_search import build_web_query, tavily_extract_recipe_pages, tavily_search
+from app.modules.recipes.ingredients import load_ingredient_table, resolve_ingredient_id
 from app.modules.recipes.schemas import Recipe
 from app.modules.recipes.service import (
     get_recipe,
@@ -25,10 +26,70 @@ from app.modules import pantry as pantry_store
 ProgressFn = Callable[[dict[str, Any]], None] | None
 
 _FUZZY_RATIO = 0.78
+_INGREDIENT_ALIASES = {
+    "garbanzo bean": "chickpea",
+    "green onion": "scallion",
+    "spring onion": "scallion",
+}
 
 
 def _norm(s: str) -> str:
     return "".join(ch for ch in s.lower() if ch.isalnum() or ch.isspace()).strip()
+
+
+def _ingredient_tokens(value: str) -> list[str]:
+    words = re.findall(r"[a-z0-9]+", value.lower())
+    normalized: list[str] = []
+    for word in words:
+        if len(word) > 4 and word.endswith("ies"):
+            word = word[:-3] + "y"
+        elif len(word) > 4 and word.endswith(("ches", "shes", "xes", "zes", "oes")):
+            word = word[:-2]
+        elif len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
+            word = word[:-1]
+        normalized.append(word)
+    phrase = " ".join(normalized)
+    for alias, canonical in _INGREDIENT_ALIASES.items():
+        phrase = phrase.replace(alias, canonical)
+    return phrase.split()
+
+
+def _ingredient_matches(left: str, right: str) -> bool:
+    left_words = _ingredient_tokens(left)
+    right_words = _ingredient_tokens(right)
+    if not left_words or not right_words:
+        return False
+    if len(left_words) == 1 or len(right_words) == 1:
+        return left_words == right_words
+    return any(
+        right_words[index:index + len(left_words)] == left_words
+        for index in range(len(right_words) - len(left_words) + 1)
+    ) or any(
+        left_words[index:index + len(right_words)] == right_words
+        for index in range(len(left_words) - len(right_words) + 1)
+    )
+
+
+def _pantry_coverage(
+    recipe: Recipe,
+    pantry_items: list[dict],
+    pantry_ids: dict[str, str | None],
+) -> list[str]:
+    recipe_ids = set(recipe.ingredient_ids)
+    recipe_names = [
+        ingredient.name for ingredient in recipe.ingredients if ingredient.name.strip()
+    ] + [name for name in recipe.ingredient_keywords if name.strip()]
+    matches: list[str] = []
+    for item in pantry_items:
+        name = str(item.get("name", "")).strip()
+        if not name:
+            continue
+        ingredient_id = pantry_ids.get(name.casefold())
+        if (ingredient_id and ingredient_id in recipe_ids) or any(
+            _ingredient_matches(name, recipe_name) for recipe_name in recipe_names
+        ):
+            matches.append(name)
+    return list(dict.fromkeys(matches))
 
 
 def _fuzzy_in_blob(needle: str, blob: str) -> bool:
@@ -133,6 +194,8 @@ def _reject_reason(
     include_ids: list[str] | None = None,
     exclude_ids: list[str] | None = None,
     allergies: list[str] | None = None,
+    pantry_matches: list[str] | None = None,
+    require_pantry_match: bool = False,
 ) -> str | None:
     blob = recipe.filter_blob()
     recipe_ingredient_ids = set(recipe.ingredient_ids)
@@ -145,6 +208,8 @@ def _reject_reason(
     hit_allergens = set(allergies or []) & set(recipe.allergens)
     if hit_allergens:
         return f"contains allergen {', '.join(sorted(hit_allergens))}"
+    if require_pantry_match and not pantry_matches:
+        return "does not use an ingredient from your pantry"
     for item in include:
         if not _fuzzy_in_blob(_norm(item), blob):
             return f"missing “{item}”"
@@ -175,6 +240,15 @@ def search(
     user_settings = get_store().get(user_id)
     excludes = _merge_excludes(user_settings.always_exclude_ingredients, req.exclude_ingredients)
     allergies = user_settings.allergies or []
+    pantry_items = pantry_store.list_items(user_id)
+    ingredient_table = load_ingredient_table() if pantry_items else {}
+    pantry_ids = {
+        str(item.get("name", "")).strip().casefold(): resolve_ingredient_id(
+            str(item.get("name", "")), ingredient_table
+        )
+        for item in pantry_items
+        if str(item.get("name", "")).strip()
+    }
     semantic_q = _build_semantic_query(req)
     local_results: list[SearchHit] = []
     seen: set[str] = set()
@@ -194,7 +268,10 @@ def search(
         hits = search_recipes(
             user_id,
             query=semantic_q,
-            n_results=max(req.limit * 3, 24),
+            n_results=max(
+                req.limit * (5 if pantry_items else 3),
+                40 if pantry_items else 24,
+            ),
             difficulty=req.difficulty,
             cuisine=req.cuisine,
         )
@@ -202,9 +279,11 @@ def search(
             recipe = store.get(user_id, hit["recipe_id"])
             if not recipe:
                 continue
+            pantry_matches = _pantry_coverage(recipe, pantry_items, pantry_ids)
             why = _reject_reason(
                 recipe, req.include_ingredients, excludes, req.max_time_minutes,
                 req.include_ingredient_ids, req.exclude_ingredient_ids, allergies,
+                pantry_matches, req.require_pantry_match,
             )
             if why or not _passes_tags(recipe, req.tags):
                 note(
@@ -217,12 +296,17 @@ def search(
                 )
                 continue
             seen.add(recipe.recipe_id)
+            score = min(
+                1.0,
+                float(hit["score"]) + min(0.10, 0.025 * len(pantry_matches)),
+            )
             local_results.append(
                 SearchHit(
                     recipe=recipe,
-                    score=float(hit["score"]),
-                    reason=_reason(recipe, float(hit["score"]), "local"),
+                    score=score,
+                    reason=_reason(recipe, score, "local"),
                     origin="local",
+                    pantry_matches=pantry_matches,
                 )
             )
         local_results = sorted(
@@ -308,9 +392,11 @@ def search(
                 user_id, snippets, on_progress=progress
             )
             for recipe in candidates:
+                pantry_matches = _pantry_coverage(recipe, pantry_items, pantry_ids)
                 why = _reject_reason(
                     recipe, req.include_ingredients, excludes, req.max_time_minutes,
                     req.include_ingredient_ids, req.exclude_ingredient_ids, allergies,
+                    pantry_matches, req.require_pantry_match,
                 )
                 if why or not _passes_tags(recipe, req.tags):
                     note(
@@ -325,6 +411,7 @@ def search(
                 if recipe.recipe_id in seen:
                     continue
                 score = max(0.4, 0.92 - len(web_results) * 0.07)
+                score = min(1.0, score + min(0.10, 0.025 * len(pantry_matches)))
                 seen.add(recipe.recipe_id)
                 web_results.append(
                     SearchHit(
@@ -332,6 +419,7 @@ def search(
                         score=score,
                         reason=_reason(recipe, score, "web"),
                         origin="web",
+                        pantry_matches=pantry_matches,
                     )
                 )
             web_previews = len(web_results)
@@ -404,17 +492,25 @@ def _chat_context(hits: list[SearchHit]) -> str:
             source_parts.append(f"uploaded file: {recipe.source_doc}" + (f", {page_label}" if page_label else ""))
         if recipe.source_url:
             source_parts.append(f"original URL: {recipe.source_url}")
+        pantry_note = (
+            f"Pantry ingredients used: {', '.join(hit.pantry_matches)}"
+            if hit.pantry_matches
+            else ""
+        )
         sections.append(
             "\n".join(
-                (
+                line
+                for line in (
                     f"[{index}]",
                     f"Recipe: {recipe.title}",
                     "Citation details: " + ("; ".join(source_parts) if source_parts else "no source metadata recorded"),
+                    pantry_note,
                     f"Cuisine: {recipe.cuisine or 'unspecified'}",
                     f"Total time: {recipe.total_time_minutes or 'unspecified'} minutes",
                     f"Servings: {recipe.servings or 'unspecified'}",
                     f"Full recipe:\n{recipe.raw_text}",
                 )
+                if line
             )
         )
     return "\n\n---\n\n".join(sections)
