@@ -127,6 +127,8 @@ class RecipeSegment(BaseModel):
 
     title: str
     raw_text: str
+    ingredient_lines: list[str] = Field(default_factory=list)
+    step_lines: list[str] = Field(default_factory=list)
 
 
 class RecipeLocator(BaseModel):

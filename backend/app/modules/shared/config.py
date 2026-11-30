@@ -29,6 +29,7 @@ ALLOW_ANON = os.getenv("THYME_ALLOW_ANON", "false").lower() in {"1", "true", "ye
 # Local laptop testing (same as 590R-AI labs)
 OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:7b")
+OLLAMA_NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX", "8192"))
 
 # Optional Fernet key for encrypting BYOK secrets at rest
 THYME_SECRETS_KEY = os.getenv("THYME_SECRETS_KEY", "")

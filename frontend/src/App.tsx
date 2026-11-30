@@ -23,7 +23,7 @@ export default function App() {
         <Route path="/library" element={<LibraryPage />} />
         <Route path="/upload" element={<UploadPage />} />
         <Route path="/plan" element={<CalendarPage />} />
-        <Route path="/calendar-integrations" element={<CalendarPage integrationsOnly />} />
+        <Route path="/calendar-integrations" element={<Navigate to="/plan" replace />} />
         <Route path="/shop" element={<ShopPage />} />
         <Route path="/budget" element={<BudgetPage />} />
         <Route path="/ai-settings" element={<AiSettings />} />

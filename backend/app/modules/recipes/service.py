@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from app.modules.recipes.extract import extract_text
+from app.modules.recipes.extract import extract_lines
 from app.modules.recipes.normalize import (
     _resolve_web_ingredients,
     normalize_document,
@@ -82,7 +82,8 @@ def ingest_upload(
                 "percent": 5,
             }
         )
-    text = extract_text(filename, data)
+    lines = extract_lines(filename, data)
+    text = "\n".join(ln.text for ln in lines)
     if not text.strip():
         return []
     if on_progress:
@@ -95,7 +96,7 @@ def ingest_upload(
         )
 
     pairs = normalize_document(
-        user_id, text, hint=filename, on_progress=on_progress
+        user_id, text, lines=lines, hint=filename, on_progress=on_progress
     )
     recipes = [
         _from_segment(
