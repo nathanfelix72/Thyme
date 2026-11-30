@@ -61,6 +61,8 @@ To resolve those automatically, use **Library → Resolve ingredient gaps**, opt
 
 The ingredients table lives in Mongo once you're running it, auto-seeded from `backend/app/modules/recipes/data/ingredients.json` on first use. If you clean it up, write the current table back to that same file and commit it, so teammates get the improved version instead of re-seeding from scratch.
 
+On **Find**, add ingredients to **Advanced filters → My pantry**. Thyme saves the list to your account, uses it to rank recipe matches, and can optionally require recipes to use at least one pantry ingredient.
+
 ## Tests
 
 ```bash

@@ -96,11 +96,17 @@ def _passes_tags(recipe: Recipe, tags: list[str]) -> bool:
     return True
 
 
-def _build_semantic_query(req: SearchRequest) -> str:
+def _build_semantic_query(req: SearchRequest, pantry_ids: list[str]) -> str:
+    pantry_hint = ""
+    if pantry_ids:
+        pantry_hint = "Pantry ingredients: " + ", ".join(
+            item.replace("_", " ") for item in pantry_ids
+        )
     if req.query and req.query.strip():
-        return req.query.strip()
+        return ". ".join(part for part in (req.query.strip(), pantry_hint) if part)
     parts: list[str] = []
     parts.extend(req.include_ingredients)
+    parts.extend(item.replace("_", " ") for item in pantry_ids)
     if req.cuisine:
         parts.append(req.cuisine)
     if req.difficulty:
@@ -129,6 +135,8 @@ def _reject_reason(
     max_time: int | None,
     include_ids: list[str] | None = None,
     exclude_ids: list[str] | None = None,
+    pantry_ids: list[str] | None = None,
+    require_pantry_match: bool = False,
 ) -> str | None:
     blob = recipe.filter_blob()
     recipe_ingredient_ids = set(recipe.ingredient_ids)
@@ -138,6 +146,12 @@ def _reject_reason(
     for ingredient_id in exclude_ids or []:
         if ingredient_id in recipe_ingredient_ids:
             return f"contains ingredient {ingredient_id.replace('_', ' ')}"
+    if (
+        require_pantry_match
+        and pantry_ids
+        and not recipe_ingredient_ids.intersection(pantry_ids)
+    ):
+        return "does not use an ingredient from your pantry"
     for item in include:
         if not _fuzzy_in_blob(_norm(item), blob):
             return f"missing “{item}”"
@@ -166,7 +180,16 @@ def search(
 
     store = get_recipe_store()
     excludes = _merge_excludes(user_id, req.exclude_ingredients)
-    semantic_q = _build_semantic_query(req)
+    saved_pantry = get_store().get(user_id).pantry_ingredient_ids or []
+    pantry_ids = (
+        req.pantry_ingredient_ids
+        if req.pantry_ingredient_ids is not None
+        else saved_pantry
+    )
+    pantry_ids = list(
+        dict.fromkeys(item.strip() for item in pantry_ids if item and item.strip())
+    )[:100]
+    semantic_q = _build_semantic_query(req, pantry_ids)
     local_results: list[SearchHit] = []
     seen: set[str] = set()
     activity: list[dict[str, Any]] = []
@@ -196,6 +219,7 @@ def search(
             why = _reject_reason(
                 recipe, req.include_ingredients, excludes, req.max_time_minutes,
                 req.include_ingredient_ids, req.exclude_ingredient_ids,
+                pantry_ids, req.require_pantry_match,
             )
             if why or not _passes_tags(recipe, req.tags):
                 note(
@@ -208,12 +232,21 @@ def search(
                 )
                 continue
             seen.add(recipe.recipe_id)
+            recipe_ingredient_ids = set(recipe.ingredient_ids)
+            pantry_matches = [
+                item for item in pantry_ids if item in recipe_ingredient_ids
+            ]
+            score = min(
+                1.0,
+                float(hit["score"]) + min(0.08, 0.025 * len(pantry_matches)),
+            )
             local_results.append(
                 SearchHit(
                     recipe=recipe,
-                    score=float(hit["score"]),
-                    reason=_reason(recipe, float(hit["score"]), "local"),
+                    score=score,
+                    reason=_reason(recipe, score, "local"),
                     origin="local",
+                    pantry_matches=pantry_matches,
                 )
             )
         local_results = sorted(
@@ -235,7 +268,10 @@ def search(
     if req.include_web:
         web_query = build_web_query(
             query=req.query,
-            include_ingredients=req.include_ingredients,
+            include_ingredients=[
+                *req.include_ingredients,
+                *(item.replace("_", " ") for item in pantry_ids),
+            ],
             exclude_ingredients=excludes,
             max_time_minutes=req.max_time_minutes,
             difficulty=req.difficulty,
@@ -283,6 +319,7 @@ def search(
                 why = _reject_reason(
                     recipe, req.include_ingredients, excludes, req.max_time_minutes,
                     req.include_ingredient_ids, req.exclude_ingredient_ids,
+                    pantry_ids, req.require_pantry_match,
                 )
                 if why or not _passes_tags(recipe, req.tags):
                     note(
@@ -297,6 +334,13 @@ def search(
                 if recipe.recipe_id in seen:
                     continue
                 score = max(0.4, 0.92 - len(web_results) * 0.07)
+                recipe_ingredient_ids = set(recipe.ingredient_ids)
+                pantry_matches = [
+                    item for item in pantry_ids if item in recipe_ingredient_ids
+                ]
+                score = min(
+                    1.0, score + min(0.08, 0.025 * len(pantry_matches))
+                )
                 seen.add(recipe.recipe_id)
                 web_results.append(
                     SearchHit(
@@ -304,6 +348,7 @@ def search(
                         score=score,
                         reason=_reason(recipe, score, "web"),
                         origin="web",
+                        pantry_matches=pantry_matches,
                     )
                 )
             web_previews = len(web_results)

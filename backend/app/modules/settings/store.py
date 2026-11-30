@@ -66,6 +66,7 @@ class UserSettings:
     anthropic_api_key: str | None = None
     tavily_api_key: str | None = None
     always_exclude_ingredients: list[str] | None = None
+    pantry_ingredient_ids: list[str] | None = None
     display_name: str | None = None
     theme: Theme = "system"
     units: Units = "us"
@@ -98,6 +99,7 @@ class UserSettings:
             "always_exclude_ingredients": list(
                 self.always_exclude_ingredients or []
             ),
+            "pantry_ingredient_ids": list(self.pantry_ingredient_ids or []),
             "display_name": self.display_name,
             "theme": self.theme,
             "units": self.units,
@@ -118,6 +120,7 @@ class UserSettings:
             always_exclude_ingredients=list(
                 payload.get("always_exclude_ingredients") or []
             ),
+            pantry_ingredient_ids=list(payload.get("pantry_ingredient_ids") or []),
             display_name=(
                 str(payload["display_name"]).strip() or None
                 if payload.get("display_name") is not None
@@ -146,6 +149,7 @@ class UserSettings:
             "always_exclude_ingredients": list(
                 self.always_exclude_ingredients or []
             ),
+            "pantry_ingredient_ids": list(self.pantry_ingredient_ids or []),
             "display_name": self.display_name,
             "theme": self.theme,
             "units": self.units,

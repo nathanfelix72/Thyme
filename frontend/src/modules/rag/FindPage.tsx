@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { apiFetch } from "../../lib/api";
@@ -17,6 +17,10 @@ export function FindPage() {
   const [advanced, setAdvanced] = useState(false);
   const [includeIngredients, setIncludeIngredients] = useState<string[]>([]);
   const [excludeIngredients, setExcludeIngredients] = useState<string[]>([]);
+  const [pantryIngredients, setPantryIngredients] = useState<string[]>([]);
+  const [pantryDirty, setPantryDirty] = useState(false);
+  const [pantrySaving, setPantrySaving] = useState(false);
+  const [requirePantryMatch, setRequirePantryMatch] = useState(false);
   const ingredientOptions = useIngredientOptions();
   const [maxTime, setMaxTime] = useState("");
   const [difficulty, setDifficulty] = useState("");
@@ -25,6 +29,36 @@ export function FindPage() {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [selected, setSelected] = useState<Recipe | null>(null);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    apiFetch("/api/settings")
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = await res.json();
+        setPantryIngredients(data.pantry_ingredient_ids || []);
+      })
+      .catch(() => {
+        // Pantry is optional; search remains available if settings cannot load.
+      });
+  }, []);
+
+  async function savePantry(items = pantryIngredients) {
+    setPantrySaving(true);
+    try {
+      const response = await apiFetch("/api/settings", {
+        method: "PUT",
+        body: JSON.stringify({ pantry_ingredient_ids: items }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(errorDetail(data, "Could not save pantry."));
+      const savedItems: string[] = data.pantry_ingredient_ids || items;
+      setPantryIngredients(savedItems);
+      setPantryDirty(false);
+      return savedItems;
+    } finally {
+      setPantrySaving(false);
+    }
+  }
 
   async function onSend(event: FormEvent) {
     event.preventDefault();
@@ -36,6 +70,7 @@ export function FindPage() {
     const userTurn: Turn = { id: Date.now(), role: "user", text: prompt };
     setTurns((prev) => [...prev, userTurn]);
     try {
+      const searchPantry = pantryDirty ? await savePantry() : pantryIngredients;
       const res = await apiFetch("/api/rag/recommend", {
         method: "POST",
         body: JSON.stringify({
@@ -44,6 +79,8 @@ export function FindPage() {
           filters: {
             include_ingredient_ids: includeIngredients,
             exclude_ingredient_ids: excludeIngredients,
+            pantry_ingredient_ids: searchPantry,
+            require_pantry_match: requirePantryMatch,
             max_time_minutes: maxTime ? Number(maxTime) : null,
             difficulty: difficulty || null,
             cuisine: cuisine.trim() || null,
@@ -103,6 +140,11 @@ export function FindPage() {
                       <span className="recipe-card-top"><strong>{hit.recipe.title}</strong><span className="source-badge source-local">{hit.origin === "web" ? "Web" : "Your library"}</span></span>
                       <span className="recipe-meta">{hit.recipe.total_time_minutes ? `${hit.recipe.total_time_minutes} min` : "Time varies"}{hit.recipe.cuisine ? ` · ${hit.recipe.cuisine}` : ""}</span>
                       <KeywordBadges keywords={hit.recipe.ingredient_keywords} />
+                      {hit.pantry_matches?.length ? (
+                        <span className="pantry-match-note">
+                          Uses your pantry: {hit.pantry_matches.map((id) => ingredientOptions.find((option) => option.id === id)?.label || id.replace(/_/g, " ")).join(", ")}
+                        </span>
+                      ) : null}
                       <span className="recipe-preview">{previewText(hit.recipe)}</span>
                     </button>
                   ))}
@@ -126,6 +168,29 @@ export function FindPage() {
           {advanced ? (
             <div className="advanced-filters">
               <p className="panel-hint">Use these when something must be included or left out.</p>
+              <div className="pantry-filter-panel">
+                <label>My pantry
+                  <IngredientTypeahead
+                    options={ingredientOptions}
+                    selected={pantryIngredients}
+                    onChange={(items) => { setPantryIngredients(items); setPantryDirty(true); }}
+                    placeholder="Add ingredients you have…"
+                    disabled={busy || pantrySaving}
+                    strictSelection
+                    valueMode="id"
+                  />
+                </label>
+                <div className="pantry-filter-actions">
+                  <label className="check-row">
+                    <input type="checkbox" checked={requirePantryMatch} onChange={(e) => setRequirePantryMatch(e.target.checked)} disabled={busy || pantryIngredients.length === 0} />
+                    Only show recipes using at least one pantry ingredient
+                  </label>
+                  <button type="button" className="text-btn" onClick={() => void savePantry().catch(() => undefined)} disabled={busy || pantrySaving || !pantryDirty}>
+                    {pantrySaving ? "Saving…" : pantryDirty ? "Save pantry" : "Pantry saved"}
+                  </button>
+                </div>
+                <p className="panel-hint">Pantry matches help rank recipes. Turn on the checkbox to require a pantry match.</p>
+              </div>
               <label>Must include<IngredientTypeahead options={ingredientOptions} selected={includeIngredients} onChange={setIncludeIngredients} placeholder="Find an ingredient…" disabled={busy} strictSelection valueMode="id" /></label>
               <label>Exclude<IngredientTypeahead options={ingredientOptions} selected={excludeIngredients} onChange={setExcludeIngredients} placeholder="Find an ingredient…" disabled={busy} strictSelection valueMode="id" /></label>
               <div className="filter-row">

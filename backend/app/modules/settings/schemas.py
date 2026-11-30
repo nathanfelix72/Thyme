@@ -47,6 +47,7 @@ class SettingsPublic(BaseModel):
     anthropic_key_hint: str | None = None
     tavily_key_hint: str | None = None
     always_exclude_ingredients: list[str] = Field(default_factory=list)
+    pantry_ingredient_ids: list[str] = Field(default_factory=list)
     display_name: str | None = None
     theme: Theme = "system"
     units: Units = "us"
@@ -73,6 +74,11 @@ class SettingsUpdate(BaseModel):
     always_exclude_ingredients: list[str] | None = Field(
         default=None,
         description="Permanent allergy/exclude list applied on every search.",
+    )
+    pantry_ingredient_ids: list[str] | None = Field(
+        default=None,
+        max_length=100,
+        description="Canonical ingredient IDs the user currently has available.",
     )
     display_name: str | None = Field(
         default=None,

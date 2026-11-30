@@ -54,6 +54,14 @@ def update_settings(
             for item in body.always_exclude_ingredients
             if item and item.strip()
         ]
+    if body.pantry_ingredient_ids is not None:
+        current.pantry_ingredient_ids = list(
+            dict.fromkeys(
+                item.strip()[:80]
+                for item in body.pantry_ingredient_ids
+                if item and item.strip()
+            )
+        )[:100]
     if body.display_name is not None:
         current.display_name = body.display_name.strip() or None
     if body.theme is not None:

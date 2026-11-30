@@ -50,7 +50,7 @@ Not a chatbot. Users set filters; the API runs a fixed pipeline.
 
 1. User uploads PDF/TXT → `recipes` extracts layout-aware lines → LLM returns line numbers for each recipe (rechecks only disputed lines; formatting rules if the LLM is unavailable) → Python slices the text verbatim → LLM extracts ingredients/time/servings/cuisine/difficulty in batches, each checked against its source line → store (local JSON or DynamoDB `thyme-recipes`)
 2. `rag` embeds into **local Chroma** (per user) with MiniLM
-3. Find / Upload UI calls `POST /api/rag/search` with filters (include/exclude ingredients, time, difficulty, cuisine, optional semantic hint, web toggle)
+3. Find sends a chat request to `POST /api/rag/recommend`. The backend applies ingredient, pantry, time, difficulty, and cuisine filters in its search step before the LLM chooses among the remaining recipes. Pantry matches can boost ranking or be required.
 4. Pipeline: hard filter + semantic rank → optional **one** Tavily web search → normalize/import web hits → return ranked recipe cards
 
 Entry points:
