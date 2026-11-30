@@ -15,6 +15,7 @@ from app.modules.admin.router import router as admin_router
 from app.modules.budget.router import router as budget_router
 from app.modules.calendar.router import router as calendar_router
 from app.modules.ingredients.router import router as ingredients_router
+from app.modules.pantry_router import router as pantry_router
 from app.modules.rag.router import router as rag_router
 from app.modules.recipes.router import router as recipes_router
 from app.modules.settings.router import router as settings_router
@@ -54,6 +55,7 @@ app.include_router(admin_router)
 app.include_router(rag_router)
 app.include_router(recipes_router)
 app.include_router(ingredients_router)
+app.include_router(pantry_router)
 app.include_router(calendar_router)
 app.include_router(shop_router)
 app.include_router(budget_router)

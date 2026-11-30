@@ -68,8 +68,17 @@ export function recipePlainText(recipe: Recipe): string {
     lines.push("");
   }
 
-  if (recipe.raw_text?.trim()) {
-    lines.push("Source text");
+  if (recipe.source_url) {
+    lines.push("Original source");
+    lines.push(recipe.source_url);
+  } else if (recipe.raw_text?.trim()) {
+    lines.push(
+      recipe.source_doc === "paste.txt"
+        ? "Pasted text"
+        : recipe.source_doc
+          ? `Extracted from ${recipe.source_doc}`
+          : "Imported text",
+    );
     lines.push(recipe.raw_text.trim());
   }
 

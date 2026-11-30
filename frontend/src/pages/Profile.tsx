@@ -12,11 +12,14 @@ import {
 
 type Units = "us" | "metric";
 
+type AllergenOption = { id: string; label: string };
+
 type ProfileState = {
   display_name: string;
   theme: ThemePreference;
   units: Units;
   default_servings: number;
+  allergies: string[];
   always_exclude_ingredients: string[];
 };
 
@@ -25,6 +28,7 @@ const empty: ProfileState = {
   theme: "system",
   units: "us",
   default_servings: 4,
+  allergies: [],
   always_exclude_ingredients: [],
 };
 
@@ -34,6 +38,7 @@ export function Profile() {
   const activeTab = searchParams.get("tab") === "preferences" ? "preferences" : "system";
   const [profile, setProfile] = useState<ProfileState>(empty);
   const [alwaysExclude, setAlwaysExclude] = useState("");
+  const [allergenOptions, setAllergenOptions] = useState<AllergenOption[]>([]);
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [seeding, setSeeding] = useState(false);
@@ -47,6 +52,7 @@ export function Profile() {
       theme: data.theme || "system",
       units: data.units || "us",
       default_servings: data.default_servings || 4,
+      allergies: data.allergies || [],
       always_exclude_ingredients: data.always_exclude_ingredients || [],
     };
     setProfile(next);
@@ -56,7 +62,20 @@ export function Profile() {
 
   useEffect(() => {
     load().catch((err: Error) => setStatus(err.message));
+    apiFetch("/api/ingredients/allergens")
+      .then((res) => (res.ok ? res.json() : []))
+      .then((options) => setAllergenOptions(options || []))
+      .catch(() => setAllergenOptions([]));
   }, []);
+
+  function toggleAllergen(id: string) {
+    setProfile((prev) => ({
+      ...prev,
+      allergies: prev.allergies.includes(id)
+        ? prev.allergies.filter((a) => a !== id)
+        : [...prev.allergies, id],
+    }));
+  }
 
   async function onSave(event: FormEvent) {
     event.preventDefault();
@@ -70,6 +89,7 @@ export function Profile() {
           theme: profile.theme,
           units: profile.units,
           default_servings: profile.default_servings,
+          allergies: profile.allergies,
           always_exclude_ingredients: alwaysExclude
             .split(/[,;\n]+/)
             .map((s) => s.trim())
@@ -83,6 +103,7 @@ export function Profile() {
         theme: data.theme || "system",
         units: data.units || "us",
         default_servings: data.default_servings || 4,
+        allergies: data.allergies || [],
         always_exclude_ingredients: data.always_exclude_ingredients || [],
       };
       setProfile(next);
@@ -208,15 +229,36 @@ export function Profile() {
               </span>
             </label>
 
+            <fieldset className="settings-fieldset">
+              <legend>Allergies</legend>
+              <div className="allergen-grid">
+                {allergenOptions.map((option) => (
+                  <label key={option.id} className="allergen-option">
+                    <input
+                      type="checkbox"
+                      checked={profile.allergies.includes(option.id)}
+                      onChange={() => toggleAllergen(option.id)}
+                    />
+                    {option.label}
+                  </label>
+                ))}
+              </div>
+              <span className="field-hint">
+                Resolved against every ingredient tagged with that allergen, so
+                matching recipes are excluded from search exactly — not by
+                guessing at word matches.
+              </span>
+            </fieldset>
+
             <label>
-              Always exclude (allergies)
+              Other ingredients to always exclude
               <input
                 value={alwaysExclude}
                 onChange={(e) => setAlwaysExclude(e.target.value)}
-                placeholder="peanuts, shellfish, dairy"
+                placeholder="cilantro, mushrooms"
               />
               <span className="field-hint">
-                Applied on every recipe search for this account. Comma-separated.
+                Anything else to keep out of every recipe search. Comma-separated.
               </span>
             </label>
           </>

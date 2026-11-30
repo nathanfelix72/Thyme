@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import logging
+from urllib.parse import urlsplit
+
 from app.modules.shared import config
+
+logger = logging.getLogger(__name__)
 
 
 def build_web_query(
@@ -94,3 +99,57 @@ def tavily_search(
             }
         )
     return out
+
+
+def tavily_extract_recipe_pages(
+    urls: list[str],
+    *,
+    api_key: str | None = None,
+) -> dict[str, str]:
+    """Extract recipe-card sections from search result pages.
+
+    Search snippets often include article summaries but omit the recipe card
+    lower on the page. Tavily's Extract endpoint can return targeted page
+    sections without trusting or directly fetching third-party URLs here.
+    """
+    key = (api_key or config.TAVILY_API_KEY or "").strip()
+    safe_urls = []
+    for value in urls:
+        parsed = urlsplit(value)
+        if parsed.scheme in {"http", "https"} and parsed.hostname and not parsed.username and not parsed.password:
+            safe_urls.append(value)
+    if not key or not safe_urls:
+        return {}
+
+    from tavily import TavilyClient
+
+    client = TavilyClient(api_key=key)
+    try:
+        response = client.extract(
+            urls=safe_urls[:6],
+            query="complete recipe card ingredient list with quantities and full cooking instructions",
+            chunks_per_source=5,
+            extract_depth="advanced",
+            format="markdown",
+        )
+    except TypeError:
+        # Keep compatibility with older Tavily SDK releases.
+        try:
+            response = client.extract(safe_urls[:6])
+        except Exception as exc:  # noqa: BLE001
+            logger.info("Tavily recipe extraction unavailable: %s", exc)
+            return {}
+    except Exception as exc:  # noqa: BLE001
+        logger.info("Tavily recipe extraction unavailable: %s", exc)
+        return {}
+
+    results = response.get("results", []) if isinstance(response, dict) else []
+    extracted: dict[str, str] = {}
+    for item in results:
+        if not isinstance(item, dict):
+            continue
+        url = str(item.get("url") or "").strip()
+        content = str(item.get("raw_content") or item.get("content") or "").strip()
+        if url and content:
+            extracted[url] = content
+    return extracted

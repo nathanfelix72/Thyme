@@ -1,0 +1,44 @@
+{
+  "R0001": [
+    {
+      "index": 0,
+      "name": "wheat flour",
+      "quantity": "15-17",
+      "unit": "cup",
+      "alternate_quantity": "~80",
+      "alternate_unit": "oz"
+    },
+    {
+      "index": 3,
+      "name": "Vitamin C",
+      "quantity": "1000",
+      "unit": "mg",
+      "preparation": "crushed",
+      "alternatives": [
+        {
+          "name": "lemon juice",
+          "quantity": "1",
+          "unit": "tbsp"
+        },
+        {
+          "name": "white vinegar",
+          "quantity": null,
+          "unit": null
+        }
+      ]
+    },
+    {
+      "index": 6,
+      "name": "honey",
+      "quantity": "2/3",
+      "unit": "cup",
+      "alternatives": [
+        {
+          "name": "sugar",
+          "quantity": "2/3",
+          "unit": "cup"
+        }
+      ]
+    }
+  ]
+}

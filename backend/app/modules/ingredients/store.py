@@ -84,17 +84,21 @@ def _mongo_collection() -> Any:
             collection.insert_many(
                 [{**e.model_dump(), "_id": e.id} for e in seed]
             )
-    vitamin_c = LocalIngredientStore().get("vitamin_c")
-    if vitamin_c:
+    seed_store = LocalIngredientStore()
+    for seed_id in ("vitamin_c", "wheat_flour"):
+        seeded_entry = seed_store.get(seed_id)
+        if not seeded_entry:
+            continue
         collection.update_one(
-            {"_id": vitamin_c.id},
-            {"$setOnInsert": {**vitamin_c.model_dump(), "_id": vitamin_c.id}},
+            {"_id": seeded_entry.id},
+            {"$setOnInsert": {**seeded_entry.model_dump(), "_id": seeded_entry.id}},
             upsert=True,
         )
-        collection.update_one(
-            {"_id": vitamin_c.id},
-            {"$addToSet": {"substitutes": {"$each": vitamin_c.substitutes}}},
-        )
+        if seeded_entry.substitutes:
+            collection.update_one(
+                {"_id": seeded_entry.id},
+                {"$addToSet": {"substitutes": {"$each": seeded_entry.substitutes}}},
+            )
     # Repair known bad aliases from earlier resolver runs. Keep this
     # idempotent so existing Mongo-backed installs receive the same cleanup
     # as installs seeded from ingredients.json.

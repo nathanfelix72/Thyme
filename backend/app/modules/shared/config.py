@@ -64,3 +64,8 @@ GOOGLE_REDIRECT_URI = os.getenv(
 ).strip()
 FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "http://localhost:5173").rstrip("/")
 
+# Kroger Developer API (Products) — price lookups. Client-credentials grant,
+# no per-user Kroger login needed. Register an app at developer.kroger.com.
+KROGER_CLIENT_ID = os.getenv("KROGER_CLIENT_ID", "").strip()
+KROGER_CLIENT_SECRET = os.getenv("KROGER_CLIENT_SECRET", "").strip()
+

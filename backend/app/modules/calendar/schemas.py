@@ -166,3 +166,4 @@ class AgentChatResponse(BaseModel):
     data: Any = None
     requires_confirmation: bool = False
     calendar_events_created: int = 0
+    pantry_updates: list[dict[str, Any]] = Field(default_factory=list)

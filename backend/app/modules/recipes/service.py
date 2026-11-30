@@ -8,7 +8,6 @@ from typing import Any, Callable
 
 from app.modules.recipes.extract import extract_lines
 from app.modules.recipes.normalize import (
-    _resolve_web_ingredients,
     normalize_document,
     recipes_from_web_snippets as normalize_web,
 )
@@ -27,6 +26,22 @@ ProgressFn = Callable[[dict[str, Any]], None] | None
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _require_ingredient_refs(recipes: list[Recipe]) -> None:
+    from app.modules.ingredients.service import get_ingredient
+
+    for recipe in recipes:
+        for ingredient in recipe.ingredients:
+            if not ingredient.ingredient_id or not get_ingredient(ingredient.ingredient_id):
+                raise ValueError(
+                    f"Ingredient '{ingredient.name}' must exist in the ingredient database before saving."
+                )
+            for alternative in ingredient.alternatives:
+                if not alternative.ingredient_id or not get_ingredient(alternative.ingredient_id):
+                    raise ValueError(
+                        f"Alternative '{alternative.name}' must exist in the ingredient database before saving."
+                    )
 
 
 def _from_segment(
@@ -118,6 +133,7 @@ def ingest_upload(
             }
         )
     if persist:
+        _require_ingredient_refs(recipes)
         store.put_many(recipes)
         _index_many(user_id, recipes)
     return recipes
@@ -147,6 +163,7 @@ def ingest_pasted_text(
         for seg, meta in pairs
     ]
     if persist:
+        _require_ingredient_refs(recipes)
         store.put_many(recipes)
         _index_many(user_id, recipes)
     return recipes
@@ -177,6 +194,7 @@ def ingest_from_url(
         for seg, meta in pairs
     ]
     if persist:
+        _require_ingredient_refs(recipes)
         store.put_many(recipes)
         _index_many(user_id, recipes)
     return recipes
@@ -217,6 +235,7 @@ def persist_recipes(
         data["user_id"] = user_id
         data["source"] = data.get("source") or "web"
         stamped.append(Recipe.model_validate(data))
+    _require_ingredient_refs(stamped)
     store.put_many(stamped)
     _index_many(user_id, stamped)
     return stamped
@@ -328,54 +347,65 @@ def update_recipe(
         ][:80]
 
     if "ingredients" in updates:
-        cleaned_ings = []
+        from app.modules.ingredients.service import get_ingredient
+        from app.modules.recipes.allergen_rules import find_allergens
+
+        resolved: list[Ingredient] = []
+        ingredient_ids: set[str] = set()
+        allergens: set[str] = set()
         for item in data.get("ingredients") or []:
             payload = item.model_dump() if hasattr(item, "model_dump") else dict(item)
             name = str(payload.get("name") or "").strip()
             if not name:
                 continue
-            cleaned_ings.append(
-                {
-                    "name": name[:120],
-                    "quantity": (
-                        str(payload["quantity"]).strip()[:40]
-                        if payload.get("quantity")
-                        else None
-                    ),
-                    "unit": (
-                        str(payload["unit"]).strip()[:40]
-                        if payload.get("unit")
-                        else None
-                    ),
-                    "alternate_quantity": (
-                        str(payload["alternate_quantity"]).strip()[:40]
-                        if payload.get("alternate_quantity")
-                        else None
-                    ),
-                    "alternate_unit": (
-                        str(payload["alternate_unit"]).strip()[:40]
-                        if payload.get("alternate_unit")
-                        else None
-                    ),
-                    "preparation": (
-                        str(payload["preparation"]).strip()[:120]
-                        if payload.get("preparation")
-                        else None
-                    ),
-                    "alternatives": payload.get("alternatives") or [],
-                }
+            ingredient_id = str(payload.get("ingredient_id") or "")
+            entry = get_ingredient(ingredient_id) if ingredient_id else None
+            if not entry:
+                raise ValueError(
+                    f"Ingredient '{name}' must be selected from the database or resolved with AI."
+                )
+            item_alternatives = []
+            for raw_alt in payload.get("alternatives") or []:
+                alt = raw_alt.model_dump() if hasattr(raw_alt, "model_dump") else dict(raw_alt)
+                alt_name = str(alt.get("name") or "").strip()
+                alt_id = str(alt.get("ingredient_id") or "")
+                alt_entry = get_ingredient(alt_id) if alt_id else None
+                if not alt_name or not alt_entry:
+                    raise ValueError(
+                        f"Alternative '{alt_name or 'unnamed'}' must exist in the ingredient database."
+                    )
+                alt_name = alt_entry.aliases[0] if alt_entry.aliases else alt_entry.id.replace("_", " ")
+                item_alternatives.append({
+                    "name": alt_name[:120],
+                    "quantity": str(alt["quantity"]).strip()[:40] if alt.get("quantity") else None,
+                    "unit": str(alt["unit"]).strip()[:40] if alt.get("unit") else None,
+                    "ingredient_id": alt_entry.id,
+                })
+                ingredient_ids.add(alt_entry.id)
+                allergens.update(alt_entry.allergens)
+                allergens.update(find_allergens(alt_name))
+            resolved_item = Ingredient(
+                name=(entry.aliases[0] if entry.aliases else entry.id.replace("_", " "))[:120],
+                quantity=str(payload["quantity"]).strip()[:40] if payload.get("quantity") else None,
+                unit=str(payload["unit"]).strip()[:40] if payload.get("unit") else None,
+                alternate_quantity=str(payload["alternate_quantity"]).strip()[:40] if payload.get("alternate_quantity") else None,
+                alternate_unit=str(payload["alternate_unit"]).strip()[:40] if payload.get("alternate_unit") else None,
+                preparation=str(payload["preparation"]).strip()[:120] if payload.get("preparation") else None,
+                alternatives=item_alternatives,
+                ingredient_id=entry.id,
+                category=entry.category,
             )
-        resolved, ingredient_ids, allergens, needs_check = _resolve_web_ingredients(
-            [Ingredient.model_validate(item) for item in cleaned_ings]
-        )
+            resolved.append(resolved_item)
+            ingredient_ids.add(entry.id)
+            allergens.update(entry.allergens)
+            allergens.update(find_allergens(name))
+
         data["ingredients"] = [ing.model_dump() for ing in resolved][:60]
-        data["ingredient_ids"] = ingredient_ids
-        data["allergens"] = allergens
-        data["needs_check"] = needs_check
-        if "ingredient_keywords" not in updates and cleaned_ings:
-            data["ingredient_keywords"] = _keywords_from_ingredients(
-                cleaned_ings, None
-            )
+        data["ingredient_ids"] = sorted(ingredient_ids)
+        data["allergens"] = sorted(allergens)
+        data["needs_check"] = []
+        if "ingredient_keywords" not in updates and resolved:
+            data["ingredient_keywords"] = [ing.name.lower() for ing in resolved[:12]]
 
     if "ingredient_keywords" in updates:
         data["ingredient_keywords"] = [

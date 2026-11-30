@@ -68,6 +68,24 @@ def normalize_unit(unit: str | None) -> str | None:
     return _UNIT_ALIASES.get(cleaned, cleaned)
 
 
+_APPROXIMATE_QUANTITY_RE = re.compile(
+    r"^\s*(?:about|approximately|approx\.?|around|roughly|~)\s*",
+    re.IGNORECASE,
+)
+
+
+def normalize_quantity(quantity: str | None) -> str | None:
+    """Use a compact tilde marker for approximate amounts in recipe data."""
+    if quantity is None:
+        return None
+    text = quantity.strip()
+    if not text:
+        return None
+    if _APPROXIMATE_QUANTITY_RE.match(text):
+        return f"~{_APPROXIMATE_QUANTITY_RE.sub('', text, count=1).strip()}"
+    return text
+
+
 # Canonical spellings a unit can normalize to — used to recognize a unit
 # word in split_quantity_unit_name without accepting arbitrary words
 # (e.g. "flour" after a number shouldn't be mistaken for a unit).

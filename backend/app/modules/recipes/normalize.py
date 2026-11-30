@@ -16,6 +16,7 @@ from app.modules.recipes.extract import DocLine, lines_from_text
 from app.modules.recipes.fields import Grounded, extract_fields
 from app.modules.recipes.ingredients import (
     load_ingredient_table,
+    normalize_quantity,
     normalize_unit,
     resolve_ingredient_id,
     singularize_last_word,
@@ -136,11 +137,15 @@ Rules:
 - Keep ONLY the real ingredient list and cooking instructions for this dish.
 - Normalize each ingredient name to the base food; keep quantities, units,
   equivalent measurements, and preparation separate in their schema fields.
+- Write approximate quantities with a leading tilde instead of words: use
+  '~80' for 'about 80', with the unit stored separately as 'oz'.
 - When a food matches an existing catalog item, use that item's canonical
   display name exactly; use a concise new name only when no entry fits.
 - Keep explicit 'or' substitutions under alternatives, leaving the named
   ingredient as the main item. Do not invent alternatives.
-- ALWAYS fill difficulty, total_time_minutes, servings, cuisine (estimate medium / 30 / 4 / general if missing).
+- Fill difficulty, servings, and cuisine (use medium / 4 / general only if missing).
+- For total_time_minutes, use the recipe's explicit Total Time. If only prep and cook times are stated, add them. Never report Cook Time alone as the total time.
+- Extract the complete recipe card. Do not stop at an article's short ingredient summary when a detailed ingredient list and instructions appear later in the page.
 - If the page is not actually a recipe, return empty ingredients and steps.
 """
 
@@ -153,6 +158,9 @@ For each line:
   tablespoons -> tbsp, ounces -> oz) but do not convert the amount.
 - Put a parenthetical equivalent amount such as '(about 80 ounces)' in
   alternate_quantity and alternate_unit, so both measurements are retained.
+- Standardize approximate amount words to a leading tilde in quantity fields:
+  '(about 80 ounces)' becomes alternate_quantity '~80', alternate_unit 'oz'.
+  Do not leave words such as 'about' or 'approximately' in the quantity.
 - Put preparation such as 'crushed' in preparation.
 - Split explicit alternatives into separate `alternatives` entries. Keep the
   originally named ingredient as the main item. Do not promote an alternative
@@ -773,7 +781,7 @@ def _resolve_normalized_ingredients(
             alternatives.append(
                 IngredientAlternative(
                     name=alt_name,
-                    quantity=alt.quantity.strip()[:40] if alt.quantity else None,
+                    quantity=normalize_quantity(alt.quantity)[:40] if alt.quantity else None,
                     unit=normalize_unit(alt.unit),
                     ingredient_id=alt_entry.id,
                 )
@@ -788,10 +796,10 @@ def _resolve_normalized_ingredients(
         resolved.append(
             Ingredient(
                 name=name,
-                quantity=item.quantity.strip()[:40] if item.quantity else None,
+                quantity=normalize_quantity(item.quantity)[:40] if item.quantity else None,
                 unit=normalize_unit(item.unit),
                 alternate_quantity=(
-                    item.alternate_quantity.strip()[:40]
+                    normalize_quantity(item.alternate_quantity)[:40]
                     if item.alternate_quantity
                     else None
                 ),
@@ -1095,10 +1103,10 @@ def _coerce_web_ingredients(raw: Any) -> list[Ingredient]:
         out.append(
             Ingredient(
                 name=name[:120],
-                quantity=str(qty).strip()[:40] if qty not in (None, "") else None,
+                quantity=normalize_quantity(str(qty))[:40] if qty not in (None, "") else None,
                 unit=str(unit).strip()[:40] if unit not in (None, "") else None,
                 alternate_quantity=(
-                    str(item.get("alternate_quantity")).strip()[:40]
+                    normalize_quantity(str(item.get("alternate_quantity")))[:40]
                     if item.get("alternate_quantity") not in (None, "")
                     else None
                 ),
@@ -1115,7 +1123,7 @@ def _coerce_web_ingredients(raw: Any) -> list[Ingredient]:
                 alternatives=[
                     IngredientAlternative(
                         name=str(alt.get("name") or "").strip()[:120],
-                        quantity=(str(alt.get("quantity")).strip()[:40] if alt.get("quantity") not in (None, "") else None),
+                        quantity=(normalize_quantity(str(alt.get("quantity")))[:40] if alt.get("quantity") not in (None, "") else None),
                         unit=(str(alt.get("unit")).strip()[:40] if alt.get("unit") not in (None, "") else None),
                     )
                     for alt in item.get("alternatives", [])
@@ -1309,12 +1317,12 @@ def clean_web_snippet(
             }
         )
 
-    if not ingredients and not steps:
+    if len(ingredients) < 2 or len(steps) < 2:
         if on_progress:
             on_progress(
                 {
                     "stage": "web_clean",
-                    "message": f"“{cleaned_title}” had no extractable recipe — skipped",
+                    "message": f"“{cleaned_title}” had an incomplete recipe card ({len(ingredients)} ingredients, {len(steps)} steps) — skipped",
                     "rejected": True,
                 }
             )

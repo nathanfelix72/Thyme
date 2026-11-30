@@ -1,6 +1,7 @@
-import { useState } from "react";
-import type { FormEvent } from "react";
+import { useEffect, useState } from "react";
+import type { FormEvent, SetStateAction } from "react";
 import { Link } from "react-router-dom";
+import { useAuth } from "../../auth/AuthContext";
 import { apiFetch } from "../../lib/api";
 import { AuthGate } from "./AuthGate";
 import { errorDetail, previewText } from "./helpers";
@@ -10,8 +11,36 @@ import { RecipeDrawer } from "./RecipeDrawer";
 import type { Recipe, SearchHit } from "./types";
 
 type Turn = { id: number; role: "user" | "assistant"; text: string; hits?: SearchHit[] };
+type FindConversation = { id: string; title: string; updatedAt: number; turns: Turn[] };
+type FindHistory = { conversations: FindConversation[]; activeId: string };
+
+function newConversation(): FindConversation {
+  return { id: typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`, title: "New chat", updatedAt: Date.now(), turns: [] };
+}
+
+function loadHistory(key: string): FindHistory {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key) || "null") as FindHistory | null;
+    if (parsed && Array.isArray(parsed.conversations)) {
+      const conversations = parsed.conversations.filter((item) => item && typeof item.id === "string" && Array.isArray(item.turns));
+      if (conversations.length) return { conversations, activeId: conversations.some((item) => item.id === parsed.activeId) ? parsed.activeId : conversations[0].id };
+    }
+  } catch { /* Ignore malformed or unavailable browser history. */ }
+  const initial = newConversation();
+  return { conversations: [initial], activeId: initial.id };
+}
+
+function historyDate(value: number) {
+  return new Date(value).toLocaleDateString([], { month: "short", day: "numeric" });
+}
 
 export function FindPage() {
+  const { userId } = useAuth();
+  const storageKey = `thyme.find.conversations.${userId || "local"}`;
+  const [history, setHistory] = useState<FindHistory>(() => loadHistory(storageKey));
+  const { conversations, activeId } = history;
+  const activeConversation = conversations.find((item) => item.id === activeId) || conversations[0];
+  const turns = activeConversation?.turns || [];
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [advanced, setAdvanced] = useState(false);
@@ -22,9 +51,39 @@ export function FindPage() {
   const [difficulty, setDifficulty] = useState("");
   const [cuisine, setCuisine] = useState("");
   const [web, setWeb] = useState(false);
-  const [turns, setTurns] = useState<Turn[]>([]);
   const [selected, setSelected] = useState<Recipe | null>(null);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    try { localStorage.setItem(storageKey, JSON.stringify(history)); }
+    catch { /* Keep Find usable when browser storage is unavailable. */ }
+  }, [history, storageKey]);
+
+  function setTurns(action: SetStateAction<Turn[]>) {
+    setHistory((previous) => ({
+      ...previous,
+      conversations: previous.conversations.map((conversation) => {
+        if (conversation.id !== previous.activeId) return conversation;
+        const nextTurns = typeof action === "function" ? action(conversation.turns) : action;
+        const firstPrompt = nextTurns.find((turn) => turn.role === "user")?.text.trim();
+        const title = conversation.title !== "New chat" || !firstPrompt ? conversation.title : firstPrompt.length > 42 ? `${firstPrompt.slice(0, 39)}…` : firstPrompt;
+        return { ...conversation, turns: nextTurns, title, updatedAt: Date.now() };
+      }).sort((left, right) => right.updatedAt - left.updatedAt),
+    }));
+  }
+
+  function startNewChat() {
+    if (busy) return;
+    const conversation = newConversation();
+    setHistory((previous) => ({ conversations: [conversation, ...previous.conversations], activeId: conversation.id }));
+    setMessage(""); setError(""); setSelected(null);
+  }
+
+  function selectConversation(id: string) {
+    if (busy || id === activeId) return;
+    setHistory((previous) => ({ ...previous, activeId: id }));
+    setMessage(""); setError(""); setSelected(null);
+  }
 
   async function onSend(event: FormEvent) {
     event.preventDefault();
@@ -52,14 +111,18 @@ export function FindPage() {
             include_web: web,
             limit: 8,
           },
+          history: turns.slice(-12).map(({ role, text }) => ({ role, content: text.slice(0, 12000) })),
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(errorDetail(data, "Couldn't find recipes"));
+      const pantryNote = Array.isArray(data.pantry_updates) && data.pantry_updates.length
+        ? `\n\nPantry updated: ${data.pantry_updates.map((item: { operation: string; name: string }) => `${item.operation} ${item.name}`).join(", ")}.`
+        : "";
       setTurns((prev) => [...prev, {
         id: Date.now() + 1,
         role: "assistant",
-        text: data.answer || "Here are the closest matches I found.",
+        text: (data.answer || "Here are the closest matches I found.") + pantryNote,
         hits: data.matches || [],
       }]);
     } catch (err) {
@@ -71,6 +134,20 @@ export function FindPage() {
 
   return (
     <AuthGate eyebrow="Find" title="What sounds good?">
+      <div className="find-workspace">
+        <aside className="find-history-sidebar" aria-label="Find chat history">
+          <div className="find-history-top">
+            <p className="eyebrow">Find</p>
+            <h2>Chat history</h2>
+            <button type="button" className="find-new-chat" onClick={startNewChat}>＋ New chat</button>
+          </div>
+          <nav className="find-history-list" aria-label="Conversations">
+            {conversations.map((conversation) => <button type="button" key={conversation.id} className={`find-history-item${conversation.id === activeId ? " is-active" : ""}`} onClick={() => selectConversation(conversation.id)} aria-current={conversation.id === activeId ? "page" : undefined}>
+              <span>{conversation.title}</span>
+              <small>{conversation.turns.length ? historyDate(conversation.updatedAt) : "Start a conversation"}</small>
+            </button>)}
+          </nav>
+        </aside>
       <section className="page-panel find-page">
         <div className="find-heading">
           <div>
@@ -138,6 +215,7 @@ export function FindPage() {
         </form>
         <p className="find-footnote">Recommendations are based on recipes that match your filters.</p>
       </section>
+      </div>
       <RecipeDrawer recipe={selected} onClose={() => setSelected(null)} />
     </AuthGate>
   );

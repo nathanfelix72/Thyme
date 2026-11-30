@@ -5,9 +5,8 @@ already in the table, or genuinely new.
 Same allergen invariant as everywhere else in recipes/: the LLM never
 supplies allergens. A "new" ingredient's allergens always come from the
 deterministic keyword scanner (allergen_rules.find_allergens), and the
-entry is created with status="draft" so a human reviews it before it's
-fully trusted — manual adds via create_ingredient are status="reviewed"
-since a person typed them directly.
+entry is created with status="ai_normalized". Manual adds via
+create_ingredient are status="reviewed" since a person typed them directly.
 """
 
 from __future__ import annotations
@@ -20,6 +19,7 @@ from pydantic import BaseModel, Field
 from app.modules.ingredients.schemas import IngredientCreate, IngredientEntry, IngredientUpdate
 from app.modules.ingredients.store import get_ingredient_store
 from app.modules.recipes.allergen_rules import find_allergens
+from app.modules.recipes.diet_rules import classify_diet
 from app.modules.recipes.ingredients import to_id
 from app.modules.recipes.normalize import _match_ingredient_text, clear_ingredient_cache
 
@@ -39,10 +39,14 @@ def create_ingredient(payload: IngredientCreate) -> IngredientEntry:
         raise ValueError(f"Ingredient '{entry_id}' already exists — edit it instead.")
 
     aliases = _dedupe_aliases([payload.name, *payload.aliases])
+    blob = " ".join(aliases)
+    vegan, vegetarian = classify_diet(blob)
     entry = IngredientEntry(
         id=entry_id,
         aliases=aliases,
-        allergens=sorted(find_allergens(" ".join(aliases))),
+        allergens=sorted(find_allergens(blob)),
+        vegan=vegan,
+        vegetarian=vegetarian,
         pantry_staple=payload.pantry_staple,
         substitutes=list(payload.substitutes),
         category=payload.category,
@@ -79,10 +83,13 @@ def ensure_ai_ingredient(
     while store.get(entry_id):
         entry_id = f"{base_id}_{suffix}"
         suffix += 1
+    vegan, vegetarian = classify_diet(clean)
     entry = IngredientEntry(
         id=entry_id,
         aliases=[clean],
         allergens=sorted(find_allergens(clean)),
+        vegan=vegan,
+        vegetarian=vegetarian,
         category=category,
         status="ai_normalized",
     )
@@ -223,16 +230,9 @@ def _audit_match(name: str, entry: IngredientEntry, llm: Any) -> bool:
     return bool(verdict.same_ingredient)
 
 
-def _candidate_entries(name: str, entries: list[IngredientEntry], limit: int = 40) -> list[IngredientEntry]:
-    """Prefilter before the listing goes in the prompt (lab3's lesson:
-    sending every entry costs tokens that scale with table size, and the
-    table only grows). Free, not a tradeoff: _shares_a_word already
-    rejects any "match" that doesn't share a word with `name`, so an
-    entry with zero overlap could never be accepted anyway — dropping it
-    from the listing changes no outcome, just the bill. Entries with no
-    overlap at all are still worth a few as filler (the model needs
-    *some* sense of what's already covered to judge "genuinely new"),
-    so the result always includes a handful even when nothing matches."""
+def _candidate_entries(name: str, entries: list[IngredientEntry], limit: int = 400) -> list[IngredientEntry]:
+    """Rank catalog entries for resolution, retaining enough of the table
+    for zero-overlap synonyms to be considered by the model."""
     name_words = _content_words(name)
     scored = []
     for entry in entries:
@@ -269,7 +269,7 @@ def resolve_with_agent(name: str, llm: Any) -> tuple[IngredientEntry, bool, bool
 
     if result.action == "match" and result.ingredient_id:
         matched = store.get(result.ingredient_id)
-        if matched and _shares_a_word(name, matched) and _audit_match(name, matched, llm):
+        if matched and _audit_match(name, matched, llm):
             if name.strip().lower() not in {a.lower() for a in matched.aliases}:
                 matched = matched.model_copy(
                     update={"aliases": _dedupe_aliases([*matched.aliases, name])}
@@ -292,12 +292,16 @@ def resolve_with_agent(name: str, llm: Any) -> tuple[IngredientEntry, bool, bool
     # a new draft's alias list grounded in the exact ingredient text that was
     # resolved; a person can add synonyms after review.
     aliases = _dedupe_aliases([name])
+    blob = " ".join(aliases)
+    vegan, vegetarian = classify_diet(blob)
     entry = IngredientEntry(
         id=entry_id,
         aliases=aliases,
-        allergens=sorted(find_allergens(" ".join(aliases))),
+        allergens=sorted(find_allergens(blob)),
+        vegan=vegan,
+        vegetarian=vegetarian,
         category=result.category,
-        status="draft",
+        status="ai_normalized",
     )
     store.put(entry)
     clear_ingredient_cache()
