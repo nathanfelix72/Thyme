@@ -1317,6 +1317,11 @@ h1 {
 .web-search-toggle:hover { background: var(--panel-soft); }
 .web-search-toggle input { accent-color: var(--leaf-deep); width: 1rem; height: 1rem; cursor: pointer; }
 .find-footnote { margin: .6rem 0 0; color: var(--muted); font-size: .75rem; text-align: center; }
+.pantry-filter-panel { display: grid; gap: .55rem; padding: .8rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-soft); }
+.pantry-filter-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .65rem; }
+.pantry-filter-actions .check-row { display: flex; align-items: center; gap: .45rem; }
+.pantry-filter-actions .check-row input { width: auto; }
+.pantry-match-note { color: var(--leaf); font-size: .78rem; font-weight: 600; }
 .import-page { max-width: 58rem; margin: 0 auto; }
 .import-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; margin: 1.5rem 0 2rem; }
 .import-step { display: flex; align-items: center; gap: .55rem; padding: .7rem .4rem; border-bottom: 2px solid var(--line); color: var(--muted); font-size: .78rem; font-weight: 600; }

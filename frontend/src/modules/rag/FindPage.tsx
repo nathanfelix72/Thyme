@@ -11,6 +11,7 @@ import { RecipeDrawer } from "./RecipeDrawer";
 import type { Recipe, SearchHit } from "./types";
 
 type Turn = { id: number; role: "user" | "assistant"; text: string; hits?: SearchHit[] };
+type PantryItem = { id: string; name: string; quantity: string | null; category: string | null };
 type FindConversation = { id: string; title: string; updatedAt: number; turns: Turn[] };
 type FindHistory = { conversations: FindConversation[]; activeId: string };
 
@@ -46,6 +47,8 @@ export function FindPage() {
   const [advanced, setAdvanced] = useState(false);
   const [includeIngredients, setIncludeIngredients] = useState<string[]>([]);
   const [excludeIngredients, setExcludeIngredients] = useState<string[]>([]);
+  const [pantryItems, setPantryItems] = useState<PantryItem[]>([]);
+  const [requirePantryMatch, setRequirePantryMatch] = useState(false);
   const ingredientOptions = useIngredientOptions();
   const [maxTime, setMaxTime] = useState("");
   const [difficulty, setDifficulty] = useState("");
@@ -58,6 +61,18 @@ export function FindPage() {
     try { localStorage.setItem(storageKey, JSON.stringify(history)); }
     catch { /* Keep Find usable when browser storage is unavailable. */ }
   }, [history, storageKey]);
+
+  useEffect(() => {
+    apiFetch("/api/pantry")
+      .then(async (response) => {
+        if (!response.ok) return;
+        const data = await response.json();
+        setPantryItems(data.items || []);
+      })
+      .catch(() => {
+        // Pantry filtering is optional; Find still works if it cannot load.
+      });
+  }, [userId]);
 
   function setTurns(action: SetStateAction<Turn[]>) {
     setHistory((previous) => ({
@@ -103,6 +118,7 @@ export function FindPage() {
           filters: {
             include_ingredient_ids: includeIngredients,
             exclude_ingredient_ids: excludeIngredients,
+            require_pantry_match: requirePantryMatch,
             max_time_minutes: maxTime ? Number(maxTime) : null,
             difficulty: difficulty || null,
             cuisine: cuisine.trim() || null,
@@ -119,6 +135,13 @@ export function FindPage() {
       const pantryNote = Array.isArray(data.pantry_updates) && data.pantry_updates.length
         ? `\n\nPantry updated: ${data.pantry_updates.map((item: { operation: string; name: string }) => `${item.operation} ${item.name}`).join(", ")}.`
         : "";
+      if (data.pantry_updates?.length) {
+        const pantryResponse = await apiFetch("/api/pantry");
+        if (pantryResponse.ok) {
+          const pantryData = await pantryResponse.json();
+          setPantryItems(pantryData.items || []);
+        }
+      }
       setTurns((prev) => [...prev, {
         id: Date.now() + 1,
         role: "assistant",
@@ -180,6 +203,9 @@ export function FindPage() {
                       <span className="recipe-card-top"><strong>{hit.recipe.title}</strong><span className="source-badge source-local">{hit.origin === "web" ? "Web" : "Your library"}</span></span>
                       <span className="recipe-meta">{hit.recipe.total_time_minutes ? `${hit.recipe.total_time_minutes} min` : "Time varies"}{hit.recipe.cuisine ? ` · ${hit.recipe.cuisine}` : ""}</span>
                       <KeywordBadges keywords={hit.recipe.ingredient_keywords} />
+                      {hit.pantry_matches?.length ? (
+                        <span className="pantry-match-note">Uses your pantry: {hit.pantry_matches.join(", ")}</span>
+                      ) : null}
                       <span className="recipe-preview">{previewText(hit.recipe)}</span>
                     </button>
                   ))}
@@ -203,6 +229,25 @@ export function FindPage() {
           {advanced ? (
             <div className="advanced-filters">
               <p className="panel-hint">Use these when something must be included or left out.</p>
+              <div className="pantry-filter-panel">
+                <div className="pantry-filter-actions">
+                  <label className="check-row">
+                    <input
+                      type="checkbox"
+                      checked={requirePantryMatch}
+                      onChange={(event) => setRequirePantryMatch(event.target.checked)}
+                      disabled={busy || pantryItems.length === 0}
+                    />
+                    Only show recipes using at least one pantry ingredient
+                  </label>
+                  <Link to="/pantry" className="text-btn">Manage pantry →</Link>
+                </div>
+                <p className="panel-hint">
+                  {pantryItems.length
+                    ? `Using ${pantryItems.length} pantry item${pantryItems.length === 1 ? "" : "s"}: ${pantryItems.slice(0, 6).map((item) => item.name).join(", ")}${pantryItems.length > 6 ? "…" : ""}. Pantry matches also help rank results.`
+                    : "Your pantry is empty. Add ingredients on the Pantry page to use this filter."}
+                </p>
+              </div>
               <label>Must include<IngredientTypeahead options={ingredientOptions} selected={includeIngredients} onChange={setIncludeIngredients} placeholder="Find an ingredient…" disabled={busy} strictSelection valueMode="id" /></label>
               <label>Exclude<IngredientTypeahead options={ingredientOptions} selected={excludeIngredients} onChange={setExcludeIngredients} placeholder="Find an ingredient…" disabled={busy} strictSelection valueMode="id" /></label>
               <div className="filter-row">
