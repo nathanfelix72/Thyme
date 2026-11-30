@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import type { FormEvent } from "react";
+import ReactMarkdown from "react-markdown";
 import { apiFetch } from "../../lib/api";
 
 type ChatMessage = { role: "user" | "assistant"; content: string };
@@ -184,7 +185,9 @@ export function MealPlannerChat({ onScheduled, onPlanChanged, onMealScheduled }:
         </div>}
         {messages.map((message, index) => <div className={`thyme-chat-message ${message.role}`} key={index}>
           <div className="thyme-chat-message-label">{message.role === "user" ? "You" : "Thyme"}</div>
-          <div className="thyme-chat-message-content">{message.content}</div>
+          <div className="thyme-chat-message-content">
+            {message.role === "assistant" ? <ReactMarkdown>{message.content}</ReactMarkdown> : message.content}
+          </div>
           {message.plan && <MealPlanPreview plan={message.plan} active={!loading && index === latestPlanIndex} onScheduled={onScheduled} onMealScheduled={onMealScheduled} beginScheduling={() => beginScheduling(index)} endScheduling={endScheduling} />}
         </div>)}
         {loading && <div className="thyme-chat-message assistant" role="status"><div className="thyme-chat-message-label">Thyme</div><div className="thyme-chat-thinking">Working on your request...</div></div>}

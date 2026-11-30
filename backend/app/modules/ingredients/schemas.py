@@ -68,3 +68,10 @@ class ResolveIngredientResponse(BaseModel):
     created: bool
     matched_existing: bool
     entry: IngredientEntry
+    # Pulled out of the raw input text by plain parsing (no LLM) before
+    # matching, so the recipe editor can fill quantity/unit/notes fields
+    # instead of discarding that part of what was typed. None means nothing
+    # recognizable was found — the editor should leave its own field as is.
+    quantity: str | None = None
+    unit: str | None = None
+    preparation: str | None = None

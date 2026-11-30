@@ -472,11 +472,18 @@ def _segment_from_boundary(lines: list[DocLine], b: Boundary) -> RecipeSegment:
         for row in (re.sub(r"^[-*•]\s+", "", r) for r in block(b.ingredients))
         if row and not row.endswith(":") and not row.lower().startswith(("ingredients", "for the "))
     ]
+    page_numbers = [
+        line.page_number
+        for line in lines[b.start : b.end + 1]
+        if line.page_number is not None
+    ]
     return RecipeSegment(
         title=_clean_title(lines[b.start].text),
         raw_text="\n".join(ln.text for ln in lines[b.start : b.end + 1]).strip(),
         ingredient_lines=ingredients,
         step_lines=_parse_steps(block(b.steps)),
+        source_page_start=min(page_numbers) if page_numbers else None,
+        source_page_end=max(page_numbers) if page_numbers else None,
     )
 
 
@@ -981,8 +988,45 @@ def apply_fields(
             prev_covered = hit or wrapped
             if not prev_covered and not _SECTION_RE.match(line.lower()):
                 ingredients.append(Ingredient(name=line[:120]))
-        data.ingredients = ingredients
-        names = [ing.name.lower()[:60] for ing in ingredients]
+        table = load_ingredient_table()
+        resolved_ingredients: list[Ingredient] = []
+        ingredient_ids: set[str] = set()
+        allergens: set[str] = set(data.allergens)
+        needs_check = list(data.needs_check)
+        for index, ingredient in enumerate(ingredients):
+            quantity, unit, name = split_quantity_unit_name(ingredient.name)
+            name = name.strip()[:120] or ingredient.name.strip()[:120]
+            ingredient_id = ingredient.ingredient_id or _match_ingredient_text(name, table)
+            if not ingredient_id and name:
+                try:
+                    from app.modules.ingredients.service import ensure_ai_ingredient
+
+                    entry = ensure_ai_ingredient(name, ingredient.category, known_table=table)
+                    ingredient_id = entry.id
+                except Exception as exc:  # keep other parsed ingredients usable
+                    logger.warning("could not resolve imported ingredient %r: %s", name, exc)
+            category = table[ingredient_id].get("category") if ingredient_id else ingredient.category
+            if ingredient_id:
+                ingredient_ids.add(ingredient_id)
+                allergens.update(table[ingredient_id].get("allergens", []))
+            else:
+                needs_check.append(f"ingredients[{index}]: {name!r} did not match the ingredient table")
+            resolved_ingredients.append(
+                ingredient.model_copy(
+                    update={
+                        "name": name,
+                        "quantity": ingredient.quantity or quantity,
+                        "unit": ingredient.unit or normalize_unit(unit),
+                        "ingredient_id": ingredient_id,
+                        "category": category,
+                    }
+                )
+            )
+        data.ingredients = resolved_ingredients
+        data.ingredient_ids = sorted(ingredient_ids)
+        data.allergens = sorted(allergens)
+        data.needs_check = list(dict.fromkeys(needs_check))
+        names = [ing.name.lower()[:60] for ing in resolved_ingredients]
         data.ingredient_keywords = list(
             dict.fromkeys([*names, *meta.ingredient_keywords])
         )[:40]

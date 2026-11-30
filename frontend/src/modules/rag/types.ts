@@ -10,6 +10,8 @@ export type RecipeSummary = {
   preview: string;
   source_doc: string | null;
   source_url: string | null;
+  source_page_start?: number | null;
+  source_page_end?: number | null;
 };
 
 export type RecipeIngredient = {
@@ -50,6 +52,8 @@ export type Recipe = {
   tags: string[];
   source_url: string | null;
   source_doc: string | null;
+  source_page_start?: number | null;
+  source_page_end?: number | null;
   updated_at?: string;
 };
 

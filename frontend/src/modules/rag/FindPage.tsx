@@ -10,7 +10,8 @@ import { KeywordBadges } from "./KeywordBadges";
 import { RecipeDrawer } from "./RecipeDrawer";
 import type { Recipe, SearchHit } from "./types";
 
-type Turn = { id: number; role: "user" | "assistant"; text: string; hits?: SearchHit[] };
+type TurnCitation = { number: number; title: string; sourceDoc: string | null; sourceUrl: string | null; pageStart: number | null; pageEnd: number | null };
+type Turn = { id: number; role: "user" | "assistant"; text: string; hits?: SearchHit[]; citations?: TurnCitation[] };
 type FindConversation = { id: string; title: string; updatedAt: number; turns: Turn[] };
 type FindHistory = { conversations: FindConversation[]; activeId: string };
 
@@ -32,6 +33,13 @@ function loadHistory(key: string): FindHistory {
 
 function historyDate(value: number) {
   return new Date(value).toLocaleDateString([], { month: "short", day: "numeric" });
+}
+
+function safeSourceUrl(value: string | null) {
+  try {
+    const url = new URL(value || "");
+    return url.protocol === "https:" || url.protocol === "http:" ? url.href : undefined;
+  } catch { return undefined; }
 }
 
 export function FindPage() {
@@ -119,11 +127,25 @@ export function FindPage() {
       const pantryNote = Array.isArray(data.pantry_updates) && data.pantry_updates.length
         ? `\n\nPantry updated: ${data.pantry_updates.map((item: { operation: string; name: string }) => `${item.operation} ${item.name}`).join(", ")}.`
         : "";
+      const hits = (data.matches || []) as SearchHit[];
+      const citations: TurnCitation[] = hits.flatMap((hit, index) => {
+        const recipe = hit.recipe;
+        if (!recipe.source_doc && !recipe.source_url) return [];
+        return [{
+          number: index + 1,
+          title: recipe.title,
+          sourceDoc: recipe.source_doc,
+          sourceUrl: recipe.source_url,
+          pageStart: recipe.source_page_start ?? null,
+          pageEnd: recipe.source_page_end ?? null,
+        }];
+      });
       setTurns((prev) => [...prev, {
         id: Date.now() + 1,
         role: "assistant",
         text: (data.answer || "Here are the closest matches I found.") + pantryNote,
-        hits: data.matches || [],
+        hits,
+        citations,
       }]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't find recipes");
@@ -172,6 +194,17 @@ export function FindPage() {
           ) : turns.map((turn) => (
             <article key={turn.id} className={`chat-turn chat-turn-${turn.role}`}>
               <div className="chat-bubble">{turn.text}</div>
+              {turn.citations?.length ? <ol className="chat-citations" aria-label="Sources used in this answer">
+                {turn.citations.map((citation) => {
+                  const sourceUrl = safeSourceUrl(citation.sourceUrl);
+                  const page = citation.pageStart ? citation.pageEnd && citation.pageEnd !== citation.pageStart ? `, pp. ${citation.pageStart}–${citation.pageEnd}` : `, p. ${citation.pageStart}` : "";
+                  return <li key={`${citation.number}-${citation.title}`}>
+                    <span className="chat-citation-number">[{citation.number}]</span>
+                    <span>{citation.sourceDoc ? `${citation.sourceDoc}${page}` : citation.title}</span>
+                    {sourceUrl ? <a href={sourceUrl} target="_blank" rel="noopener noreferrer">Original source ↗</a> : null}
+                  </li>;
+                })}
+              </ol> : null}
               {turn.hits?.length ? (
                 <div className="chat-recommendations">
                   <p className="recommendation-label">A few good matches</p>

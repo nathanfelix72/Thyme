@@ -3,18 +3,21 @@ import { Link } from "react-router-dom";
 import { useAuth } from "../../auth/AuthContext";
 import { apiFetch } from "../../lib/api";
 import { AuthGate } from "../rag/AuthGate";
+import { useIngredientOptions } from "../rag/IngredientTypeahead";
+import { RecipeIngredientSelect } from "../rag/RecipeIngredientSelect";
 
 type PantryItem = { id: string; name: string; quantity: string | null; category: string | null };
 
 export function PantryPage() {
   const { ready, signedIn } = useAuth();
   const [items, setItems] = useState<PantryItem[]>([]);
-  const [name, setName] = useState("");
+  const [ingredient, setIngredient] = useState<{ name: string; ingredient_id: string | null }>({ name: "", ingredient_id: null });
   const [quantity, setQuantity] = useState("");
-  const [category, setCategory] = useState("");
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const ingredientOptions = useIngredientOptions();
+  const name = ingredient.name;
 
   const load = useCallback(async () => {
     const response = await apiFetch("/api/pantry");
@@ -29,7 +32,7 @@ export function PantryPage() {
 
   const filtered = useMemo(() => {
     const term = query.trim().toLowerCase();
-    return items.filter((item) => !term || `${item.name} ${item.quantity || ""} ${item.category || ""}`.toLowerCase().includes(term));
+    return items.filter((item) => !term || `${item.name} ${item.quantity || ""}`.toLowerCase().includes(term));
   }, [items, query]);
 
   async function addItem(event: React.FormEvent<HTMLFormElement>) {
@@ -39,12 +42,12 @@ export function PantryPage() {
     try {
       const response = await apiFetch("/api/pantry", {
         method: "POST",
-        body: JSON.stringify({ name: name.trim(), quantity: quantity.trim() || null, category: category.trim() || null }),
+        body: JSON.stringify({ name: name.trim(), quantity: quantity.trim() || null, category: null }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || "Could not add ingredient.");
       setItems((current) => [...current.filter((item) => item.id !== data.id), data].sort((a, b) => a.name.localeCompare(b.name)));
-      setName(""); setQuantity(""); setCategory("");
+      setIngredient({ name: "", ingredient_id: null }); setQuantity("");
     } catch (err) { setError(err instanceof Error ? err.message : "Could not add ingredient."); }
     finally { setBusy(false); }
   }
@@ -73,9 +76,10 @@ export function PantryPage() {
         </div>
         {error && <p className="inline-notice kind-error" role="alert">{error}</p>}
         <form className="pantry-add-form" onSubmit={(event) => void addItem(event)}>
-          <label>Ingredient<input value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. chickpeas" maxLength={120} required /></label>
+          <label>Ingredient
+            <RecipeIngredientSelect value={ingredient} options={ingredientOptions} disabled={busy} onChange={setIngredient} />
+          </label>
           <label>Amount<input value={quantity} onChange={(event) => setQuantity(event.target.value)} placeholder="e.g. 2 cans" maxLength={80} /></label>
-          <label>Category<input value={category} onChange={(event) => setCategory(event.target.value)} placeholder="e.g. pantry" maxLength={60} /></label>
           <button className="primary-link-btn" type="submit" disabled={!name.trim() || busy}>＋ Add ingredient</button>
         </form>
         <div className="pantry-list-header">
@@ -85,7 +89,7 @@ export function PantryPage() {
         {filtered.length ? <ul className="pantry-list">
           {filtered.map((item) => <li key={item.id}>
             <div className="pantry-item-icon" aria-hidden="true">✦</div>
-            <div className="pantry-item-main"><strong>{item.name}</strong><span>{[item.quantity, item.category].filter(Boolean).join(" · ") || "On hand"}</span></div>
+            <div className="pantry-item-main"><strong>{item.name}</strong><span>{item.quantity || "On hand"}</span></div>
             <button type="button" className="text-btn pantry-remove" disabled={busy} onClick={() => void removeItem(item)} aria-label={`Remove ${item.name}`}>Remove</button>
           </li>)}
         </ul> : <div className="stub-box empty-results"><p className="stub-label">{items.length ? "No matches" : "A fresh start"}</p><p>{items.length ? "Try another search." : "Add ingredients above, or tell Thyme what you have in chat."}</p></div>}

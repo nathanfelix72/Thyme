@@ -85,7 +85,7 @@ def _mongo_collection() -> Any:
                 [{**e.model_dump(), "_id": e.id} for e in seed]
             )
     seed_store = LocalIngredientStore()
-    for seed_id in ("vitamin_c", "wheat_flour"):
+    for seed_id in ("vitamin_c", "wheat_flour", "balsamic_vinegar"):
         seeded_entry = seed_store.get(seed_id)
         if not seeded_entry:
             continue

@@ -17,6 +17,11 @@ from app.modules.ingredients.schemas import (
     ResolveIngredientResponse,
 )
 from app.modules.recipes.allergen_rules import COMMON_ALLERGENS
+from app.modules.recipes.ingredients import (
+    extract_trailing_unit,
+    split_quantity_unit_name,
+    split_trailing_note,
+)
 from app.modules.settings.store import get_store
 from app.modules.shared.auth import get_current_user_id
 from app.modules.shared.llm import build_chat_model
@@ -81,9 +86,24 @@ def resolve_ingredient(
 ) -> ResolveIngredientResponse:
     """Match a name against the table, or — if nothing fits — ask an LLM
     whether it's a synonym of an existing entry before creating a new
-    AI-normalized catalog entry."""
-    if not body.name.strip():
+    AI-normalized catalog entry.
+
+    `body.name` may be a full raw line typed into a single ingredient field
+    (e.g. "1 clove garlic, minced", or "1 medium garlic clove (scored —
+    surface cut a few times)") rather than just the ingredient itself — the
+    recipe editor doesn't force quantity/unit/notes into their own fields
+    before resolving. Quantity, unit (including a unit word like "clove"
+    written after the ingredient rather than before it), and a trailing
+    ", note" or "(note)" are all pulled out by plain parsing first so they
+    come back to the editor instead of being silently absorbed into (and
+    then discarded along with) whatever name match is found.
+    """
+    raw = body.name.strip()
+    if not raw:
         raise HTTPException(status_code=400, detail="Empty name")
+    quantity, unit, rest = split_quantity_unit_name(raw)
+    core_name, preparation = split_trailing_note(rest)
+    core_name, unit = extract_trailing_unit(core_name, unit)
     settings = get_store().get(user_id)
     try:
         llm = build_chat_model(
@@ -92,7 +112,7 @@ def resolve_ingredient(
             anthropic_api_key=settings.anthropic_api_key,
             ollama_model=settings.ollama_model,
         )
-        entry, created, matched_existing = service.resolve_with_agent(body.name, llm)
+        entry, created, matched_existing = service.resolve_with_agent(core_name, llm)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return ResolveIngredientResponse(
@@ -100,6 +120,9 @@ def resolve_ingredient(
         created=created,
         matched_existing=matched_existing,
         entry=entry,
+        quantity=quantity,
+        unit=unit,
+        preparation=preparation,
     )
 
 

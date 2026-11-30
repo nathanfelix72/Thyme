@@ -4,6 +4,8 @@ import { Link } from "react-router-dom";
 import { apiFetch } from "../../lib/api";
 import { AuthGate } from "./AuthGate";
 import { errorDetail } from "./helpers";
+import { RecipeIngredientSelect } from "./RecipeIngredientSelect";
+import { useIngredientOptions } from "./IngredientTypeahead";
 import type { Recipe } from "./types";
 
 type Source = "url" | "file" | "text";
@@ -14,7 +16,22 @@ const SOURCE_OPTIONS = [
   ["text", "▤", "Paste text", "Add recipe text directly."],
 ] as const;
 
+const CUISINE_OPTIONS = [
+  ["american", "American"],
+  ["chinese", "Chinese"],
+  ["french", "French"],
+  ["greek", "Greek"],
+  ["indian", "Indian"],
+  ["italian", "Italian"],
+  ["japanese", "Japanese"],
+  ["korean", "Korean"],
+  ["mexican", "Mexican"],
+  ["thai", "Thai"],
+  ["general", "General / Other"],
+] as const;
+
 export function UploadPage() {
+  const ingredientOptions = useIngredientOptions();
   const [step, setStep] = useState(1);
   const [source, setSource] = useState<Source | null>(null);
   const [url, setUrl] = useState("");
@@ -59,7 +76,20 @@ export function UploadPage() {
           "No recipe was found. Try another source or paste the recipe text.",
         );
       }
-      setRecipes(data);
+      setRecipes(data.map((recipe: Recipe) => recipe.ingredients?.length ? recipe : {
+        ...recipe,
+        ingredients: (recipe.ingredient_keywords || []).map((name) => ({
+          name,
+          quantity: null,
+          unit: null,
+          alternate_quantity: null,
+          alternate_unit: null,
+          preparation: null,
+          alternatives: [],
+          ingredient_id: null,
+          category: null,
+        })),
+      }));
       setActive(0);
       setStep(3);
     } catch (err) {
@@ -69,23 +99,57 @@ export function UploadPage() {
     }
   }
 
-  function updateRecipe(key: "title" | "raw_text", value: string) {
+  function updateRecipe(patch: Partial<Recipe>) {
     setRecipes((current) =>
       current.map((recipe, index) =>
-        index === active ? { ...recipe, [key]: value } : recipe,
+        index === active
+          ? {
+              ...recipe,
+              ...patch,
+              ...(patch.ingredients
+                ? { ingredient_keywords: patch.ingredients.map((ingredient) => ingredient.name).filter(Boolean) }
+                : {}),
+            }
+          : recipe,
       ),
     );
+  }
+
+  function updateIngredient(index: number, patch: Partial<Recipe["ingredients"][number]>) {
+    const recipe = recipes[active];
+    if (!recipe) return;
+    const ingredients = [...recipe.ingredients];
+    ingredients[index] = { ...ingredients[index], ...patch };
+    updateRecipe({ ingredients });
   }
 
   async function saveRecipe() {
     const recipe = recipes[active];
     if (!recipe) return;
+    if (!recipe.title.trim()) {
+      setError("Recipe name is required.");
+      return;
+    }
+    const unresolved = recipe.ingredients.find(
+      (ingredient) => ingredient.name.trim() && !ingredient.ingredient_id,
+    );
+    if (unresolved) {
+      setError(`Choose or resolve “${unresolved.name.trim()}” from the ingredient database before saving.`);
+      return;
+    }
+    const recipeToSave = {
+      ...recipe,
+      title: recipe.title.trim(),
+      ingredients: recipe.ingredients.filter((ingredient) => ingredient.name.trim()),
+      ingredient_keywords: recipe.ingredients.map((ingredient) => ingredient.name.trim()).filter(Boolean),
+      steps: recipe.steps.map((step) => step.trim()).filter(Boolean),
+    };
     setBusy(true);
     setError("");
     try {
       const res = await apiFetch("/api/recipes/import", {
         method: "POST",
-        body: JSON.stringify(recipe),
+        body: JSON.stringify(recipeToSave),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(errorDetail(data, "Could not save recipe"));
@@ -251,27 +315,155 @@ export function UploadPage() {
                     Recipe name
                     <input
                       value={recipes[active].title}
-                      onChange={(e) => updateRecipe("title", e.target.value)}
+                      onChange={(e) => updateRecipe({ title: e.target.value })}
                     />
                   </label>
-                  <div className="recipe-meta">
-                    {recipes[active].total_time_minutes
-                      ? `${recipes[active].total_time_minutes} min`
-                      : "Time not specified"}
-                    {recipes[active].cuisine ? ` · ${recipes[active].cuisine}` : ""}
-                    {recipes[active].servings
-                      ? ` · Serves ${recipes[active].servings}`
-                      : ""}
+                  <div className="import-recipe-fields">
+                    <label>
+                      Total time (minutes)
+                      <input
+                        type="number"
+                        min="0"
+                        value={recipes[active].total_time_minutes ?? ""}
+                        onChange={(e) => updateRecipe({ total_time_minutes: e.target.value ? Number(e.target.value) : null })}
+                      />
+                    </label>
+                    <label>
+                      Servings
+                      <input
+                        type="number"
+                        min="1"
+                        value={recipes[active].servings ?? ""}
+                        onChange={(e) => updateRecipe({ servings: e.target.value ? Number(e.target.value) : null })}
+                      />
+                    </label>
+                    <label>
+                      Cuisine
+                      <select
+                        value={CUISINE_OPTIONS.find(([value]) => value === recipes[active].cuisine?.toLowerCase())?.[0] || recipes[active].cuisine || ""}
+                        onChange={(e) => updateRecipe({ cuisine: e.target.value || null })}
+                      >
+                        <option value="">Not specified</option>
+                        {recipes[active].cuisine && !CUISINE_OPTIONS.some(([value]) => value === recipes[active].cuisine?.toLowerCase()) ? (
+                          <option value={recipes[active].cuisine}>{recipes[active].cuisine} (imported)</option>
+                        ) : null}
+                        {CUISINE_OPTIONS.map(([value, label]) => (
+                          <option value={value} key={value}>{label}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      Difficulty
+                      <select
+                        value={recipes[active].difficulty || ""}
+                        onChange={(e) => updateRecipe({ difficulty: (e.target.value || null) as Recipe["difficulty"] })}
+                      >
+                        <option value="">Not specified</option>
+                        <option value="easy">Easy</option>
+                        <option value="medium">Medium</option>
+                        <option value="hard">Hard</option>
+                      </select>
+                    </label>
+                    <label className="import-recipe-tags">
+                      Tags
+                      <input
+                        value={recipes[active].tags.join(", ")}
+                        placeholder="Weeknight, vegetarian…"
+                        onChange={(e) => updateRecipe({ tags: e.target.value.split(/[,;]+/).map((tag) => tag.trim()).filter(Boolean) })}
+                      />
+                    </label>
                   </div>
-                  <label>
-                    Ingredients and directions
-                    <textarea
-                      className="recipe-import-text"
-                      value={recipes[active].raw_text}
-                      onChange={(e) => updateRecipe("raw_text", e.target.value)}
-                      rows={14}
-                    />
-                  </label>
+                  <section className="import-review-section" aria-labelledby="import-ingredients-heading">
+                    <div className="import-review-section-head">
+                      <h3 id="import-ingredients-heading">Ingredients</h3>
+                      <button
+                        type="button"
+                        className="text-btn"
+                        onClick={() => updateRecipe({ ingredients: [...recipes[active].ingredients, { name: "", quantity: null, unit: null, alternate_quantity: null, alternate_unit: null, preparation: null, alternatives: [], ingredient_id: null, category: null }] })}
+                      >
+                        + Add ingredient
+                      </button>
+                    </div>
+                    {recipes[active].ingredients.length ? (
+                      <div className="import-ingredient-list">
+                        {recipes[active].ingredients.map((ingredient, index) => (
+                          <div className="import-ingredient-row" key={`${index}-${ingredient.name}`}>
+                            <input
+                              aria-label={`Quantity for ingredient ${index + 1}`}
+                              placeholder="Qty"
+                              value={ingredient.quantity || ""}
+                              onChange={(e) => updateIngredient(index, { quantity: e.target.value || null })}
+                            />
+                            <input
+                              aria-label={`Unit for ingredient ${index + 1}`}
+                              placeholder="Unit"
+                              value={ingredient.unit || ""}
+                              onChange={(e) => updateIngredient(index, { unit: e.target.value || null })}
+                            />
+                            <RecipeIngredientSelect
+                              value={{ name: ingredient.name, ingredient_id: ingredient.ingredient_id }}
+                              options={ingredientOptions}
+                              onChange={(value) => updateIngredient(index, value)}
+                            />
+                            <input
+                              aria-label={`Preparation for ingredient ${index + 1}`}
+                              placeholder="Preparation (optional)"
+                              value={ingredient.preparation || ""}
+                              onChange={(e) => updateIngredient(index, { preparation: e.target.value || null })}
+                            />
+                            <button
+                              type="button"
+                              className="text-btn danger"
+                              aria-label={`Remove ingredient ${index + 1}`}
+                              onClick={() => updateRecipe({ ingredients: recipes[active].ingredients.filter((_, i) => i !== index) })}
+                            >
+                              ×
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="import-review-empty">No ingredients were parsed. Add them from the recipe below.</p>
+                    )}
+                  </section>
+                  <section className="import-review-section" aria-labelledby="import-directions-heading">
+                    <div className="import-review-section-head">
+                      <h3 id="import-directions-heading">Directions</h3>
+                      <button
+                        type="button"
+                        className="text-btn"
+                        onClick={() => updateRecipe({ steps: [...recipes[active].steps, ""] })}
+                      >
+                        + Add step
+                      </button>
+                    </div>
+                    <ol className="import-step-list">
+                      {recipes[active].steps.map((step, index) => (
+                        <li key={index}>
+                          <span>{index + 1}.</span>
+                          <textarea
+                            aria-label={`Direction ${index + 1}`}
+                            rows={2}
+                            value={step}
+                            onChange={(e) => updateRecipe({ steps: recipes[active].steps.map((item, i) => i === index ? e.target.value : item) })}
+                          />
+                          <button
+                            type="button"
+                            className="text-btn danger"
+                            aria-label={`Remove direction ${index + 1}`}
+                            onClick={() => updateRecipe({ steps: recipes[active].steps.filter((_, i) => i !== index) })}
+                          >
+                            ×
+                          </button>
+                        </li>
+                      ))}
+                    </ol>
+                    {!recipes[active].steps.length ? <p className="import-review-empty">No directions were parsed.</p> : null}
+                  </section>
+                  <details className="import-original-text">
+                    <summary>Show original extracted text</summary>
+                    <textarea className="recipe-import-text" value={recipes[active].raw_text} readOnly rows={8} />
+                  </details>
                 </div>
                 {error ? (
                   <p className="chat-error" role="alert">
