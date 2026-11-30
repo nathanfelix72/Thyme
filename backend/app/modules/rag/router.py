@@ -62,7 +62,7 @@ def recommend_recipe(
     if not body.message.strip():
         raise HTTPException(status_code=400, detail="Empty message")
     try:
-        return recommend(user_id, body.message, body.filters, limit=body.limit)
+        return recommend(user_id, body.message, body.filters, limit=body.limit, history=body.history)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

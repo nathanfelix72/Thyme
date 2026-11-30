@@ -6,9 +6,11 @@ import { FindPage } from "./modules/rag/FindPage";
 import { LibraryPage } from "./modules/rag/LibraryPage";
 import { UploadPage } from "./modules/rag/UploadPage";
 import { ShopPage } from "./modules/shop/ShopPage";
+import { PantryPage } from "./modules/pantry/PantryPage";
 import { Admin } from "./pages/Admin";
 import { AiSettings } from "./pages/AiSettings";
 import { Home } from "./pages/Home";
+import { KrogerSettings } from "./pages/KrogerSettings";
 import { Login } from "./pages/Login";
 import { Profile } from "./pages/Profile";
 
@@ -25,8 +27,10 @@ export default function App() {
         <Route path="/plan" element={<CalendarPage />} />
         <Route path="/calendar-integrations" element={<Navigate to="/plan" replace />} />
         <Route path="/shop" element={<ShopPage />} />
+        <Route path="/pantry" element={<PantryPage />} />
         <Route path="/budget" element={<BudgetPage />} />
         <Route path="/ai-settings" element={<AiSettings />} />
+        <Route path="/kroger-settings" element={<KrogerSettings />} />
         <Route path="/profile" element={<Profile />} />
         <Route path="/settings" element={<Navigate to="/ai-settings" replace />} />
         <Route path="/login" element={<Login />} />

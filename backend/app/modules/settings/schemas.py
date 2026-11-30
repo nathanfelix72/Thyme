@@ -46,12 +46,15 @@ class SettingsPublic(BaseModel):
     openai_key_hint: str | None = None
     anthropic_key_hint: str | None = None
     tavily_key_hint: str | None = None
+    allergies: list[str] = Field(default_factory=list)
     always_exclude_ingredients: list[str] = Field(default_factory=list)
     display_name: str | None = None
     theme: Theme = "system"
     units: Units = "us"
     default_servings: int = 4
     inactive_calendar_ids: list[str] = Field(default_factory=list)
+    kroger_location_id: str | None = None
+    kroger_location_name: str | None = None
 
 
 class SettingsUpdate(BaseModel):
@@ -70,9 +73,14 @@ class SettingsUpdate(BaseModel):
         default=None,
         description="Set to a new key, or empty string to clear. Used for web recipe search.",
     )
+    allergies: list[str] | None = Field(
+        default=None,
+        description="Common-allergen ids (see recipes.allergen_rules.COMMON_ALLERGENS). "
+        "Resolved to real ingredient allergen tags and excluded from every search.",
+    )
     always_exclude_ingredients: list[str] | None = Field(
         default=None,
-        description="Permanent allergy/exclude list applied on every search.",
+        description="Extra free-text exclude list applied on every search.",
     )
     display_name: str | None = Field(
         default=None,
@@ -84,6 +92,14 @@ class SettingsUpdate(BaseModel):
     inactive_calendar_ids: list[str] | None = Field(
         default=None,
         description="Google calendar ids marked inactive/hidden on Plan.",
+    )
+    kroger_location_id: str | None = Field(
+        default=None,
+        description="Set to a Kroger locationId, or empty string to clear.",
+    )
+    kroger_location_name: str | None = Field(
+        default=None,
+        description="Set to a label for the chosen store, or empty string to clear.",
     )
 
 

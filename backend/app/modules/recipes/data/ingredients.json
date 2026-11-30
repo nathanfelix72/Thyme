@@ -14,7 +14,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "none",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "4_5_oz_can_albacore_tuna_drained_2",
@@ -31,7 +33,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "canned_fish",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "4_cheese_ravioli",
@@ -44,7 +48,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "dairy",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "4_cheese_ravioli_2",
@@ -57,7 +63,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "pasta",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "8_ounce_can_pineapple_chunks",
@@ -68,7 +76,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "produce",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "8_ounce_can_pineapple_chunks_2",
@@ -79,7 +89,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "produce",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "all_purpose_flour",
@@ -94,7 +106,9 @@
     "pantry_staple": true,
     "substitutes": [],
     "category": "baking",
-    "status": null
+    "status": null,
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "almonds",
@@ -109,7 +123,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "nut",
-    "status": null
+    "status": null,
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "american_heritage_finely_grated_baking_chocolate",
@@ -120,7 +136,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "apple_blossoms",
@@ -131,7 +149,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "apple_blossoms_2",
@@ -142,7 +162,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "arugula",
@@ -153,7 +175,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "asiago_cheese_shaved_with_a_vegetable_peeler_or_shredded",
@@ -166,7 +190,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "dairy",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "asian_stir_fry_veggies",
@@ -177,7 +203,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "asian_style_vegetable_stir_fry",
@@ -188,7 +216,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "asparagus",
@@ -199,7 +229,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "avocado",
@@ -210,7 +242,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "avocados",
@@ -222,7 +256,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "baby_beets",
@@ -233,7 +269,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "produce",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "baby_broccoli",
@@ -244,7 +282,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "baby_potatoes",
@@ -255,7 +295,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "baby_shanghai_bok_choy",
@@ -276,7 +318,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "vegetable",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "baby_spinach",
@@ -287,7 +331,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "bacon",
@@ -298,7 +344,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "baking_powder",
@@ -309,7 +357,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "baking_soda",
@@ -320,7 +370,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "balsamic_glaze",
@@ -331,7 +383,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "balsamic_vinaigrette",
@@ -342,7 +396,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "dairy",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "basil",
@@ -354,7 +410,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "bbq_teriyaki_chicken",
@@ -365,7 +423,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "beef_birria",
@@ -376,7 +436,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "beef_bulgogi",
@@ -387,7 +449,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "meat",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "black_beans",
@@ -398,7 +462,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "black_pepper",
@@ -411,7 +477,9 @@
     "pantry_staple": true,
     "substitutes": [],
     "category": "seasoning",
-    "status": null
+    "status": null,
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "breadcrumbs",
@@ -424,7 +492,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "breaded_chicken_for_4_sandwiches",
@@ -437,7 +507,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "breaded_chicken_for_4_sandwiches_2",
@@ -450,7 +522,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "breaded_chicken_tenderloin_breasts",
@@ -465,7 +539,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "main",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "breaded_chicken_tenderloin_breasts_2",
@@ -481,7 +557,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "main_dish",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "brioche_buns",
@@ -494,7 +572,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "broccoli_florets",
@@ -505,7 +585,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "brown_sugar",
@@ -518,7 +600,9 @@
     "pantry_staple": true,
     "substitutes": [],
     "category": "sweetener",
-    "status": null
+    "status": null,
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "bruschetta_jarred_or_fresh",
@@ -529,7 +613,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "produce",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "bruschetta_jarred_or_fresh_2",
@@ -540,7 +626,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "produce",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "bruschetta_sauce",
@@ -551,7 +639,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "butter",
@@ -566,7 +656,9 @@
     "pantry_staple": true,
     "substitutes": [],
     "category": "dairy",
-    "status": null
+    "status": null,
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "buttermilk",
@@ -579,7 +671,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "butternut_squash_cubes",
@@ -593,7 +687,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "vegetable",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "canned_tomatoes",
@@ -607,7 +703,9 @@
     "pantry_staple": true,
     "substitutes": [],
     "category": "vegetable",
-    "status": null
+    "status": null,
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "capellini_pasta",
@@ -621,7 +719,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "carnitas",
@@ -632,7 +732,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "meat",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "carnitas_2",
@@ -643,7 +745,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "meat",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "carolina_gold_bbq_sauce",
@@ -654,7 +758,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "carolina_gold_bbq_sauce_2",
@@ -665,7 +771,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "carrots",
@@ -682,7 +790,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "vegetables",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "carrots_2",
@@ -696,7 +806,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "Vegetable",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "cauliflower",
@@ -712,7 +824,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "ingredients",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "cheddar_cheese",
@@ -727,7 +841,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "cheese",
-    "status": null
+    "status": null,
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "cheese_tortellini",
@@ -741,7 +857,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "cherry_or_grape_tomatoes_3_49",
@@ -755,7 +873,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "vegetables",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "chicken_breast",
@@ -769,7 +889,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "poultry",
-    "status": null
+    "status": null,
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "chicken_broth",
@@ -780,7 +902,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "chicken_broth_or_stock",
@@ -791,7 +915,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "chicken_cilantro_mini_wontons",
@@ -802,7 +928,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "chicken_meatballs_refrigerated_pre_cooked",
@@ -816,7 +944,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "meatballs",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "chicken_sausages",
@@ -827,7 +957,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "meat",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "chicken_thighs_no_skin",
@@ -840,7 +972,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "chile_rellenos",
@@ -851,7 +985,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "chili_powder",
@@ -862,7 +998,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "chimichurri_sauce",
@@ -873,7 +1011,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "chocolate_chips",
@@ -884,7 +1024,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "chopped_deli_ham",
@@ -899,7 +1041,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "meat",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "chopped_pecans",
@@ -912,7 +1056,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "chopped_toasted_cashews",
@@ -925,7 +1071,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "nuts and seeds",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "chunky_spicy_guacamole_autentico",
@@ -936,7 +1084,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "ciabatta_rolls_sliced",
@@ -947,7 +1097,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "breads",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "ciabatta_rolls_sliced_2",
@@ -958,7 +1110,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "bread",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "cilantro",
@@ -970,7 +1124,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "cooking_oil",
@@ -981,7 +1137,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "cooking_spray",
@@ -992,7 +1150,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "corn_tortillas",
@@ -1005,7 +1165,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "grain",
-    "status": null
+    "status": null,
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "cornstarch",
@@ -1017,7 +1179,9 @@
     "pantry_staple": true,
     "substitutes": [],
     "category": "starch",
-    "status": null
+    "status": null,
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "cotija_cheese",
@@ -1030,7 +1194,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "cowboy_caviar",
@@ -1041,7 +1207,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "cream",
@@ -1054,7 +1222,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "cream_cheese",
@@ -1067,7 +1237,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "creamy_dill_dressing",
@@ -1080,7 +1252,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "creamy_dill_dressing_2",
@@ -1093,7 +1267,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "crumbled_feta",
@@ -1106,7 +1282,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "crumbled_feta_cheese",
@@ -1120,7 +1298,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "cucumber",
@@ -1131,7 +1311,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "dark_karo_syrup",
@@ -1142,7 +1324,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "dill_pickle_chips_desired_amount",
@@ -1153,7 +1337,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "snacks",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "dill_pickle_chips_desired_amount_2",
@@ -1168,7 +1354,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "snacks",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "dried_oregano",
@@ -1180,7 +1368,9 @@
     "pantry_staple": true,
     "substitutes": [],
     "category": "herb",
-    "status": null
+    "status": null,
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "dried_thyme",
@@ -1191,7 +1381,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "drizzle_caramel_sauce",
@@ -1202,7 +1394,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "dairy",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "drizzle_caramel_sauce_2",
@@ -1213,7 +1407,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "dairy",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "edamame",
@@ -1227,7 +1423,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "vegetables",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "eggs",
@@ -1242,7 +1440,9 @@
     "pantry_staple": true,
     "substitutes": [],
     "category": "egg",
-    "status": null
+    "status": null,
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "elote_chopped_salad_kit",
@@ -1253,7 +1453,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "produce",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "elote_chopped_salad_kit_2",
@@ -1264,7 +1466,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "produce",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "everyday_seasoning",
@@ -1275,7 +1479,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "everything_but_the_bagel_seasoning",
@@ -1286,7 +1492,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "everything_but_the_elote_seasoning",
@@ -1297,7 +1505,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "everything_but_the_elote_seasoning_2",
@@ -1308,7 +1518,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "farfalle_pasta_1_29",
@@ -1324,7 +1536,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "feta",
@@ -1337,18 +1551,24 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "cheese",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "fettuccine_alfredo",
     "aliases": [
       "Fettuccine Alfredo"
     ],
-    "allergens": [],
+    "allergens": [
+      "wheat"
+    ],
     "pantry_staple": false,
     "substitutes": [],
     "category": "pasta",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "finely_chopped_pecans",
@@ -1361,7 +1581,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "food_coloring_optional",
@@ -1374,7 +1596,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "Miscellaneous",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "french_baguette",
@@ -1387,7 +1611,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "bread",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "french_baguette_2",
@@ -1401,7 +1627,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "bread",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "fresh_cranberries",
@@ -1412,7 +1640,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "fresh_herbs",
@@ -1425,7 +1655,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "herb",
-    "status": null
+    "status": null,
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "fresh_lemon_zest",
@@ -1436,7 +1668,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "fresh_lime_juice",
@@ -1447,7 +1681,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "fresh_mozzarella_per_sandwich",
@@ -1460,7 +1696,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "cheese",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "fresh_mozzarella_per_sandwich_2",
@@ -1473,7 +1711,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "dairy",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "freshly_grated_parmesan",
@@ -1486,7 +1726,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "freshly_grated_parmesan_cheese",
@@ -1499,7 +1741,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "frozen_falafel",
@@ -1510,7 +1754,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "produce",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "frozen_mashed_potatoes",
@@ -1521,7 +1767,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "frozen_peas",
@@ -1532,7 +1780,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "produce",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "fully_cooked_chicken_meatballs",
@@ -1543,7 +1793,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "fully_cooked_pork_belly",
@@ -1554,7 +1806,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "meat",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "fully_cooked_pork_belly_2",
@@ -1565,7 +1819,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "meat",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "furikake",
@@ -1576,7 +1832,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "garlic",
@@ -1590,7 +1848,9 @@
     "pantry_staple": true,
     "substitutes": [],
     "category": "vegetable",
-    "status": null
+    "status": null,
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "general_tsao_sauce",
@@ -1603,7 +1863,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "general_tsao_stir_fry_sauce",
@@ -1614,7 +1876,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "giant_baked_beans",
@@ -1625,7 +1889,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "side_dish",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "glaze",
@@ -1639,7 +1905,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "main",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "glaze_desired_amount",
@@ -1650,7 +1918,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "glaze_desired_amount_2",
@@ -1661,7 +1931,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "gnocchi",
@@ -1674,7 +1946,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "goat_cheese",
@@ -1687,7 +1961,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "gochujang",
@@ -1704,18 +1980,24 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "condiment",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "graham_crackers",
     "aliases": [
       "graham crackers"
     ],
-    "allergens": [],
+    "allergens": [
+      "wheat"
+    ],
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "granulated_sugar",
@@ -1728,7 +2010,9 @@
     "pantry_staple": true,
     "substitutes": [],
     "category": "sweetener",
-    "status": null
+    "status": null,
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "grass_fed_beef_sirloin_roast",
@@ -1739,7 +2023,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "greek_chickpeas",
@@ -1750,7 +2036,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "greek_chickpeas_2",
@@ -1761,7 +2049,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "dairy",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "green_beans",
@@ -1772,7 +2062,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "green_chiles",
@@ -1783,7 +2075,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "green_red_hatch_chile_flakes_desired_amount",
@@ -1794,7 +2088,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "spice",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "green_red_hatch_chile_flakes_desired_amount_2",
@@ -1805,7 +2101,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "spice",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "ground_allspice",
@@ -1816,7 +2114,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "ground_beef",
@@ -1829,7 +2129,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "beef",
-    "status": null
+    "status": null,
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "ground_cinnamon",
@@ -1841,7 +2143,9 @@
     "pantry_staple": true,
     "substitutes": [],
     "category": "spice",
-    "status": null
+    "status": null,
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "ground_cloves",
@@ -1852,7 +2156,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "ground_cumin",
@@ -1864,7 +2170,9 @@
     "pantry_staple": true,
     "substitutes": [],
     "category": "spice",
-    "status": null
+    "status": null,
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "ground_ginger",
@@ -1876,7 +2184,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "ground_nutmeg",
@@ -1887,7 +2197,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "ground_turkey_4_49",
@@ -1899,7 +2211,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "meat",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "guacamole",
@@ -1913,7 +2227,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "southwestern",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "handsome_cut_fries_or_other_side_of_choice",
@@ -1927,7 +2243,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "side_dish",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "handsome_cut_fries_or_other_side_of_choice_2",
@@ -1941,7 +2259,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "side_dish",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "hatch_chile_mac_n_cheese",
@@ -1954,7 +2274,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "dairy",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "hatch_chile_mac_n_cheese_2",
@@ -1967,7 +2289,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "dairy",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "havarti_cheese_about_an_oz_each_slice",
@@ -1984,7 +2308,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "cheese",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "heavy_cream",
@@ -1999,7 +2325,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "dairy",
-    "status": null
+    "status": null,
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "honey",
@@ -2008,9 +2336,13 @@
     ],
     "allergens": [],
     "pantry_staple": true,
-    "substitutes": [],
+    "substitutes": [
+      "granulated_sugar"
+    ],
     "category": "sweetener",
-    "status": null
+    "status": null,
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "hot_sauce",
@@ -2021,7 +2353,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "hot_sweet_jalape_os_chopped",
@@ -2032,7 +2366,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "produce",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "hot_sweet_jalape_os_chopped_2",
@@ -2043,7 +2379,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "spice",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "hummus",
@@ -2054,7 +2392,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "ice_water",
@@ -2065,7 +2405,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "incredisauce_for_dipping",
@@ -2076,7 +2418,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "dipping_sauce",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "incredisauce_for_dipping_2",
@@ -2087,7 +2431,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "dressing_sauce",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "instant_or_active_dry_yeast",
@@ -2098,7 +2444,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "instant_ramen_flavor_of_choice",
@@ -2112,7 +2460,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "snacks",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "instant_yeast",
@@ -2123,7 +2473,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "italian_bomba_sauce",
@@ -2134,7 +2486,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "italian_bomba_sauce_2",
@@ -2145,7 +2499,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "sauce",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "jicama_wraps",
@@ -2156,7 +2512,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "jicama_wraps_2",
@@ -2167,7 +2525,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "joe_s_diner_mac_n_cheese",
@@ -2180,7 +2540,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "kale",
@@ -2192,7 +2554,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "kansas_city_style_bbq_sauce",
@@ -2204,7 +2568,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "sauce",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "ketchup",
@@ -2216,7 +2582,9 @@
     "pantry_staple": true,
     "substitutes": [],
     "category": "condiment",
-    "status": null
+    "status": null,
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "kettle_cooked_chicken_soup",
@@ -2227,7 +2595,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "kimchi",
@@ -2238,7 +2608,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "korean_beefless_bulgogi",
@@ -2249,7 +2621,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "korean_beefless_bulgogi_2",
@@ -2260,7 +2634,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "kung_pao_chicken",
@@ -2271,7 +2647,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "lemon",
@@ -2282,7 +2660,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "lemon_juice",
@@ -2294,7 +2674,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "fruit",
-    "status": null
+    "status": null,
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "lemons",
@@ -2305,7 +2687,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "lettuce",
@@ -2318,7 +2702,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "vegetable",
-    "status": null
+    "status": null,
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "light_corn_syrup",
@@ -2329,7 +2715,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "lime",
@@ -2340,7 +2728,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "lime_wedges",
@@ -2351,7 +2741,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "links_spicy_italian_chicken_sausage_sliced",
@@ -2364,7 +2756,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "meat",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "links_spicy_italian_chicken_sausage_sliced_2",
@@ -2375,7 +2769,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "meat",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "low_sodium_beef_broth",
@@ -2386,7 +2782,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "magnifisauce_for_serving_3_49",
@@ -2397,7 +2795,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "sauce",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "mandarin_orange_chicken",
@@ -2411,7 +2811,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "main",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "mandarin_oranges",
@@ -2422,7 +2824,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "maple_syrup",
@@ -2433,7 +2837,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "marinara_sauce_dipping",
@@ -2444,7 +2850,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "dairy",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "marinara_sauce_per_sandwich",
@@ -2456,7 +2864,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "sauce",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "marinara_sauce_per_sandwich_2",
@@ -2467,7 +2877,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "marinated_mozzarella_balls",
@@ -2483,7 +2895,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "mayonnaise",
@@ -2497,7 +2911,9 @@
     "pantry_staple": true,
     "substitutes": [],
     "category": "condiment",
-    "status": null
+    "status": null,
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "mccormick_au_jus_sauce_packet_found_in_the_gravy_mix_aisle",
@@ -2508,7 +2924,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "mexican_style_cheese_blend_desired_amount_or_2_oz",
@@ -2521,7 +2939,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "dairy",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "mexican_style_cheese_blend_desired_amount_or_2_oz_2",
@@ -2534,7 +2954,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "dairy",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "microwave_popcorn_popped_about_8_cups_of_popcorn_if_you_re_air_popping_or_just_curious",
@@ -2545,7 +2967,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "snacks",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "middle_eastern_style_flatbread",
@@ -2556,7 +2980,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "milk",
@@ -2571,7 +2997,9 @@
     "pantry_staple": true,
     "substitutes": [],
     "category": "dairy",
-    "status": null
+    "status": null,
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "mini_marshmallows",
@@ -2582,7 +3010,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "mini_tomatoes",
@@ -2593,7 +3023,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "mirepoix",
@@ -2604,7 +3036,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "miso_ginger_broth",
@@ -2617,7 +3051,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "mixed_vegetables",
@@ -2630,7 +3066,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "vegetable",
-    "status": null
+    "status": null,
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "molasses",
@@ -2641,7 +3079,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "mozzarella_cheese",
@@ -2656,7 +3096,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "mustard",
@@ -2669,7 +3111,9 @@
     "pantry_staple": true,
     "substitutes": [],
     "category": "condiment",
-    "status": null
+    "status": null,
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "natural_unsweetened_cocoa_powder",
@@ -2680,7 +3124,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "neutral_flavored_oil",
@@ -2691,7 +3137,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "noodles",
@@ -2706,7 +3154,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "grain",
-    "status": null
+    "status": null,
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "oil",
@@ -2717,7 +3167,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "old_fashioned_rolled_oats",
@@ -2728,7 +3180,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "olive_oil",
@@ -2741,7 +3195,9 @@
     "pantry_staple": true,
     "substitutes": [],
     "category": "oil",
-    "status": null
+    "status": null,
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "onion",
@@ -2755,7 +3211,9 @@
     "pantry_staple": true,
     "substitutes": [],
     "category": "vegetable",
-    "status": null
+    "status": null,
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "organic_french_baguette",
@@ -2768,7 +3226,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "organic_garbanzo_beans",
@@ -2784,7 +3244,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "food",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "organic_pineapple_chunks_or_frozen_pineapple_tidbits",
@@ -2799,7 +3261,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "fruit",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "orzo_pasta",
@@ -2812,18 +3276,24 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "oyster_sauce",
     "aliases": [
       "oyster sauce"
     ],
-    "allergens": [],
+    "allergens": [
+      "shellfish"
+    ],
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "pancetta",
@@ -2834,7 +3304,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "meat",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "panko_breaded_tilapia_fish_fillets",
@@ -2842,12 +3314,15 @@
       "Panko-breaded Tilapia fish fillets"
     ],
     "allergens": [
+      "fish",
       "wheat"
     ],
     "pantry_staple": false,
     "substitutes": [],
     "category": "fish",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "panko_breaded_tilapia_fish_fillets_2",
@@ -2855,12 +3330,15 @@
       "Panko-breaded Tilapia fish fillets"
     ],
     "allergens": [
+      "fish",
       "wheat"
     ],
     "pantry_staple": false,
     "substitutes": [],
     "category": "fish",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "pappardelle_pasta",
@@ -2873,7 +3351,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "pasta",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "pappardelle_pasta_2",
@@ -2886,7 +3366,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "pasta",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "paprika",
@@ -2898,7 +3380,9 @@
     "pantry_staple": true,
     "substitutes": [],
     "category": "spice",
-    "status": null
+    "status": null,
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "parmesan_cheese",
@@ -2912,7 +3396,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "parsley",
@@ -2923,7 +3409,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "party_size_mini_meatballs",
@@ -2935,7 +3423,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "appetizer",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "pasta_of_choice",
@@ -2948,7 +3438,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "peanut_butter",
@@ -2961,7 +3453,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "nut_butter",
-    "status": null
+    "status": null,
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "peanut_satay_sauce_about_1_oz_per_serving",
@@ -2975,18 +3469,24 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "sauce",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "penne_arrabbiata",
     "aliases": [
       "Penne Arrabbiata"
     ],
-    "allergens": [],
+    "allergens": [
+      "wheat"
+    ],
     "pantry_staple": false,
     "substitutes": [],
     "category": "pasta",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "penne_rigate_pasta",
@@ -2999,7 +3499,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "pasta",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "pepperoni",
@@ -3010,7 +3512,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "per_person_trader_joe_s_butternut_squash_mac_cheese",
@@ -3023,7 +3527,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "dairy",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "per_person_trader_joe_s_butternut_squash_mac_cheese_2",
@@ -3036,7 +3542,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "dairy",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "pesto",
@@ -3047,7 +3555,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "pkg_sweet_and_spicy_pecans",
@@ -3060,7 +3570,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "plain_yogurt",
@@ -3075,7 +3587,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "dairy",
-    "status": null
+    "status": null,
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "pomegranate_arils",
@@ -3086,7 +3600,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "popped_popcorn",
@@ -3099,7 +3615,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "snacks",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "pork_belly",
@@ -3113,7 +3631,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "main_ingredient",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "pork_chop_loins_bone_in_or_boneless",
@@ -3126,7 +3646,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "pork_loin_chops",
@@ -3137,7 +3659,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "Main Dish",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "pork_loin_chops_2",
@@ -3151,7 +3675,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "main",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "potato_starch",
@@ -3162,7 +3688,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "potatoes",
@@ -3177,7 +3705,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "side dish",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "potatoes_2",
@@ -3192,7 +3722,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "Side Dish",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "potstickers",
@@ -3210,7 +3742,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "Asian",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "prepared_basil_pesto",
@@ -3221,7 +3755,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "pumpkin_puree",
@@ -3232,7 +3768,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "pure_maple_syrup",
@@ -3243,7 +3781,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "pure_vanilla_extract",
@@ -3254,7 +3794,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "quinoa_rinsed",
@@ -3267,7 +3809,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "grain",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "refried_beans",
@@ -3278,7 +3822,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "reserved_juices_from_8_ounce_can_of_pineapple_pineapple_pieces_get_added_later",
@@ -3289,7 +3835,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "reserved_juices_from_8_ounce_can_of_pineapple_pineapple_pieces_get_added_later_2",
@@ -3300,7 +3848,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "produce",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "riced_cauliflower_stir_fry",
@@ -3312,7 +3862,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "dish",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "riced_cauliflower_stir_fry_2",
@@ -3327,7 +3879,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "vegetable",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "ripe_pears_cored_and_thinly_sliced",
@@ -3338,7 +3892,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "produce",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "roasted_corn",
@@ -3349,7 +3905,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "produce",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "roasted_corn_2",
@@ -3360,7 +3918,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "produce",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "rolls_buns",
@@ -3373,7 +3933,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "buns",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "salad_kit_of_choice",
@@ -3384,7 +3946,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "salmon",
@@ -3397,7 +3961,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "salsa",
@@ -3408,7 +3974,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "salt",
@@ -3422,7 +3990,9 @@
     "pantry_staple": true,
     "substitutes": [],
     "category": "seasoning",
-    "status": null
+    "status": null,
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "scallion",
@@ -3433,7 +4003,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "scallion2",
@@ -3444,7 +4016,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "semi_sweet_chocolate_chips",
@@ -3455,7 +4029,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "semisweet_chocolate_chips",
@@ -3466,7 +4042,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "sesame_oil",
@@ -3480,7 +4058,9 @@
     "pantry_staple": true,
     "substitutes": [],
     "category": "oil",
-    "status": null
+    "status": null,
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "shallot_sliced",
@@ -3494,7 +4074,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "vegetables",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "shaved_steak",
@@ -3505,7 +4087,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "shortening",
@@ -3516,7 +4100,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "shredded_3_cheese_blend",
@@ -3529,7 +4115,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "dairy",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "shredded_cabbage_and_carrots",
@@ -3540,7 +4128,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "shredded_carrots",
@@ -3551,7 +4141,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "shredded_cheese",
@@ -3568,7 +4160,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "Cheese",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "shredded_mexican_cheese",
@@ -3581,7 +4175,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "shredded_monterey_jack_cheese",
@@ -3594,7 +4190,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "shredded_sweetened_coconut_divided",
@@ -3610,7 +4208,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "coconut",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "shrimp",
@@ -3624,7 +4224,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "seafood",
-    "status": null
+    "status": null,
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "skittles_optional",
@@ -3635,7 +4237,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "sweets",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "sliced_mushrooms",
@@ -3648,7 +4252,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "sliced_prosciutto",
@@ -3659,7 +4265,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "soffritto_or_italian_seasoning",
@@ -3672,7 +4280,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "seasoning",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "sour_cream",
@@ -3685,7 +4295,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "dairy",
-    "status": null
+    "status": null,
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "sourdough_bread",
@@ -3698,7 +4310,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "southwestern_mixed_chopped_salad",
@@ -3709,7 +4323,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "southwestern_mixed_chopped_salad_2",
@@ -3728,7 +4344,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "Salad",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "soy_chorizo",
@@ -3741,7 +4359,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "soy_sauce",
@@ -3757,7 +4377,9 @@
     "pantry_staple": true,
     "substitutes": [],
     "category": "condiment",
-    "status": null
+    "status": null,
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "soyaki",
@@ -3770,7 +4392,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "soyaki_sauce",
@@ -3783,7 +4407,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "spaghetti",
@@ -3800,18 +4426,24 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "pasta",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "spaghetti_2",
     "aliases": [
       "Spaghetti"
     ],
-    "allergens": [],
+    "allergens": [
+      "wheat"
+    ],
     "pantry_staple": false,
     "substitutes": [],
     "category": "pasta",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "spicy_italian_chicken_sausage",
@@ -3824,7 +4456,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "meat",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "spinach",
@@ -3835,7 +4469,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "spoonfuls_ginger_spread_2_1_oz",
@@ -3846,7 +4482,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "spreads",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "spoonfuls_ginger_spread_2_1_oz_2",
@@ -3857,7 +4495,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "spread",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "sprinkling_pecan_pieces",
@@ -3870,7 +4510,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "sriracha",
@@ -3881,7 +4523,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "sriracha_sauce",
@@ -3892,7 +4536,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "steamed_lentils",
@@ -3903,7 +4549,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "super_sweet_cut_white_corn",
@@ -3914,7 +4562,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "canned_vegetables",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "sweet_italian_chicken_sausage_sliced",
@@ -3927,7 +4577,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "meat",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "sweet_potato",
@@ -3938,7 +4590,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "swiss_cheese",
@@ -3951,7 +4605,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "tabbouli",
@@ -3962,7 +4618,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "taco_seasoning",
@@ -3975,7 +4633,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "seasoning",
-    "status": null
+    "status": null,
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "tahini",
@@ -3988,7 +4648,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "tapioca_starch",
@@ -3999,7 +4661,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "tarte_d_alsace_french_style_flatbread",
@@ -4010,7 +4674,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "dairy",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "tarte_d_alsace_french_style_flatbread_2",
@@ -4021,7 +4687,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "dairy",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "thai_style_yellow_curry_sauce",
@@ -4032,7 +4700,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "toasted_sesame_dressing",
@@ -4045,7 +4715,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "tofu",
@@ -4060,7 +4732,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "soy",
-    "status": null
+    "status": null,
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "tomato",
@@ -4071,7 +4745,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "tomato_sauce",
@@ -4082,7 +4758,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "trader_joe_s_apricot_preserves",
@@ -4097,7 +4775,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "Spread",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "trader_joe_s_asian_style_stir_fry_vegetables_w_stir_fry_sauce_frozen",
@@ -4113,7 +4793,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "trader_joe_s_autumnal_harvest_pasta_sauce",
@@ -4126,7 +4808,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "trader_joe_s_brioche_hot_dog_buns_3_49",
@@ -4145,7 +4829,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "bread",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "trader_joe_s_burrata",
@@ -4156,7 +4842,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "dairy",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "trader_joe_s_burrata_2",
@@ -4167,7 +4855,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "dairy",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "trader_joe_s_cacio_e_pepe_frozen",
@@ -4179,7 +4869,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "pasta",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "trader_joe_s_cacio_e_pepe_frozen_2",
@@ -4192,7 +4884,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "pasta",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "trader_joe_s_cesar_salad_kit",
@@ -4218,7 +4912,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "salad",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "trader_joe_s_chicken_shawarma",
@@ -4229,7 +4925,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "Grilled Meat",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "trader_joe_s_dill_dressing",
@@ -4241,7 +4939,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "Dressing",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "trader_joe_s_frozen_channa_masala_1_box_per_person",
@@ -4254,7 +4954,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "side",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "trader_joe_s_frozen_naan",
@@ -4266,7 +4968,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "trader_joe_s_green_goddess_dressing_for_drizzling",
@@ -4280,7 +4984,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "Dressing",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "trader_joe_s_homestyle_angus_beef_meatballs",
@@ -4294,7 +5000,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "Meatballs",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "trader_joe_s_middle_eastern_style_kebabs",
@@ -4305,7 +5013,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "Grilling",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "trader_joe_s_pico_de_gallo",
@@ -4321,7 +5031,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "southwestern",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "trader_joe_s_pizza_crust",
@@ -4332,7 +5044,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "bakery",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "trader_joe_s_sweet_apple_chicken_sausage",
@@ -4343,7 +5057,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "trader_joe_s_sweet_potato_gnocchi",
@@ -4356,7 +5072,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "trader_joe_s_tikka_masala_curry_simmer_sauce_3_29",
@@ -4371,7 +5089,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "curry",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "truly_tortilla_chips",
@@ -4382,7 +5102,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "two_1_ounce_bottles_red_food_coloring",
@@ -4393,7 +5115,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "tzatziki",
@@ -4409,7 +5133,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "Condiment",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": true
   },
   {
     "id": "umami_seasoning",
@@ -4420,7 +5146,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "uncured_black_forest_ham",
@@ -4434,7 +5162,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "meat",
-    "status": "draft"
+    "status": "draft",
+    "vegan": false,
+    "vegetarian": false
   },
   {
     "id": "unsulphured_molasses",
@@ -4445,7 +5175,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "unsweetened_applesauce",
@@ -4456,7 +5188,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "unsweetened_kool_aid_drink_mix",
@@ -4467,7 +5201,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "beverages",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "vanilla",
@@ -4478,7 +5214,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "vanilla_extract",
@@ -4489,7 +5227,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "vitamin_c",
@@ -4503,7 +5243,24 @@
       "white_vinegar"
     ],
     "category": "acid",
-    "status": "reviewed"
+    "status": "reviewed",
+    "vegan": true,
+    "vegetarian": true
+  },
+  {
+    "id": "wheat_flour",
+    "aliases": [
+      "wheat flour"
+    ],
+    "allergens": [
+      "wheat"
+    ],
+    "pantry_staple": true,
+    "substitutes": [],
+    "category": "baking",
+    "status": "reviewed",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "vegan_kale",
@@ -4514,7 +5271,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "vegetable_broth",
@@ -4527,7 +5286,9 @@
     "pantry_staple": true,
     "substitutes": [],
     "category": "broth",
-    "status": null
+    "status": null,
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "vegetable_oil",
@@ -4540,7 +5301,9 @@
     "pantry_staple": true,
     "substitutes": [],
     "category": "oil",
-    "status": null
+    "status": null,
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "vital_wheat_gluten",
@@ -4551,7 +5314,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "dairy",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "walnuts",
@@ -4565,7 +5330,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "nuts",
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "water",
@@ -4578,7 +5345,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "white_miso_paste",
@@ -4591,7 +5360,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "white_rice",
@@ -4604,7 +5375,9 @@
     "pantry_staple": true,
     "substitutes": [],
     "category": "grain",
-    "status": null
+    "status": null,
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "white_vinegar",
@@ -4617,7 +5390,9 @@
     "pantry_staple": true,
     "substitutes": [],
     "category": "condiment",
-    "status": null
+    "status": null,
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "worcestershire_sauce",
@@ -4631,7 +5406,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": "condiment",
-    "status": null
+    "status": null,
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "xanthan_gum",
@@ -4642,7 +5419,9 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   },
   {
     "id": "zhoug_sauce",
@@ -4653,6 +5432,8 @@
     "pantry_staple": false,
     "substitutes": [],
     "category": null,
-    "status": "draft"
+    "status": "draft",
+    "vegan": true,
+    "vegetarian": true
   }
 ]

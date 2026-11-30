@@ -11,8 +11,8 @@ const mainLinks = [
   { to: "/library", label: "Library", icon: "▤" },
   { to: "/plan", label: "Plan", icon: "▦" },
   { to: "/shop", label: "Shop", icon: "▣" },
+  { to: "/pantry", label: "My pantry", icon: "♧" },
   { to: "/budget", label: "Budget", icon: "◈" },
-  { to: "/profile", label: "Profile", icon: "⚙" },
 ];
 
 export function Layout() {
@@ -141,17 +141,28 @@ export function Layout() {
         <div className="sidebar-foot">
           {ready && signedIn ? (
             <>
-              <span
-                className="sidebar-user"
+              <NavLink
+                to="/profile"
+                className={({ isActive }) =>
+                  isActive ? "sidebar-link is-active" : "sidebar-link"
+                }
                 title={email || undefined}
               >
                 <span className="sidebar-icon" aria-hidden="true">
-                  ●
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                  >
+                    <circle cx="12" cy="8" r="4" />
+                    <path d="M4 20c0-4.4 3.6-8 8-8s8 3.6 8 8z" />
+                  </svg>
                 </span>
                 <span className="sidebar-label">
                   {displayName || email || "Signed in"}
                 </span>
-              </span>
+              </NavLink>
               <button
                 type="button"
                 className="sidebar-link sidebar-btn"

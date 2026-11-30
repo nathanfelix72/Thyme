@@ -1,11 +1,12 @@
 import { Link } from "react-router-dom";
 
-type SettingsTab = "system" | "preferences" | "ai";
+type SettingsTab = "system" | "preferences" | "ai" | "kroger";
 
 const tabs: { id: SettingsTab; label: string; to: string }[] = [
   { id: "system", label: "System", to: "/profile?tab=system" },
   { id: "preferences", label: "Preferences", to: "/profile?tab=preferences" },
   { id: "ai", label: "AI", to: "/ai-settings" },
+  { id: "kroger", label: "Kroger Integration", to: "/kroger-settings" },
 ];
 
 export function SettingsTabs({ active }: { active: SettingsTab }) {

@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { apiFetch } from "../../lib/api";
 
-type IngredientOption = {
+export type IngredientOption = {
   id: string;
   label: string;
   aliases: string[];
+  status?: "draft" | "reviewed" | "ai_normalized" | null;
 };
 
 /** Module-level cache — every picker on the page shares one /api/ingredients fetch. */
@@ -22,15 +23,16 @@ function loadOptions(): Promise<IngredientOption[]> {
         const entries: { id: string; aliases?: string[]; status?: "draft" | "reviewed" | "ai_normalized" | null }[] = data.ingredients || [];
         const out: IngredientOption[] = [];
         for (const entry of entries) {
-          // Draft rows are unresolved imports that need a human review. Keep
-          // them out of pickers so a bad parse (for example, a recipe title
-          // saved as an ingredient alias) cannot become a selectable value.
-          if (entry.status === "draft") continue;
           const aliases = (entry.aliases?.length ? entry.aliases : [entry.id.replace(/_/g, " ")])
             .map((alias) => alias.trim())
             .filter(Boolean);
           if (!aliases.length) continue;
-          out.push({ id: entry.id, label: aliases[0], aliases });
+          out.push({ id: entry.id, label: aliases[0], aliases, status: entry.status });
+        }
+        if (optionsCache) {
+          const byId = new Map(out.map((option) => [option.id, option]));
+          for (const option of optionsCache) byId.set(option.id, option);
+          out.splice(0, out.length, ...byId.values());
         }
         out.sort((a, b) => a.label.localeCompare(b.label));
         optionsCache = out;
@@ -41,13 +43,27 @@ function loadOptions(): Promise<IngredientOption[]> {
   return optionsPromise;
 }
 
-export function useIngredientOptions(): IngredientOption[] {
-  const [options, setOptions] = useState<IngredientOption[]>(optionsCache || []);
+export function useIngredientOptions(includeDrafts = false): IngredientOption[] {
+  const [options, setOptions] = useState<IngredientOption[]>(
+    () => (optionsCache || []).filter((option) => includeDrafts || option.status !== "draft"),
+  );
   useEffect(() => {
-    if (optionsCache) return;
-    loadOptions().then(setOptions);
-  }, []);
+    const apply = (all: IngredientOption[]) =>
+      setOptions(all.filter((option) => includeDrafts || option.status !== "draft"));
+    if (optionsCache) apply(optionsCache);
+    else loadOptions().then(apply);
+    const onUpdate = () => apply(optionsCache || []);
+    window.addEventListener("thyme-ingredients-updated", onUpdate);
+    return () => window.removeEventListener("thyme-ingredients-updated", onUpdate);
+  }, [includeDrafts]);
   return options;
+}
+
+export function rememberIngredientOption(option: IngredientOption) {
+  const all = optionsCache || [];
+  optionsCache = [...all.filter((entry) => entry.id !== option.id), option]
+    .sort((a, b) => a.label.localeCompare(b.label));
+  window.dispatchEvent(new Event("thyme-ingredients-updated"));
 }
 
 export function IngredientTypeahead({

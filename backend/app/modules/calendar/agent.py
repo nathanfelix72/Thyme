@@ -26,6 +26,7 @@ from langchain_core.messages import (
 
 from app.modules.shared.llm import build_chat_model
 from app.modules.settings.store import get_store
+from app.modules import pantry as pantry_store
 
 from app.modules.calendar.agent_tools import (
     get_cooking_availability,
@@ -114,6 +115,14 @@ class AgentDecision(BaseModel):
     meal_duration_minutes: int | None = Field(default=None, ge=1, le=1440, description="Exact duration supplied by user, not an estimate or maximum.")
     recipe_id: str | None = None
     allow_repeats: bool = False
+    pantry_changes: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description=(
+            "Explicit inventory changes only when the user states they have, bought, "
+            "used up, or no longer have ingredients. Each item has operation add/remove, "
+            "name, and optional quantity/category. Do not infer purchases or removals."
+        ),
+    )
 
 
 # ==================================================
@@ -151,6 +160,12 @@ recipe_details:
 Rules:
 
 - Use conversation history to understand follow-up requests.
+- Keep the user's pantry current when they share inventory context. Add ingredients
+  they say they have or bought; remove ingredients they say they used up or no longer
+  have. Do not add recipe ingredients just because a recipe mentions them. Include
+  pantry_changes only for clear statements about the user's actual inventory.
+- When suggesting meals, use the current pantry as helpful context and favor recipes
+  that use items on hand when they fit the request. Pantry items are not restrictions.
 - Never invent recipes, recipe IDs, or cooking durations.
 - Never invent calendar availability.
 - Never claim that a calendar event has been created.
@@ -246,6 +261,7 @@ def interpret_request(
     message: str,
     timezone_name: str,
     history: list[ChatMessage],
+    pantry_items: list[dict] | None = None,
 ) -> AgentDecision:
 
     today = datetime.now(
@@ -261,6 +277,7 @@ def interpret_request(
         SYSTEM_PROMPT
         + f"\nCurrent date: {today.isoformat()}"
         + f"\nUser timezone: {timezone_name}"
+        + f"\nCurrent pantry (user-owned inventory): {json.dumps(pantry_items or [], ensure_ascii=False)}"
         + f"\nRequired JSON schema:\n{schema}"
     )
 
@@ -1223,7 +1240,10 @@ def named_recipe_plan(user_id, message, timezone_name, history):
     # Do not discard an active draft or its food/time constraints implicitly.
     if history:
         return edit_result(f'{recipe.title} is in your library. {request.start_date.isoformat()} has no scheduled Thyme meal. Start a new chat to plan this specific date without discarding any previous draft or conversational preferences.')
-    if not _passes_ingredient_filters(recipe, [], _merge_excludes(user_id, [])):
+    settings = get_store().get(user_id)
+    excludes = _merge_excludes(settings.always_exclude_ingredients, [])
+    hit_allergens = set(settings.allergies or []) & set(recipe.allergens)
+    if hit_allergens or not _passes_ingredient_filters(recipe, [], excludes):
         return edit_result('That saved recipe conflicts with your saved ingredient exclusions. Please choose another recipe.')
     if not isinstance(duration, int) or not 1 <= duration <= 1440:
         return edit_result(f'{recipe.title} is in your library, but has no valid saved cooking duration. Please add its total time in Library, then request it again. I will not guess the duration.')
@@ -1344,7 +1364,12 @@ def run_agent(
 
     # Load the user's configured AI model.
     model = None
-    default_decision = default_plan_request(message, history, timezone_name)
+    pantry_context_message = re.search(
+        r"\b(?:i have|we have|i bought|we bought|picked up|ran out|used up|out of|no longer have|got some)\b",
+        message,
+        re.I,
+    )
+    default_decision = None if pantry_context_message else default_plan_request(message, history, timezone_name)
     if pending_decision is not None:
         decision = pending_decision
     elif default_decision is not None:
@@ -1358,11 +1383,14 @@ def run_agent(
             message=message,
             timezone_name=timezone_name,
             history=history,
+            pantry_items=pantry_store.list_items(user_id),
         )
 
     if pending_decision is None:
         decision = validate_custom_meal(decision, message, history)
         decision = validate_calendar_constraints(decision, message, history, timezone_name)
+
+    pantry_updates = pantry_store.apply_chat_changes(user_id, decision.pantry_changes)
 
     if decision.action == "generate_plan":
         import logging
@@ -1401,6 +1429,16 @@ def run_agent(
             result=result,
         )
 
+    if pantry_updates:
+        added = [item["name"] for item in pantry_updates if item["operation"] == "added"]
+        removed = [item["name"] for item in pantry_updates if item["operation"] == "removed"]
+        summary = []
+        if added:
+            summary.append("added " + ", ".join(added))
+        if removed:
+            summary.append("removed " + ", ".join(removed))
+        reply = f"{reply} Pantry updated: {'; '.join(summary)}."
+
     # Return structured data alongside the AI response.
     return {
         "message": reply,
@@ -1413,4 +1451,5 @@ def run_agent(
             and result.get("planned_meals", 0) > 0
         ),
         "calendar_events_created": 0,
+        "pantry_updates": pantry_updates,
     }

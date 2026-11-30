@@ -16,6 +16,11 @@ class IngredientEntry(BaseModel):
     id: str
     aliases: list[str] = Field(default_factory=list)
     allergens: list[str] = Field(default_factory=list)
+    # Derived the same way as allergens — a deterministic keyword scanner
+    # (diet_rules.classify_diet), never free-form. Missing/None on older
+    # rows means "not yet classified"; treat as True (see ingredients/service.py).
+    vegan: bool | None = None
+    vegetarian: bool | None = None
     pantry_staple: bool = False
     # Ingredient IDs for known substitutes. Existing hand-entered names remain
     # readable; new AI-normalized links use canonical IDs.
@@ -42,6 +47,8 @@ class IngredientCreate(BaseModel):
 class IngredientUpdate(BaseModel):
     aliases: list[str] | None = None
     allergens: list[str] | None = None
+    vegan: bool | None = None
+    vegetarian: bool | None = None
     pantry_staple: bool | None = None
     substitutes: list[str] | None = None
     category: str | None = None

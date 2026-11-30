@@ -13,6 +13,7 @@ from typing import Protocol
 
 from cryptography.fernet import Fernet, InvalidToken
 
+from app.modules.recipes.allergen_rules import COMMON_ALLERGEN_IDS
 from app.modules.shared import config
 from app.modules.settings.schemas import LLM_TASKS, LlmTask, Provider, Theme, Units
 
@@ -65,6 +66,7 @@ class UserSettings:
     openai_api_key: str | None = None
     anthropic_api_key: str | None = None
     tavily_api_key: str | None = None
+    allergies: list[str] | None = None
     always_exclude_ingredients: list[str] | None = None
     display_name: str | None = None
     theme: Theme = "system"
@@ -73,6 +75,9 @@ class UserSettings:
     inactive_calendar_ids: list[str] | None = None
     google_refresh_token: str | None = None
     google_calendar_email: str | None = None
+    kroger_location_id: str | None = None
+    kroger_location_name: str | None = None
+    pantry_items: list[dict] | None = None
 
     def provider_for(self, task: LlmTask | None = None) -> Provider:
         """Resolve the provider for a task, falling back to the default."""
@@ -95,6 +100,7 @@ class UserSettings:
             "openai_key_hint": _mask(self.openai_api_key),
             "anthropic_key_hint": _mask(self.anthropic_api_key),
             "tavily_key_hint": _mask(self.tavily_api_key),
+            "allergies": list(self.allergies or []),
             "always_exclude_ingredients": list(
                 self.always_exclude_ingredients or []
             ),
@@ -103,6 +109,8 @@ class UserSettings:
             "units": self.units,
             "default_servings": self.default_servings,
             "inactive_calendar_ids": list(self.inactive_calendar_ids or []),
+            "kroger_location_id": self.kroger_location_id,
+            "kroger_location_name": self.kroger_location_name,
         }
 
     @staticmethod
@@ -115,6 +123,10 @@ class UserSettings:
             openai_api_key=payload.get("openai_api_key"),
             anthropic_api_key=payload.get("anthropic_api_key"),
             tavily_api_key=payload.get("tavily_api_key"),
+            allergies=[
+                item for item in (payload.get("allergies") or [])
+                if item in COMMON_ALLERGEN_IDS
+            ],
             always_exclude_ingredients=list(
                 payload.get("always_exclude_ingredients") or []
             ),
@@ -133,6 +145,20 @@ class UserSettings:
             ],
             google_refresh_token=payload.get("google_refresh_token"),
             google_calendar_email=payload.get("google_calendar_email"),
+            kroger_location_id=(
+                str(payload["kroger_location_id"]).strip() or None
+                if payload.get("kroger_location_id") is not None
+                else None
+            ),
+            kroger_location_name=(
+                str(payload["kroger_location_name"]).strip() or None
+                if payload.get("kroger_location_name") is not None
+                else None
+            ),
+            pantry_items=[
+                item for item in (payload.get("pantry_items") or [])
+                if isinstance(item, dict) and str(item.get("name", "")).strip()
+            ],
         )
 
     def secret_payload(self) -> dict:
@@ -143,6 +169,7 @@ class UserSettings:
             "openai_api_key": self.openai_api_key,
             "anthropic_api_key": self.anthropic_api_key,
             "tavily_api_key": self.tavily_api_key,
+            "allergies": list(self.allergies or []),
             "always_exclude_ingredients": list(
                 self.always_exclude_ingredients or []
             ),
@@ -153,6 +180,9 @@ class UserSettings:
             "inactive_calendar_ids": list(self.inactive_calendar_ids or []),
             "google_refresh_token": self.google_refresh_token,
             "google_calendar_email": self.google_calendar_email,
+            "kroger_location_id": self.kroger_location_id,
+            "kroger_location_name": self.kroger_location_name,
+            "pantry_items": list(self.pantry_items or []),
         }
 
 

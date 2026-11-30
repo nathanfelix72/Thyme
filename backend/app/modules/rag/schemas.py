@@ -65,10 +65,16 @@ class ChatResponse(BaseModel):
     matches: list[SearchHit] = Field(default_factory=list)
 
 
+class RecommendChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=12000)
+
+
 class RecommendRequest(BaseModel):
     message: str
     filters: SearchRequest
     limit: int = 4
+    history: list[RecommendChatMessage] = Field(default_factory=list, max_length=12)
 
 
 class RecommendResponse(BaseModel):
@@ -77,3 +83,4 @@ class RecommendResponse(BaseModel):
     web_queried: bool = False
     web_query: str | None = None
     activity: list[dict] = Field(default_factory=list)
+    pantry_updates: list[dict] = Field(default_factory=list)

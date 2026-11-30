@@ -2,14 +2,26 @@ import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../../lib/api";
 import {
   downloadRecipeText,
+  errorDetail,
   formatIngredientLine,
   recipePlainText,
 } from "./helpers";
-import { KeywordBadges } from "./KeywordBadges";
+import { RecipeIngredientSelect } from "./RecipeIngredientSelect";
+import { useIngredientOptions } from "./IngredientTypeahead";
 import type { Recipe, RecipeIngredientAlternative } from "./types";
+
+type PriceMatch = {
+  product_id: string | null;
+  description: string | null;
+  size: string | null;
+  regular_price: number | null;
+  promo_price: number | null;
+  store_link: string;
+};
 
 type IngredientDraft = {
   name: string;
+  ingredient_id: string | null;
   quantity: string;
   unit: string;
   alternate_quantity: string;
@@ -43,25 +55,54 @@ type Props = {
   saved?: boolean;
 };
 
-type AssistKind = "summarize" | "side" | "scale" | null;
+function EditIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M4 20h4L19 9l-4-4L4 16v4Z" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="m13 7 4 4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function CopyIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="9" y="9" width="12" height="12" rx="2" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M6 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M4 12.5 9 17.5 20 6.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function DownloadIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M12 3v12m0 0 5-5m-5 5-5-5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M4 21h16" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function TrashIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M4 7h16M9 7V4h6v3m-8 0 1 13a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2l1-13" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
 
 function ingredientLines(recipe: Recipe): string[] {
   if (recipe.ingredients.length > 0) {
     return recipe.ingredients.map(formatIngredientLine);
   }
   return (recipe.ingredient_keywords || []).filter(Boolean);
-}
-
-function assistPayload(recipe: Recipe) {
-  return {
-    title: recipe.title,
-    raw_text: recipe.raw_text || "",
-    ingredients: recipe.ingredients || [],
-    steps: recipe.steps || [],
-    servings: recipe.servings,
-    cuisine: recipe.cuisine,
-    difficulty: recipe.difficulty,
-  };
 }
 
 function toDraft(recipe: Recipe): EditDraft {
@@ -77,6 +118,7 @@ function toDraft(recipe: Recipe): EditDraft {
       recipe.ingredients.length > 0
         ? recipe.ingredients.map((ing) => ({
             name: ing.name || "",
+            ingredient_id: ing.ingredient_id || null,
             quantity: ing.quantity || "",
             unit: ing.unit || "",
             alternate_quantity: ing.alternate_quantity || "",
@@ -86,6 +128,7 @@ function toDraft(recipe: Recipe): EditDraft {
           }))
         : (recipe.ingredient_keywords || []).map((name) => ({
             name,
+            ingredient_id: null,
             quantity: "",
             unit: "",
             alternate_quantity: "",
@@ -118,42 +161,31 @@ export function RecipeDrawer({
   saved = false,
 }: Props) {
   const canPersist = persistEdits ?? Boolean(onDelete);
+  const ingredientOptions = useIngredientOptions();
   const [checked, setChecked] = useState<Record<string, boolean>>({});
   const [ingredientChoice, setIngredientChoice] = useState<Record<number, number>>({});
-  const [sourceOpen, setSourceOpen] = useState(true);
+  const [measurementChoice, setMeasurementChoice] = useState<Record<number, boolean>>({});
+  const [sourceOpen, setSourceOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<EditDraft | null>(null);
   const [editBusy, setEditBusy] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
-  const [assistBusy, setAssistBusy] = useState<AssistKind>(null);
-  const [assistError, setAssistError] = useState<string | null>(null);
-  const [summary, setSummary] = useState<string | null>(null);
-  const [sides, setSides] = useState<{ items: string[]; notes: string } | null>(
-    null,
-  );
-  const [scaled, setScaled] = useState<{
-    servings: number;
-    lines: string[];
-    notes: string;
-  } | null>(null);
-  const [scaleTo, setScaleTo] = useState(4);
+  const [priceLookup, setPriceLookup] = useState<
+    Record<number, { busy: boolean; error: string | null; matches: PriceMatch[] | null }>
+  >({});
 
   useEffect(() => {
     setChecked({});
     setIngredientChoice({});
-    setSourceOpen(true);
+    setMeasurementChoice({});
+    setSourceOpen(false);
     setCopied(false);
     setEditing(false);
     setDraft(recipe ? toDraft(recipe) : null);
     setEditBusy(false);
     setEditError(null);
-    setAssistBusy(null);
-    setAssistError(null);
-    setSummary(null);
-    setSides(null);
-    setScaled(null);
-    setScaleTo(recipe?.servings && recipe.servings > 0 ? recipe.servings : 4);
+    setPriceLookup({});
   }, [recipe?.recipe_id, recipe?.servings, recipe?.updated_at]);
 
   useEffect(() => {
@@ -193,62 +225,28 @@ export function RecipeDrawer({
     }
   }
 
-  async function runAssist(kind: Exclude<AssistKind, null>) {
-    setAssistBusy(kind);
-    setAssistError(null);
+  async function checkPrice(idx: number, ingredientId: string) {
+    setPriceLookup((prev) => ({
+      ...prev,
+      [idx]: { busy: true, error: null, matches: null },
+    }));
     try {
-      if (kind === "summarize") {
-        const res = await apiFetch("/api/recipes/assist/summarize", {
-          method: "POST",
-          body: JSON.stringify(assistPayload(active)),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.detail || "Summarize failed");
-        setSummary(String(data.summary || "").trim());
-      } else if (kind === "side") {
-        const res = await apiFetch("/api/recipes/assist/suggest-side", {
-          method: "POST",
-          body: JSON.stringify(assistPayload(active)),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.detail || "Side suggestions failed");
-        setSides({
-          items: Array.isArray(data.sides) ? data.sides.map(String) : [],
-          notes: String(data.notes || ""),
-        });
-      } else {
-        const target = Math.min(48, Math.max(1, Number(scaleTo) || 4));
-        const res = await apiFetch("/api/recipes/assist/scale", {
-          method: "POST",
-          body: JSON.stringify({
-            ...assistPayload(active),
-            target_servings: target,
-          }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.detail || "Scale failed");
-        const ings = Array.isArray(data.ingredients) ? data.ingredients : [];
-        setScaled({
-          servings: Number(data.target_servings) || target,
-          lines: ings.map(
-            (ing: {
-              name?: string;
-              quantity?: string | null;
-              unit?: string | null;
-            }) =>
-              formatIngredientLine({
-                name: String(ing.name || ""),
-                quantity: ing.quantity ?? null,
-                unit: ing.unit ?? null,
-              }),
-          ),
-          notes: String(data.notes || ""),
-        });
-      }
+      const res = await apiFetch(`/api/ingredients/${ingredientId}/price`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(errorDetail(data, "Price check failed"));
+      setPriceLookup((prev) => ({
+        ...prev,
+        [idx]: { busy: false, error: null, matches: data.matches || [] },
+      }));
     } catch (err) {
-      setAssistError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setAssistBusy(null);
+      setPriceLookup((prev) => ({
+        ...prev,
+        [idx]: {
+          busy: false,
+          error: err instanceof Error ? err.message : "Price check failed",
+          matches: null,
+        },
+      }));
     }
   }
 
@@ -271,16 +269,24 @@ export function RecipeDrawer({
     }
     setEditBusy(true);
     setEditError(null);
+    const unresolved = editDraft.ingredients.find(
+      (ingredient) => ingredient.name.trim() && !ingredient.ingredient_id,
+    );
+    if (unresolved) {
+      setEditBusy(false);
+      setEditError(`Choose or resolve “${unresolved.name.trim()}” from the ingredient database before saving.`);
+      return;
+    }
     const ingredients = editDraft.ingredients
       .map((ing) => ({
         name: ing.name.trim(),
+        ingredient_id: ing.ingredient_id,
         quantity: ing.quantity.trim() || null,
         unit: ing.unit.trim() || null,
         alternate_quantity: ing.alternate_quantity.trim() || null,
         alternate_unit: ing.alternate_unit.trim() || null,
         preparation: ing.preparation.trim() || null,
         alternatives: ing.alternatives,
-        ingredient_id: null,
         category: null,
       }))
       .filter((ing) => ing.name);
@@ -325,7 +331,6 @@ export function RecipeDrawer({
       onUpdated?.(next);
       setDraft(toDraft(next));
       setEditing(false);
-      setScaleTo(next.servings && next.servings > 0 ? next.servings : 4);
     } catch (err) {
       setEditError(err instanceof Error ? err.message : "Save failed");
     } finally {
@@ -378,26 +383,45 @@ export function RecipeDrawer({
               />
             </label>
           ) : (
-            <h2 id="recipe-drawer-title">{active.title}</h2>
+            <div className="recipe-drawer-title-row">
+              <h2 id="recipe-drawer-title">{active.title}</h2>
+              <div className="recipe-drawer-icon-actions">
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label="Edit recipe"
+                  title="Edit"
+                  onClick={startEdit}
+                >
+                  <EditIcon />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label={copied ? "Copied" : "Copy recipe"}
+                  title={copied ? "Copied" : "Copy"}
+                  onClick={onCopy}
+                >
+                  {copied ? <CheckIcon /> : <CopyIcon />}
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label="Download recipe"
+                  title="Download"
+                  onClick={() => downloadRecipeText(active)}
+                >
+                  <DownloadIcon />
+                </button>
+              </div>
+            </div>
           )}
 
           {!editing ? (
-            <>
-              <p className="recipe-meta">
-                {active.source}
-                {active.source_url ? (
-                  <>
-                    {" "}
-                    ·{" "}
-                    <a href={active.source_url} target="_blank" rel="noreferrer">
-                      source
-                    </a>
-                  </>
-                ) : null}
-                {meta ? ` · ${meta}` : ""}
-              </p>
-              <KeywordBadges keywords={active.ingredient_keywords} limit={12} />
-            </>
+            <p className="recipe-meta">
+              {active.source}
+              {meta ? ` · ${meta}` : ""}
+            </p>
           ) : null}
 
           <div className="recipe-drawer-actions">
@@ -426,27 +450,6 @@ export function RecipeDrawer({
               </>
             ) : (
               <>
-                <button
-                  type="button"
-                  className="drawer-action-btn"
-                  onClick={startEdit}
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  className="drawer-action-btn"
-                  onClick={onCopy}
-                >
-                  {copied ? "Copied" : "Copy"}
-                </button>
-                <button
-                  type="button"
-                  className="drawer-action-btn"
-                  onClick={() => downloadRecipeText(active)}
-                >
-                  Download
-                </button>
                 {onSave ? (
                   <button
                     type="button"
@@ -455,16 +458,6 @@ export function RecipeDrawer({
                     onClick={() => onSave(active)}
                   >
                     {saved ? "In library" : saving ? "Saving…" : "Add to library"}
-                  </button>
-                ) : null}
-                {onDelete ? (
-                  <button
-                    type="button"
-                    className="drawer-action-btn danger"
-                    disabled={deleting}
-                    onClick={() => onDelete(active.recipe_id, active.title)}
-                  >
-                    {deleting ? "Deleting…" : "Delete"}
                   </button>
                 ) : null}
               </>
@@ -558,7 +551,7 @@ export function RecipeDrawer({
                         ingredients: [
                           ...draft.ingredients,
                           {
-                            name: "", quantity: "", unit: "",
+                            name: "", ingredient_id: null, quantity: "", unit: "",
                             alternate_quantity: "", alternate_unit: "",
                             preparation: "", alternatives: [],
                           },
@@ -595,13 +588,17 @@ export function RecipeDrawer({
                           setDraft({ ...draft, ingredients });
                         }}
                       />
-                      <input
-                        className="recipe-edit-name"
-                        placeholder="Ingredient"
-                        value={ing.name}
-                        onChange={(e) => {
+                      <RecipeIngredientSelect
+                        value={{ name: ing.name, ingredient_id: ing.ingredient_id }}
+                        options={ingredientOptions}
+                        disabled={editBusy}
+                        onChange={(value) => {
                           const ingredients = [...draft.ingredients];
-                          ingredients[idx] = { ...ing, name: e.target.value };
+                          ingredients[idx] = {
+                            ...ing,
+                            name: value.name,
+                            ingredient_id: value.ingredient_id,
+                          };
                           setDraft({ ...draft, ingredients });
                         }}
                       />
@@ -679,89 +676,25 @@ export function RecipeDrawer({
                   }
                 />
               </section>
+
+              {onDelete ? (
+                <div className="recipe-delete-corner">
+                  <button
+                    type="button"
+                    className="icon-btn danger"
+                    disabled={deleting}
+                    aria-label="Delete recipe"
+                    title="Delete recipe"
+                    onClick={() => onDelete(active.recipe_id, active.title)}
+                  >
+                    <TrashIcon />
+                    {deleting ? "Deleting…" : "Delete recipe"}
+                  </button>
+                </div>
+              ) : null}
             </>
           ) : (
             <>
-              <section className="cook-section assist-section">
-                <h3>Quick help</h3>
-                <div className="assist-actions">
-                  <button
-                    type="button"
-                    className="drawer-action-btn"
-                    disabled={assistBusy !== null}
-                    onClick={() => void runAssist("summarize")}
-                  >
-                    {assistBusy === "summarize" ? "Summarizing…" : "Summarize"}
-                  </button>
-                  <button
-                    type="button"
-                    className="drawer-action-btn"
-                    disabled={assistBusy !== null}
-                    onClick={() => void runAssist("side")}
-                  >
-                    {assistBusy === "side" ? "Suggesting…" : "Suggest sides"}
-                  </button>
-                  <div className="assist-scale-row">
-                    <label className="assist-scale-label">
-                      Scale to
-                      <input
-                        type="number"
-                        min={1}
-                        max={48}
-                        value={scaleTo}
-                        disabled={assistBusy !== null}
-                        onChange={(e) => setScaleTo(Number(e.target.value))}
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      className="drawer-action-btn"
-                      disabled={assistBusy !== null}
-                      onClick={() => void runAssist("scale")}
-                    >
-                      {assistBusy === "scale" ? "Scaling…" : "Scale"}
-                    </button>
-                  </div>
-                </div>
-                {assistError ? (
-                  <p className="assist-error">{assistError}</p>
-                ) : null}
-                {summary ? (
-                  <div className="assist-result">
-                    <p className="assist-result-label">Summary</p>
-                    <p>{summary}</p>
-                  </div>
-                ) : null}
-                {sides ? (
-                  <div className="assist-result">
-                    <p className="assist-result-label">Sides</p>
-                    <ul>
-                      {sides.items.map((item) => (
-                        <li key={item}>{item}</li>
-                      ))}
-                    </ul>
-                    {sides.notes ? (
-                      <p className="assist-notes">{sides.notes}</p>
-                    ) : null}
-                  </div>
-                ) : null}
-                {scaled ? (
-                  <div className="assist-result">
-                    <p className="assist-result-label">
-                      Scaled to {scaled.servings}
-                    </p>
-                    <ul>
-                      {scaled.lines.map((line) => (
-                        <li key={line}>{line}</li>
-                      ))}
-                    </ul>
-                    {scaled.notes ? (
-                      <p className="assist-notes">{scaled.notes}</p>
-                    ) : null}
-                  </div>
-                ) : null}
-              </section>
-
               {lines.length > 0 ? (
                 <section className="cook-section">
                   <h3>Ingredients</h3>
@@ -771,14 +704,36 @@ export function RecipeDrawer({
                       const alternatives = ingredient?.alternatives || [];
                       const selectedOption = ingredientChoice[idx] ?? -1;
                       const alternate = selectedOption >= 0 ? alternatives[selectedOption] : null;
+                      const alternateMeasurementOnly = Boolean(measurementChoice[idx]);
+                      const hasMeasurementAlternative = Boolean(
+                        ingredient?.alternate_quantity || ingredient?.alternate_unit,
+                      );
+                      const displayedIngredient = ingredient && hasMeasurementAlternative
+                        ? alternateMeasurementOnly
+                          ? {
+                              ...ingredient,
+                              quantity: ingredient.alternate_quantity || ingredient.quantity,
+                              unit: ingredient.alternate_unit || ingredient.unit,
+                              alternate_quantity: null,
+                              alternate_unit: null,
+                            }
+                          : {
+                              ...ingredient,
+                              alternate_quantity: null,
+                              alternate_unit: null,
+                            }
+                        : ingredient;
                       const displayedLine = ingredient
-                        ? formatIngredientLine(alternate || ingredient)
+                        ? formatIngredientLine(alternate || displayedIngredient || ingredient)
                         : line;
                       const key = `${idx}-${ingredient?.ingredient_id || ingredient?.name || line}`;
                       const nextOption = (selectedOption + 2) % (alternatives.length + 1);
                       const nextName = nextOption === 0
                         ? ingredient?.name
                         : alternatives[nextOption - 1]?.name;
+                      const measurementTarget = alternateMeasurementOnly
+                        ? [ingredient?.quantity, ingredient?.unit].filter(Boolean).join(" ")
+                        : [ingredient?.alternate_quantity, ingredient?.alternate_unit].filter(Boolean).join(" ");
                       return (
                         <li key={key}>
                           <label className="cook-check">
@@ -813,6 +768,64 @@ export function RecipeDrawer({
                               <span>{selectedOption + 2}/{alternatives.length + 1}</span>
                             </button>
                           ) : null}
+                          {!alternate && (ingredient?.alternate_quantity || ingredient?.alternate_unit) ? (
+                            <button
+                              type="button"
+                              className="ingredient-option-toggle measurement-option-toggle"
+                              aria-label={`Switch measurement to ${measurementTarget || "equivalent amount"}`}
+                              title={`Switch to ${measurementTarget || "equivalent amount"}`}
+                              onClick={() => setMeasurementChoice((prev) => ({
+                                ...prev,
+                                [idx]: !prev[idx],
+                              }))}
+                            >
+                              <span aria-hidden="true">↔</span>
+                            </button>
+                          ) : null}
+                          {ingredient?.ingredient_id ? (
+                            <button
+                              type="button"
+                              className="text-btn ingredient-price-btn"
+                              disabled={priceLookup[idx]?.busy}
+                              onClick={() => void checkPrice(idx, ingredient.ingredient_id!)}
+                            >
+                              {priceLookup[idx]?.busy ? "Checking…" : "Check price"}
+                            </button>
+                          ) : null}
+                          {priceLookup[idx]?.error ? (
+                            <p className="assist-error ingredient-price-error">
+                              {priceLookup[idx]?.error}
+                            </p>
+                          ) : null}
+                          {priceLookup[idx]?.matches ? (
+                            <ul className="ingredient-price-results">
+                              {priceLookup[idx]!.matches!.length ? (
+                                priceLookup[idx]!.matches!.map((match) => (
+                                  <li key={match.product_id || match.description}>
+                                    <a href={match.store_link} target="_blank" rel="noreferrer">
+                                      {match.description || "Kroger product"}
+                                    </a>
+                                    {match.size ? ` (${match.size})` : ""}
+                                    {" — "}
+                                    {match.promo_price != null ? (
+                                      <>
+                                        <strong>${match.promo_price.toFixed(2)}</strong>{" "}
+                                        <span className="ingredient-price-was">
+                                          ${match.regular_price?.toFixed(2)}
+                                        </span>
+                                      </>
+                                    ) : match.regular_price != null ? (
+                                      <strong>${match.regular_price.toFixed(2)}</strong>
+                                    ) : (
+                                      "price unavailable"
+                                    )}
+                                  </li>
+                                ))
+                              ) : (
+                                <li>No Kroger match found for this item.</li>
+                              )}
+                            </ul>
+                          ) : null}
                         </li>
                       );
                     })}
@@ -834,7 +847,7 @@ export function RecipeDrawer({
                 </section>
               ) : null}
 
-              {active.raw_text?.trim() ? (
+              {active.source_url || active.source_doc || active.raw_text?.trim() ? (
                 <section className="cook-section">
                   <button
                     type="button"
@@ -842,13 +855,34 @@ export function RecipeDrawer({
                     aria-expanded={sourceOpen}
                     onClick={() => setSourceOpen((o) => !o)}
                   >
-                    Source text
+                    View original source
                     <span aria-hidden="true">{sourceOpen ? "▾" : "▸"}</span>
                   </button>
                   {sourceOpen ? (
-                    <pre className="raw-recipe cook-source">
-                      {active.raw_text}
-                    </pre>
+                    <div className="cook-source-details">
+                      {active.source_url ? (
+                        <p>
+                          <a href={active.source_url} target="_blank" rel="noreferrer">
+                            {active.source_url}
+                          </a>
+                        </p>
+                      ) : (
+                        <>
+                          <p className="recipe-source-origin">
+                            {active.source_doc === "paste.txt"
+                              ? "Pasted text"
+                              : active.source_doc
+                                ? `Extracted from ${active.source_doc}`
+                                : "Imported text"}
+                          </p>
+                          {active.raw_text?.trim() ? (
+                            <pre className="raw-recipe cook-source">
+                              {active.raw_text}
+                            </pre>
+                          ) : null}
+                        </>
+                      )}
+                    </div>
                   ) : null}
                 </section>
               ) : null}

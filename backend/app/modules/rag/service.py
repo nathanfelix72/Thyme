@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 from difflib import SequenceMatcher
+import json
+import re
 from typing import Any, Callable
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.modules.rag.index import index_recipe, search_recipes
 from app.modules.rag.schemas import ChatResponse, RecommendResponse, SearchHit, SearchRequest, SearchResponse
-from app.modules.rag.web_search import build_web_query, tavily_search
+from app.modules.rag.web_search import build_web_query, tavily_extract_recipe_pages, tavily_search
 from app.modules.recipes.schemas import Recipe
 from app.modules.recipes.service import (
     get_recipe,
@@ -18,6 +20,7 @@ from app.modules.recipes.service import (
 from app.modules.recipes.store import get_recipe_store
 from app.modules.settings.store import get_store
 from app.modules.shared.llm import build_chat_model
+from app.modules import pantry as pantry_store
 
 ProgressFn = Callable[[dict[str, Any]], None] | None
 
@@ -60,8 +63,8 @@ def _passes_ingredient_filters(
     return True
 
 
-def _merge_excludes(user_id: str, request_excludes: list[str]) -> list[str]:
-    always = get_store().get(user_id).always_exclude_ingredients or []
+def _merge_excludes(always_exclude: list[str], request_excludes: list[str]) -> list[str]:
+    always = always_exclude or []
     merged: list[str] = []
     seen: set[str] = set()
     for item in [*always, *request_excludes]:
@@ -129,6 +132,7 @@ def _reject_reason(
     max_time: int | None,
     include_ids: list[str] | None = None,
     exclude_ids: list[str] | None = None,
+    allergies: list[str] | None = None,
 ) -> str | None:
     blob = recipe.filter_blob()
     recipe_ingredient_ids = set(recipe.ingredient_ids)
@@ -138,6 +142,9 @@ def _reject_reason(
     for ingredient_id in exclude_ids or []:
         if ingredient_id in recipe_ingredient_ids:
             return f"contains ingredient {ingredient_id.replace('_', ' ')}"
+    hit_allergens = set(allergies or []) & set(recipe.allergens)
+    if hit_allergens:
+        return f"contains allergen {', '.join(sorted(hit_allergens))}"
     for item in include:
         if not _fuzzy_in_blob(_norm(item), blob):
             return f"missing “{item}”"
@@ -165,7 +172,9 @@ def search(
             on_progress(event)
 
     store = get_recipe_store()
-    excludes = _merge_excludes(user_id, req.exclude_ingredients)
+    user_settings = get_store().get(user_id)
+    excludes = _merge_excludes(user_settings.always_exclude_ingredients, req.exclude_ingredients)
+    allergies = user_settings.allergies or []
     semantic_q = _build_semantic_query(req)
     local_results: list[SearchHit] = []
     seen: set[str] = set()
@@ -195,7 +204,7 @@ def search(
                 continue
             why = _reject_reason(
                 recipe, req.include_ingredients, excludes, req.max_time_minutes,
-                req.include_ingredient_ids, req.exclude_ingredient_ids,
+                req.include_ingredient_ids, req.exclude_ingredient_ids, allergies,
             )
             if why or not _passes_tags(recipe, req.tags):
                 note(
@@ -248,7 +257,6 @@ def search(
                 "web_query": web_query,
             }
         )
-        user_settings = get_store().get(user_id)
         try:
             snippets = tavily_search(
                 web_query,
@@ -275,6 +283,26 @@ def search(
             }
         )
         if snippets:
+            extracted_pages = tavily_extract_recipe_pages(
+                [snippet.get("url", "") for snippet in snippets[:6]],
+                api_key=user_settings.tavily_api_key,
+            )
+            for snippet in snippets:
+                extracted = extracted_pages.get(snippet.get("url", ""), "").strip()
+                if extracted:
+                    search_context = (snippet.get("content") or "").strip()
+                    snippet["content"] = (
+                        "Targeted recipe page extraction:\n"
+                        + extracted[:8000]
+                        + ("\n\nSearch result context:\n" + search_context[:1500] if search_context else "")
+                    )
+            note(
+                {
+                    "stage": "web",
+                    "message": f"Extracted full recipe-card content from {len(extracted_pages)} page(s)",
+                    "extracted": len(extracted_pages),
+                }
+            )
             # Build in-memory Recipe objects only — never persist here.
             candidates = recipes_from_web_snippets(
                 user_id, snippets, on_progress=progress
@@ -282,7 +310,7 @@ def search(
             for recipe in candidates:
                 why = _reject_reason(
                     recipe, req.include_ingredients, excludes, req.max_time_minutes,
-                    req.include_ingredient_ids, req.exclude_ingredient_ids,
+                    req.include_ingredient_ids, req.exclude_ingredient_ids, allergies,
                 )
                 if why or not _passes_tags(recipe, req.tags):
                     note(
@@ -434,9 +462,64 @@ def answer_chat(user_id: str, message: str, *, limit: int = 4) -> ChatResponse:
     return ChatResponse(answer=_response_text(result), matches=matches)
 
 
-def recommend(user_id: str, message: str, filters: SearchRequest, *, limit: int = 4) -> RecommendResponse:
+def _find_pantry_updates(user_id: str, message: str, history: list[Any] | None = None) -> list[dict]:
+    """Use clear inventory statements in Find chat to maintain the user's pantry."""
+    if not re.search(
+        r"\b(?:i have|i've got|i got|we have|we've got|we got|i bought|we bought|picked up|ran out|used up|out of|no longer have|got some)\b",
+        message,
+        re.I,
+    ):
+        return []
+    settings = get_store().get(user_id)
+    model = build_chat_model(
+        settings.provider,
+        openai_api_key=settings.openai_api_key,
+        anthropic_api_key=settings.anthropic_api_key,
+        ollama_model=settings.ollama_model,
+    )
+    response = model.invoke([
+        SystemMessage(content=(
+            "Extract only explicit changes to the user's actual food inventory. "
+            "Return exactly a JSON object with a changes array. Each change has operation "
+            "add or remove, name, and optional quantity and category. Add foods the user "
+            "says they have or bought; remove foods they say they used up or no longer have. "
+            "Do not include foods they merely request for a recipe, want to buy, or mention "
+            "as a possibility. If unclear, return an empty array."
+        )),
+        HumanMessage(content=(
+            f"Current pantry: {json.dumps(pantry_store.list_items(user_id), ensure_ascii=False)}\n"
+            f"Recent conversation: {json.dumps([item.model_dump() if hasattr(item, 'model_dump') else item for item in (history or [])], ensure_ascii=False)}\n"
+            f"User message: {message}\nReturn JSON only."
+        )),
+    ])
+    content = response.content
+    if isinstance(content, list):
+        content = "".join(block.get("text", "") if isinstance(block, dict) else str(block) for block in content)
+    raw = str(content).strip()
+    if raw.startswith("```"):
+        raw = raw.split("\n", 1)[-1]
+        if raw.endswith("```"):
+            raw = raw[:-3]
+        raw = raw.strip()
+    try:
+        changes = json.loads(raw).get("changes", [])
+    except (json.JSONDecodeError, AttributeError):
+        return []
+    if not isinstance(changes, list):
+        return []
+    return pantry_store.apply_chat_changes(user_id, [item for item in changes if isinstance(item, dict)])
+
+
+def recommend(user_id: str, message: str, filters: SearchRequest, *, limit: int = 4, history: list[Any] | None = None) -> RecommendResponse:
     """Apply deterministic filters/ranking first, then ask the LLM to choose from a small result set."""
-    filters.query = message
+    history = history or []
+    pantry_updates = _find_pantry_updates(user_id, message, history)
+    pantry_items = pantry_store.list_items(user_id)
+    earlier_turns = [
+        f"{item.role if hasattr(item, 'role') else item.get('role', 'user')}: {item.content if hasattr(item, 'content') else item.get('content', '')}"
+        for item in history[-8:]
+    ]
+    filters.query = "\n".join([*earlier_turns, f"user: {message}"])
     filters.limit = max(1, min(limit, 8))
     response = search(user_id, filters)
     matches = response.results[: filters.limit]
@@ -447,6 +530,7 @@ def recommend(user_id: str, message: str, filters: SearchRequest, *, limit: int 
             web_queried=response.web_queried,
             web_query=response.web_query,
             activity=response.activity,
+            pantry_updates=pantry_updates,
         )
     settings = get_store().get(user_id)
     model = build_chat_model(
@@ -458,12 +542,14 @@ def recommend(user_id: str, message: str, filters: SearchRequest, *, limit: int 
     result = model.invoke([
         SystemMessage(content=(
             "You are Thyme, a concise recipe assistant. Recommend the single best recipe from the supplied candidates, explaining why it fits. "
-            "Use only the supplied recipe data; never invent ingredients, times, or steps. If none fit perfectly, say what tradeoff the best option makes."
+            "Use only the supplied recipe data; never invent ingredients, times, or steps. If none fit perfectly, say what tradeoff the best option makes. "
+            "When relevant, favor recipes that use ingredients in the user's pantry, but treat pantry items as helpful context rather than requirements."
         )),
-        HumanMessage(content=f"User request: {message}\n\nFiltered recipe candidates:\n{_chat_context(matches)}"),
+        HumanMessage(content=f"Recent conversation:\n{json.dumps(earlier_turns, ensure_ascii=False)}\n\nCurrent user request: {message}\nCurrent pantry: {json.dumps(pantry_items, ensure_ascii=False)}\n\nFiltered recipe candidates:\n{_chat_context(matches)}"),
     ])
     return RecommendResponse(
         answer=_response_text(result), matches=matches,
         web_queried=response.web_queried, web_query=response.web_query,
         activity=response.activity,
+        pantry_updates=pantry_updates,
     )

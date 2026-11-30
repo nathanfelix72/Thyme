@@ -13,6 +13,7 @@ from app.modules.settings.schemas import (
     TestChatResponse,
 )
 from app.modules.settings.store import get_store
+from app.modules.recipes.allergen_rules import COMMON_ALLERGEN_IDS
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
@@ -48,6 +49,8 @@ def update_settings(
         current.anthropic_api_key = body.anthropic_api_key.strip() or None
     if body.tavily_api_key is not None:
         current.tavily_api_key = body.tavily_api_key.strip() or None
+    if body.allergies is not None:
+        current.allergies = [a for a in body.allergies if a in COMMON_ALLERGEN_IDS]
     if body.always_exclude_ingredients is not None:
         current.always_exclude_ingredients = [
             item.strip()
@@ -68,6 +71,10 @@ def update_settings(
             for item in body.inactive_calendar_ids
             if item and str(item).strip()
         ]
+    if body.kroger_location_id is not None:
+        current.kroger_location_id = body.kroger_location_id.strip() or None
+    if body.kroger_location_name is not None:
+        current.kroger_location_name = body.kroger_location_name.strip() or None
 
     saved = store.save(current)
     return SettingsPublic(**saved.public_dict())
