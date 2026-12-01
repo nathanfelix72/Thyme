@@ -63,6 +63,8 @@ def update_settings(
         current.theme = body.theme
     if body.units is not None:
         current.units = body.units
+    if body.shopping_preference is not None:
+        current.shopping_preference = body.shopping_preference
     if body.default_servings is not None:
         current.default_servings = body.default_servings
     if body.inactive_calendar_ids is not None:

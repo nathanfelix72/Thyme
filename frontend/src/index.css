@@ -39,6 +39,22 @@
   --btn-fg: #121812;
 }
 
+/* These surfaces stay light in both themes, so their text must stay dark. */
+.inline-notice[class*="kind-"],
+.activity-status,
+.recipe-drawer {
+  color-scheme: light;
+  --ink: #1c241c;
+  --muted: #3f4d3f;
+  --line: rgba(28, 36, 28, 0.16);
+  --leaf: #3f6b45;
+  --leaf-deep: #2a4a30;
+  --input-bg: rgba(255, 255, 255, 0.75);
+  --panel-soft: rgba(255, 255, 255, 0.45);
+  --btn-fg: #f5faf3;
+  color: var(--ink);
+}
+
 *,
 *::before,
 *::after {
@@ -1649,7 +1665,7 @@ h1 {
 
 .settings-status {
   margin-top: 1rem;
-  color: var(--muted);
+  color: var(--ink);
 }
 
 .text-btn {
@@ -1672,12 +1688,12 @@ h1 {
 
 .inline-notice.kind-progress {
   background: rgba(232, 242, 230, 0.9);
-  color: var(--leaf-deep);
+  color: var(--ink);
 }
 
 .inline-notice.kind-success {
   background: rgba(232, 240, 200, 0.9);
-  color: var(--leaf-deep);
+  color: var(--ink);
 }
 
 .inline-notice.kind-error {
@@ -3856,4 +3872,287 @@ h1 {
   font-weight: 600;
   font-size: 0.85rem;
   margin-top: 8px;
+}
+
+/* Kroger order popup (inside .recipe-drawer, so it uses its light colors) */
+.order-open-btn,
+.order-primary {
+  padding: 0.55rem 0.85rem;
+  border: 1px solid var(--leaf-deep);
+  border-radius: 10px;
+  background: var(--leaf-deep);
+  color: var(--btn-fg);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.order-open-btn:hover,
+.order-primary:hover:not(:disabled) {
+  background: var(--leaf);
+}
+
+.order-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.order-dialog {
+  width: min(46rem, calc(100vw - 1.5rem));
+  max-height: min(52rem, calc(100dvh - 1.5rem));
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #f4f8f1;
+  color: var(--ink);
+  overflow: hidden;
+}
+
+.order-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.order-dialog::backdrop {
+  background: rgba(28, 36, 28, 0.45);
+}
+
+.order-dialog p {
+  margin: 0;
+}
+
+.order-dialog a:not(.drawer-action-btn) {
+  text-decoration: underline;
+}
+
+.order-header,
+.order-footer {
+  flex-shrink: 0;
+  padding: 0.9rem 1.1rem;
+}
+
+.order-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.order-header h2 {
+  margin: 0.2rem 0 0;
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  line-height: 1.2;
+}
+
+.order-footer {
+  display: grid;
+  gap: 0.6rem;
+  border-top: 1px solid var(--line);
+}
+
+.order-footer:empty {
+  display: none;
+}
+
+.order-footer .inline-notice {
+  margin: 0;
+}
+
+.order-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  align-content: start;
+  gap: 0.9rem;
+  padding: 1rem 1.1rem;
+}
+
+.order-picker,
+.order-items,
+.order-choices {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.order-picker label {
+  display: flex;
+  gap: 0.55rem;
+  cursor: pointer;
+}
+
+.order-item {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.85rem 0.95rem;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.order-item.is-pending {
+  border-left-color: #b7791f;
+}
+
+.order-item.is-approved,
+.order-item.is-added {
+  border-left-color: var(--leaf);
+}
+
+.order-item.is-unknown {
+  border-left-color: #8a3a30;
+}
+
+.order-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.3rem 0.75rem;
+}
+
+.order-item-head h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.order-status {
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.order-item.is-pending .order-status {
+  color: #7a4a08;
+}
+
+.order-item.is-approved .order-status,
+.order-item.is-added .order-status {
+  color: var(--leaf-deep);
+}
+
+.order-product {
+  display: flex;
+  gap: 0.7rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.order-product img,
+.order-product-blank {
+  flex-shrink: 0;
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: 8px;
+  object-fit: contain;
+  background: #fff;
+}
+
+.order-product-blank {
+  background: rgba(28, 36, 28, 0.06);
+}
+
+.order-facts {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.order-reason {
+  font-size: 0.88rem;
+}
+
+.order-reason span {
+  font-weight: 700;
+}
+
+.order-confidence {
+  justify-self: start;
+  align-self: flex-start;
+  width: fit-content;
+  padding: 0.1rem 0.5rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.order-confidence.is-high {
+  color: var(--leaf-deep);
+}
+
+.order-confidence.is-low {
+  color: #7a2e22;
+}
+
+.order-warning {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: #7a2e22;
+}
+
+.order-actions,
+.order-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.order-quantity {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.order-quantity select,
+.order-inline input {
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+}
+
+.order-inline input {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.order-more {
+  font-size: 0.88rem;
+}
+
+.order-more summary {
+  color: var(--leaf-deep);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.order-more[open] summary {
+  margin-bottom: 0.55rem;
+}
+
+.order-choices {
+  margin-bottom: 0.6rem;
+}
+
+.order-choices li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.order-steps {
+  margin: 0;
+  padding-left: 1.2rem;
 }

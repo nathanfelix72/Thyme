@@ -19,6 +19,7 @@ def build_chat_model(
     anthropic_api_key: str | None = None,
     ollama_model: str | None = None,
     temperature: float | None = None,
+    anthropic_model: str | None = None,
 ) -> Any:
     """Return a LangChain chat model for the chosen provider.
 
@@ -47,7 +48,7 @@ def build_chat_model(
         if not anthropic_api_key:
             raise ValueError("Anthropic provider selected but no API key is saved.")
         return init_chat_model(
-            "anthropic:claude-haiku-4-5",
+            f"anthropic:{anthropic_model or 'claude-haiku-4-5'}",
             api_key=anthropic_api_key,
             **extra,
         )

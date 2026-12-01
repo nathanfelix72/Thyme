@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../../lib/api";
+import { OrderDialog } from "../shop/OrderDialog";
 import {
   downloadRecipeText,
   errorDetail,
@@ -174,6 +175,7 @@ export function RecipeDrawer({
   const [priceLookup, setPriceLookup] = useState<
     Record<number, { busy: boolean; error: string | null; matches: PriceMatch[] | null }>
   >({});
+  const [ordering, setOrdering] = useState(false);
 
   useEffect(() => {
     setChecked({});
@@ -186,13 +188,15 @@ export function RecipeDrawer({
     setEditBusy(false);
     setEditError(null);
     setPriceLookup({});
+    setOrdering(false);
   }, [recipe?.recipe_id, recipe?.servings, recipe?.updated_at]);
 
   useEffect(() => {
     if (!recipe) return;
     const current = recipe;
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") {
+      // The order popup handles its own Escape.
+      if (e.key === "Escape" && !ordering) {
         if (editing) {
           setEditing(false);
           setDraft(toDraft(current));
@@ -204,7 +208,7 @@ export function RecipeDrawer({
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [recipe, onClose, editing]);
+  }, [recipe, onClose, editing, ordering]);
 
   const lines = useMemo(
     () => (recipe ? ingredientLines(recipe) : []),
@@ -458,6 +462,15 @@ export function RecipeDrawer({
               </>
             ) : (
               <>
+                {lines.length > 0 ? (
+                  <button
+                    type="button"
+                    className="drawer-action-btn order-open-btn"
+                    onClick={() => setOrdering(true)}
+                  >
+                    Add ingredients to order
+                  </button>
+                ) : null}
                 {onSave ? (
                   <button
                     type="button"
@@ -1008,6 +1021,15 @@ export function RecipeDrawer({
             </>
           )}
         </div>
+        {ordering ? (
+          <OrderDialog
+            key={active.recipe_id}
+            recipe={active}
+            ingredients={active.ingredients}
+            servings={active.servings}
+            onClose={() => setOrdering(false)}
+          />
+        ) : null}
       </aside>
     </div>
   );
