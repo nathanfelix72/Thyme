@@ -22,7 +22,13 @@ from app.modules.calendar.app_credentials import (
     clear_stored_credentials,
     save_stored_credentials,
 )
-from app.modules.calendar.oauth_state import decode_oauth_state, encode_oauth_state
+from app.modules.calendar.oauth_state import (
+    DEFAULT_RETURN_TO,
+    RETURN_TARGETS,
+    decode_oauth_payload,
+    encode_oauth_state,
+    normalize_return_to,
+)
 from app.modules.calendar.schemas import (
     CalendarEvent,
     GoogleAppCredentialsUpdate,
@@ -94,9 +100,15 @@ def delete_google_app_credentials(
 
 
 @router.get("/google/auth-url", response_model=GoogleAuthUrl)
-def google_auth_url(user_id: str = Depends(get_current_user_id)) -> GoogleAuthUrl:
+def google_auth_url(
+    return_to: str | None = Query(
+        default=None,
+        description="Where the callback sends the browser afterwards: 'plan' (default) or 'setup'.",
+    ),
+    user_id: str = Depends(get_current_user_id),
+) -> GoogleAuthUrl:
     _require_google_configured()
-    state = encode_oauth_state(user_id)
+    state = encode_oauth_state(user_id, normalize_return_to(return_to))
     return GoogleAuthUrl(url=google_client.build_auth_url(state))
 
 
@@ -107,7 +119,7 @@ def google_callback(
     error: str | None = None,
 ) -> RedirectResponse:
     """Browser redirect from Google — no Cognito header; user_id is in state."""
-    frontend = f"{config.FRONTEND_ORIGIN}/plan"
+    frontend = f"{config.FRONTEND_ORIGIN}{RETURN_TARGETS[DEFAULT_RETURN_TO]}"
 
     if error:
         qs = urlencode({"google": "error", "detail": error})
@@ -118,10 +130,15 @@ def google_callback(
         return RedirectResponse(url=f"{frontend}?{qs}", status_code=302)
 
     try:
-        user_id = decode_oauth_state(state)
+        payload = decode_oauth_payload(state)
     except ValueError:
         qs = urlencode({"google": "error", "detail": "invalid_state"})
         return RedirectResponse(url=f"{frontend}?{qs}", status_code=302)
+
+    user_id = payload["user_id"]
+    # The state is signed, so its return_to is trusted; every outcome from here
+    # on (success or failure) goes back to where the user started the flow.
+    frontend = f"{config.FRONTEND_ORIGIN}{RETURN_TARGETS[payload['return_to']]}"
 
     if not google_client.google_configured():
         qs = urlencode({"google": "error", "detail": "not_configured"})

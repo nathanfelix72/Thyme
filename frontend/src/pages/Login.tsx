@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
+  autoSignIn,
   confirmSignIn,
   confirmSignUp,
   resendSignUpCode,
@@ -79,16 +80,34 @@ export function Login() {
         await signUp({
           username: email.trim(),
           password,
-          options: { userAttributes: { email: email.trim() } },
+          options: {
+            userAttributes: { email: email.trim() },
+            // Lets us sign the new user in after they confirm their email,
+            // without keeping the password around.
+            autoSignIn: true,
+          },
         });
         setMode("confirm");
         setStatus("Check your email for a confirmation code.");
         return;
       }
-      await confirmSignUp({
+      const confirmed = await confirmSignUp({
         username: email.trim(),
         confirmationCode: code.trim(),
       });
+      if (confirmed.nextStep.signUpStep === "COMPLETE_AUTO_SIGN_IN") {
+        try {
+          const signedInResult = await autoSignIn();
+          if (signedInResult.nextStep.signInStep === "DONE") {
+            await refresh();
+            navigate("/setup");
+            return;
+          }
+        } catch {
+          // Auto sign-in only works in the same page session as sign-up;
+          // fall through to the manual sign-in prompt below.
+        }
+      }
       setMode("signin");
       setStatus("Confirmed — you can sign in now.");
     } catch (err) {

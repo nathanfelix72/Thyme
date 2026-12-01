@@ -13,6 +13,7 @@ import { Home } from "./pages/Home";
 import { KrogerSettings } from "./pages/KrogerSettings";
 import { Login } from "./pages/Login";
 import { Profile } from "./pages/Profile";
+import { Setup } from "./pages/Setup";
 
 export default function App() {
   return (
@@ -33,6 +34,7 @@ export default function App() {
         <Route path="/kroger-settings" element={<KrogerSettings />} />
         <Route path="/profile" element={<Profile />} />
         <Route path="/settings" element={<Navigate to="/ai-settings" replace />} />
+        <Route path="/setup" element={<Setup />} />
         <Route path="/login" element={<Login />} />
         <Route path="/admin" element={<Admin />} />
       </Route>

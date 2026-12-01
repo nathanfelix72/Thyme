@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { apiFetch, PROFILE_UPDATED_EVENT } from "../lib/api";
+import { AllergenChecklist } from "../components/AllergenChecklist";
 import { SettingsTabs } from "../components/SettingsTabs";
 import { errorDetail } from "../modules/rag/helpers";
 import {
@@ -11,8 +12,6 @@ import {
 } from "../lib/theme";
 
 type Units = "us" | "metric";
-
-type AllergenOption = { id: string; label: string };
 
 type ProfileState = {
   display_name: string;
@@ -38,7 +37,6 @@ export function Profile() {
   const activeTab = searchParams.get("tab") === "preferences" ? "preferences" : "system";
   const [profile, setProfile] = useState<ProfileState>(empty);
   const [alwaysExclude, setAlwaysExclude] = useState("");
-  const [allergenOptions, setAllergenOptions] = useState<AllergenOption[]>([]);
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [seeding, setSeeding] = useState(false);
@@ -62,20 +60,7 @@ export function Profile() {
 
   useEffect(() => {
     load().catch((err: Error) => setStatus(err.message));
-    apiFetch("/api/ingredients/allergens")
-      .then((res) => (res.ok ? res.json() : []))
-      .then((options) => setAllergenOptions(options || []))
-      .catch(() => setAllergenOptions([]));
   }, []);
-
-  function toggleAllergen(id: string) {
-    setProfile((prev) => ({
-      ...prev,
-      allergies: prev.allergies.includes(id)
-        ? prev.allergies.filter((a) => a !== id)
-        : [...prev.allergies, id],
-    }));
-  }
 
   async function onSave(event: FormEvent) {
     event.preventDefault();
@@ -229,26 +214,10 @@ export function Profile() {
               </span>
             </label>
 
-            <fieldset className="settings-fieldset">
-              <legend>Allergies</legend>
-              <div className="allergen-grid">
-                {allergenOptions.map((option) => (
-                  <label key={option.id} className="allergen-option">
-                    <input
-                      type="checkbox"
-                      checked={profile.allergies.includes(option.id)}
-                      onChange={() => toggleAllergen(option.id)}
-                    />
-                    {option.label}
-                  </label>
-                ))}
-              </div>
-              <span className="field-hint">
-                Resolved against every ingredient tagged with that allergen, so
-                matching recipes are excluded from search exactly — not by
-                guessing at word matches.
-              </span>
-            </fieldset>
+            <AllergenChecklist
+              value={profile.allergies}
+              onChange={(allergies) => setProfile((prev) => ({ ...prev, allergies }))}
+            />
 
             <label>
               Other ingredients to always exclude
@@ -272,6 +241,19 @@ export function Profile() {
       </form>
 
       {status ? <p className="settings-status">{status}</p> : null}
+
+      {activeTab === "system" ? (
+        <div className="stub-box" style={{ marginTop: "1.25rem" }}>
+          <p className="stub-label">Setup</p>
+          <p>
+            Walk through the setup wizard again to review your preferences,
+            calendar, budget and pantry.
+          </p>
+          <p>
+            <Link to="/setup">Run setup again</Link>
+          </p>
+        </div>
+      ) : null}
 
       {activeTab === "system" ? (
         <div className="stub-box" style={{ marginTop: "1.25rem" }}>
