@@ -9,7 +9,9 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Path
 from pydantic import BaseModel, Field, StringConstraints
 
+from app.modules.recipes.ingredients import load_ingredient_table
 from app.modules.recipes.schemas import Ingredient
+from app.modules.settings.store import get_store
 from app.modules.shared.auth import get_current_user_id
 from app.modules.shop import orders
 from app.modules.shop.agent import (
@@ -18,6 +20,12 @@ from app.modules.shop.agent import (
     ShopContext,
     describe_coverage,
     ingredient_text,
+)
+from app.modules.shop.allergens import (
+    allergen_hits,
+    allergen_labels,
+    allergens_in,
+    claimed_free,
 )
 from app.modules.shop.catalog import excluded_match, is_house_brand, unit_price
 from app.modules.shop.kroger_client import KrogerAuthError, KrogerError
@@ -67,6 +75,15 @@ class StartRun(BaseModel):
     modality: Modality = "PICKUP"
 
 
+class CheckedIngredient(BaseModel):
+    name: Annotated[str, StringConstraints(max_length=1000)]
+    ingredient_id: Annotated[str, StringConstraints(max_length=300)] | None = None
+
+
+class AllergyCheck(BaseModel):
+    ingredients: list[CheckedIngredient] = Field(max_length=500)
+
+
 class Decision(BaseModel):
     version: int
 
@@ -96,6 +113,8 @@ class ProductView(KrogerProduct):
     store_brand: bool = False
     # The user's excluded ingredient that this product's name mentions.
     excluded_because: str | None = None
+    # The user's allergens its name points to. Empty never means safe.
+    allergens: list[str] = Field(default_factory=list)
 
 
 class StepView(BaseModel):
@@ -159,6 +178,11 @@ class RunView(BaseModel):
     items: list[ItemView]
 
 
+class AllergyCheckResult(BaseModel):
+    allergies: list[str]  # every allergen the person avoids
+    hits: list[list[str]]  # per ingredient, in the order sent
+
+
 class ProductList(BaseModel):
     products: list[ProductView]
 
@@ -171,12 +195,14 @@ class AddResult(BaseModel):
     run: RunView
 
 
-def _product(product: KrogerProduct, excluded: list[str]) -> ProductView:
+def _product(product: KrogerProduct, ctx: ShopContext) -> ProductView:
+    text = f"{product.brand} {product.name}"
     return ProductView(
+        allergens=allergen_hits(text, ctx.allergies),
         **product.model_dump(),
         unit_price=unit_price(product),
         store_brand=is_house_brand(product),
-        excluded_because=excluded_match(f"{product.brand} {product.name}", excluded),
+        excluded_because=excluded_match(text, ctx.excluded),
     )
 
 
@@ -194,7 +220,7 @@ def _step(entry: dict[str, Any]) -> StepView:
     )
 
 
-def _item(item: Item, excluded: list[str]) -> ItemView:
+def _item(item: Item, ctx: ShopContext) -> ItemView:
     result = item.result or {}
     suggested = [result.get("product"), *result.get("alternatives", [])]
     upcs = dict.fromkeys(p["upc"] for p in suggested if p)
@@ -218,10 +244,10 @@ def _item(item: Item, excluded: list[str]) -> ItemView:
         agent_status=result.get("status"),
         reason=reason,
         note=item.note,
-        product=_product(item.product, excluded) if item.product else None,
+        product=_product(item.product, ctx) if item.product else None,
         quantity=item.quantity,
         alternatives=[
-            _product(item.offered[upc], excluded)
+            _product(item.offered[upc], ctx)
             for upc in upcs
             if upc != item.upc and upc in item.offered
         ],
@@ -237,7 +263,7 @@ def _item(item: Item, excluded: list[str]) -> ItemView:
     )
 
 
-def _view(run: Run) -> RunView:
+def _view(run: Run, ctx: ShopContext) -> RunView:
     total = sum(
         item.product.price * item.quantity
         for item in run.items
@@ -249,12 +275,13 @@ def _view(run: Run) -> RunView:
         modality=run.modality,
         searching=any(i.status in ("queued", "searching") for i in run.items),
         approved_total=round(total, 2),
-        items=[_item(item, run.context.excluded) for item in run.items],
+        items=[_item(item, ctx) for item in run.items],
     )
 
 
 def _load(user_id: str, run_id: str) -> RunView:
-    return _view(get_run_store().get(user_id, run_id))
+    run = get_run_store().get(user_id, run_id)
+    return _view(run, orders.current_context(user_id, run))
 
 
 @contextmanager
@@ -289,6 +316,19 @@ def start(body: StartRun, user_id: UserId) -> RunView:
     with _http_errors():
         run_id = orders.start_run(user_id, recipe, ingredients, body.modality)
         return _load(user_id, run_id)
+
+
+@router.post("/allergy-check", response_model=AllergyCheckResult)
+def allergy_check(body: AllergyCheck, user_id: UserId) -> AllergyCheckResult:
+    """Which recipe ingredients to leave unchecked. Uses the catalog too."""
+    allergies = list(get_store().get(user_id).allergies or [])
+    table = load_ingredient_table() if allergies else {}
+    hits = []
+    for row in body.ingredients:
+        listed = table.get(row.ingredient_id or "", {}).get("allergens", [])
+        found = allergens_in(row.name) | (set(listed) - claimed_free(row.name))
+        hits.append(allergen_labels([a for a in allergies if a in found]))
+    return AllergyCheckResult(allergies=allergen_labels(allergies), hits=hits)
 
 
 @router.get("/{run_id}", response_model=RunView)
@@ -338,8 +378,8 @@ def retry(run_id: RunId, pos: Pos, body: Retry, user_id: UserId) -> RunView:
 def search(run_id: RunId, pos: Pos, body: Search, user_id: UserId) -> ProductList:
     with _http_errors():
         found = orders.search_products(user_id, run_id, pos, body.term)
-        excluded = get_run_store().get(user_id, run_id).context.excluded
-        return ProductList(products=[_product(p, excluded) for p in found])
+        ctx = orders.current_context(user_id, get_run_store().get(user_id, run_id))
+        return ProductList(products=[_product(p, ctx) for p in found])
 
 
 @router.post("/{run_id}/add", response_model=AddResult)
