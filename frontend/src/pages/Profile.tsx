@@ -5,12 +5,14 @@ import { useAuth } from "../auth/AuthContext";
 import { apiFetch, PROFILE_UPDATED_EVENT } from "../lib/api";
 import { SettingsTabs } from "../components/SettingsTabs";
 import { errorDetail } from "../modules/rag/helpers";
+import { KrogerSettings } from "../modules/shop/KrogerSettings";
 import {
   applyTheme,
   type ThemePreference,
 } from "../lib/theme";
 
 type Units = "us" | "metric";
+type ShoppingPreference = "cheapest" | "name_brand" | "store_brand";
 
 type AllergenOption = { id: string; label: string };
 
@@ -20,6 +22,7 @@ type ProfileState = {
   units: Units;
   default_servings: number;
   allergies: string[];
+  shopping_preference: ShoppingPreference;
   always_exclude_ingredients: string[];
 };
 
@@ -29,6 +32,7 @@ const empty: ProfileState = {
   units: "us",
   default_servings: 4,
   allergies: [],
+  shopping_preference: "cheapest",
   always_exclude_ingredients: [],
 };
 
@@ -53,6 +57,7 @@ export function Profile() {
       units: data.units || "us",
       default_servings: data.default_servings || 4,
       allergies: data.allergies || [],
+      shopping_preference: data.shopping_preference || "cheapest",
       always_exclude_ingredients: data.always_exclude_ingredients || [],
     };
     setProfile(next);
@@ -90,6 +95,7 @@ export function Profile() {
           units: profile.units,
           default_servings: profile.default_servings,
           allergies: profile.allergies,
+          shopping_preference: profile.shopping_preference,
           always_exclude_ingredients: alwaysExclude
             .split(/[,;\n]+/)
             .map((s) => s.trim())
@@ -104,6 +110,7 @@ export function Profile() {
         units: data.units || "us",
         default_servings: data.default_servings || 4,
         allergies: data.allergies || [],
+        shopping_preference: data.shopping_preference || "cheapest",
         always_exclude_ingredients: data.always_exclude_ingredients || [],
       };
       setProfile(next);
@@ -261,6 +268,26 @@ export function Profile() {
                 Anything else to keep out of every recipe search. Comma-separated.
               </span>
             </label>
+
+            <label>
+              Shopping preference
+              <select
+                value={profile.shopping_preference}
+                onChange={(e) =>
+                  setProfile({
+                    ...profile,
+                    shopping_preference: e.target.value as ShoppingPreference,
+                  })
+                }
+              >
+                <option value="cheapest">Cheapest</option>
+                <option value="name_brand">Prefer name brand</option>
+                <option value="store_brand">Prefer off brand (store brand)</option>
+              </select>
+              <span className="field-hint">
+                Which product Thyme should suggest first when ordering ingredients.
+              </span>
+            </label>
           </>
         )}
 
@@ -287,6 +314,8 @@ export function Profile() {
           </div>
         </div>
       ) : null}
+
+      <KrogerSettings />
     </section>
   );
 }

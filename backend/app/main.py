@@ -19,6 +19,8 @@ from app.modules.pantry_router import router as pantry_router
 from app.modules.rag.router import router as rag_router
 from app.modules.recipes.router import router as recipes_router
 from app.modules.settings.router import router as settings_router
+from app.modules.shop.kroger_router import router as kroger_router
+from app.modules.shop.order_router import router as order_router
 from app.modules.shop.router import router as shop_router
 
 logger = logging.getLogger("thyme")
@@ -58,6 +60,8 @@ app.include_router(ingredients_router)
 app.include_router(pantry_router)
 app.include_router(calendar_router)
 app.include_router(shop_router)
+app.include_router(kroger_router)
+app.include_router(order_router)
 app.include_router(budget_router)
 
 

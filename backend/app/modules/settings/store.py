@@ -15,7 +15,14 @@ from cryptography.fernet import Fernet, InvalidToken
 
 from app.modules.recipes.allergen_rules import COMMON_ALLERGEN_IDS
 from app.modules.shared import config
-from app.modules.settings.schemas import LLM_TASKS, LlmTask, Provider, Theme, Units
+from app.modules.settings.schemas import (
+    LLM_TASKS,
+    LlmTask,
+    Provider,
+    ShoppingPreference,
+    Theme,
+    Units,
+)
 
 
 def _mask(key: str | None) -> str | None:
@@ -49,6 +56,18 @@ def _normalize_units(raw: object) -> Units:
     return "us"
 
 
+def _normalize_preference(raw: object) -> ShoppingPreference:
+    if raw in ("cheapest", "name_brand", "store_brand"):
+        return raw
+    return "cheapest"
+
+
+def _normalize_store(raw: object) -> dict[str, str] | None:
+    if not isinstance(raw, dict) or not raw.get("location_id"):
+        return None
+    return {key: str(raw.get(key) or "") for key in ("location_id", "name", "address")}
+
+
 def _normalize_servings(raw: object) -> int:
     try:
         value = int(raw)  # type: ignore[arg-type]
@@ -78,6 +97,9 @@ class UserSettings:
     kroger_location_id: str | None = None
     kroger_location_name: str | None = None
     pantry_items: list[dict] | None = None
+    kroger_refresh_token: str | None = None
+    kroger_store: dict[str, str] | None = None
+    shopping_preference: ShoppingPreference = "cheapest"
 
     def provider_for(self, task: LlmTask | None = None) -> Provider:
         """Resolve the provider for a task, falling back to the default."""
@@ -108,6 +130,7 @@ class UserSettings:
             "theme": self.theme,
             "units": self.units,
             "default_servings": self.default_servings,
+            "shopping_preference": self.shopping_preference,
             "inactive_calendar_ids": list(self.inactive_calendar_ids or []),
             "kroger_location_id": self.kroger_location_id,
             "kroger_location_name": self.kroger_location_name,
@@ -159,6 +182,11 @@ class UserSettings:
                 item for item in (payload.get("pantry_items") or [])
                 if isinstance(item, dict) and str(item.get("name", "")).strip()
             ],
+            kroger_refresh_token=payload.get("kroger_refresh_token"),
+            kroger_store=_normalize_store(payload.get("kroger_store")),
+            shopping_preference=_normalize_preference(
+                payload.get("shopping_preference")
+            ),
         )
 
     def secret_payload(self) -> dict:
@@ -183,6 +211,9 @@ class UserSettings:
             "kroger_location_id": self.kroger_location_id,
             "kroger_location_name": self.kroger_location_name,
             "pantry_items": list(self.pantry_items or []),
+            "kroger_refresh_token": self.kroger_refresh_token,
+            "kroger_store": self.kroger_store,
+            "shopping_preference": self.shopping_preference,
         }
 
 
