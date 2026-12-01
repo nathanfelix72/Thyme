@@ -129,6 +129,12 @@ function ProductFacts({ product }: { product: Product }) {
       <div>
         <strong>{product.name}</strong>
         <p className="order-facts">{facts.join(" · ")}</p>
+        {product.allergens.length ? (
+          <p className="order-warning">
+            May contain your allergen: {product.allergens.join(", ")}. Check the
+            label before approving.
+          </p>
+        ) : null}
         {product.excluded_because ? (
           <p className="order-warning">
             Matches your excluded ingredient “{product.excluded_because}”.

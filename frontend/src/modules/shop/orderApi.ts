@@ -12,7 +12,11 @@ export type Product = {
   unit_price: string | null;
   store_brand: boolean;
   excluded_because: string | null;
+  /** Allergens its name points to. Empty never means safe. */
+  allergens: string[];
 };
+
+export type AllergyCheck = { allergies: string[]; hits: string[][] };
 
 export type ItemStatus =
   | "queued"

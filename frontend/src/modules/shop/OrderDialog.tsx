@@ -5,7 +5,7 @@ import { formatIngredientLine } from "../rag/helpers";
 import type { Notice, Recipe } from "../rag/types";
 import { OrderItemRow } from "./OrderItemRow";
 import { ApiError, money, rememberRun, rememberedRun, shopRequest } from "./orderApi";
-import type { AddResult, KrogerStatus, OrderItem, Run } from "./orderApi";
+import type { AddResult, AllergyCheck, KrogerStatus, OrderItem, Run } from "./orderApi";
 
 type Ingredient = Recipe["ingredients"][number];
 
@@ -55,6 +55,7 @@ export function OrderDialog({ recipe, ingredients, servings, onClose }: Props) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [allergy, setAllergy] = useState<AllergyCheck | null>(null);
   const runId = run?.id;
 
   const showError = useCallback((err: unknown) => {
@@ -73,7 +74,7 @@ export function OrderDialog({ recipe, ingredients, servings, onClose }: Props) {
     let live = true;
     async function load() {
       const saved = rememberedRun(recipe.recipe_id);
-      const [status, previous, settings] = await Promise.all([
+      const [status, previous, settings, check] = await Promise.all([
         shopRequest<KrogerStatus>("/api/shop/kroger/status"),
         saved
           ? shopRequest<Run>(`/api/shop/runs/${saved}`).catch((err: unknown) => {
@@ -87,15 +88,24 @@ export function OrderDialog({ recipe, ingredients, servings, onClose }: Props) {
             })
           : null,
         apiFetch("/api/settings").then((res) => (res.ok ? res.json() : null)),
+        // Not optional: without it, allergens would stay checked.
+        shopRequest<AllergyCheck>("/api/shop/runs/allergy-check", {
+          ingredients: rows.slice(0, 500).map((row) => ({
+            name: row.name.slice(0, 1000),
+            ingredient_id: row.ingredient_id?.slice(0, 300) ?? null,
+          })),
+        }),
       ]);
       if (!live) return;
       setKroger(status);
       setRun(previous);
+      setAllergy(check);
       const excluded: string[] = settings?.always_exclude_ingredients ?? [];
       setPicked((prev) =>
         prev.map(
           (on, idx) =>
             on &&
+            !check.hits[idx]?.length &&
             !excluded.some((term) =>
               rows[idx].name.toLowerCase().includes(term.toLowerCase()),
             ),
@@ -254,6 +264,13 @@ export function OrderDialog({ recipe, ingredients, servings, onClose }: Props) {
           </p>
         ) : null}
 
+        {allergy?.allergies.length ? (
+          <p className="order-warning">
+            Allergies: {allergy.allergies.join(", ")}. Thyme checks product names
+            only, so always read the ingredient label.
+          </p>
+        ) : null}
+
         {!loading && !run && ready ? (
           <>
             <p>
@@ -282,7 +299,15 @@ export function OrderDialog({ recipe, ingredients, servings, onClose }: Props) {
                         )
                       }
                     />
-                    {formatIngredientLine(row)}
+                    <span>
+                      {formatIngredientLine(row)}
+                      {allergy?.hits[idx]?.length ? (
+                        <span className="order-warning">
+                          {" "}
+                          (may contain {allergy.hits[idx].join(", ")})
+                        </span>
+                      ) : null}
+                    </span>
                   </label>
                 </li>
               ))}

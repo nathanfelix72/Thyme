@@ -36,6 +36,7 @@ from app.modules.settings.store import UserSettings
 from app.modules.shared import config
 from app.modules.shared.llm import build_chat_model
 from app.modules.shop import kroger_client
+from app.modules.shop.allergens import allergen_hits, allergen_labels
 from app.modules.shop.catalog import (
     coverage,
     excluded_match,
@@ -171,7 +172,7 @@ class get_recipe_context(BaseModel):
 
 
 class get_user_preferences(BaseModel):
-    """Read the user's shopping preference and excluded ingredients."""
+    """Read the user's shopping preference and excluded ingredients and allergies."""
 
 
 class propose_match(BaseModel):
@@ -245,6 +246,7 @@ class ShopContext:
     raw_text: str = ""
     shopping_preference: str = "cheapest"
     excluded: list[str] = field(default_factory=list)
+    allergies: list[str] = field(default_factory=list)  # allergen ids
     budget: CallBudget = field(default_factory=CallBudget)
 
 
@@ -329,7 +331,33 @@ def _invoke_within(model: Any, messages: list[AnyMessage], seconds: float) -> AI
     return value
 
 
-def _describe(product: KrogerProduct, excluded: list[str]) -> dict[str, Any]:
+def unsafe_reason(product: KrogerProduct, ctx: ShopContext) -> str | None:
+    """Why the agent may not suggest this product. Names only: not a guarantee."""
+    text = f"{product.brand} {product.name}"
+    hits = allergen_hits(text, ctx.allergies)
+    if hits:
+        return f"it may contain the user's allergen '{', '.join(hits)}'"
+    hit = excluded_match(text, ctx.excluded)
+    return f"it matches the user's excluded ingredient '{hit}'" if hit else None
+
+
+def _system_prompt(ctx: ShopContext) -> str:
+    labels = allergen_labels(ctx.allergies)
+    if not labels:
+        return SYSTEM_PROMPT
+    prompt = (
+        f"{SYSTEM_PROMPT}\n- The user is ALLERGIC to: {', '.join(labels)}. Never "
+        "propose a product marked may_contain_allergens, or any food that normally "
+        "contains these even if it is not marked. You cannot see ingredient labels, "
+        "so never claim a product is allergen free. If the ingredient itself is the "
+        "allergen, search for a version named free of it, such as 'dairy free cheese' "
+        "or 'gluten free flour'. Products named free of an allergen are allowed for "
+        "that allergen. If there is none, call report_no_match."
+    )
+    return prompt
+
+
+def _describe(product: KrogerProduct, ctx: ShopContext) -> dict[str, Any]:
     row: dict[str, Any] = {
         "upc": product.upc,
         "name": product.name,
@@ -340,7 +368,11 @@ def _describe(product: KrogerProduct, excluded: list[str]) -> dict[str, Any]:
         "in_stock": product.in_stock,
         "store_brand": is_house_brand(product),
     }
-    hit = excluded_match(f"{product.brand} {product.name}", excluded)
+    text = f"{product.brand} {product.name}"
+    allergens = allergen_hits(text, ctx.allergies)
+    if allergens:
+        row["may_contain_allergens"] = allergens
+    hit = excluded_match(text, ctx.excluded)
     if hit:
         row["excluded_because"] = hit
     return row
@@ -362,6 +394,7 @@ def _run_lookup(
         return {
             "shopping_preference": ctx.shopping_preference,
             "excluded_ingredients": ctx.excluded,
+            "allergies": allergen_labels(ctx.allergies),
         }
 
     if isinstance(args, get_product_details) and args.upc not in seen:
@@ -379,7 +412,7 @@ def _run_lookup(
         raise ToolRefused(str(exc)) from exc
     for product in found:
         seen[product.upc] = product.model_dump()
-    return [_describe(p, ctx.excluded) for p in found]
+    return [_describe(p, ctx) for p in found]
 
 
 def _accept_proposal(
@@ -398,9 +431,9 @@ def _accept_proposal(
         )
 
     def problem(product: KrogerProduct) -> str | None:
-        hit = excluded_match(f"{product.brand} {product.name}", ctx.excluded)
-        if hit:
-            return f"it matches the user's excluded ingredient '{hit}'"
+        unsafe = unsafe_reason(product, ctx)
+        if unsafe:
+            return unsafe
         if product.in_stock is False:
             return "it is out of stock"
         if not (product.pickup or product.delivery):
@@ -478,7 +511,7 @@ def _stopped(
         for raw in seen.values()
         if raw["in_stock"] is not False
         and (raw["pickup"] or raw["delivery"])
-        and not excluded_match(f"{raw['brand']} {raw['name']}", ctx.excluded)
+        and not unsafe_reason(KrogerProduct(**raw), ctx)
     ]
     return {
         "status": status,
@@ -505,7 +538,7 @@ def build_agent(model: Any, ctx: ShopContext, checkpointer: Any) -> Any:
         left = MAX_SECONDS - (time.time() - state["started"])
         if left <= 0 or state["turns"] >= MAX_TURNS:
             return {"outcome": _stopped("needs_choice", _STOPPED, ctx, state["seen"], need)}
-        prompt = [SystemMessage(SYSTEM_PROMPT), *state["messages"]]
+        prompt = [SystemMessage(_system_prompt(ctx)), *state["messages"]]
         try:
             reply = _invoke_within(model, prompt, left)
         except TimeoutError:

@@ -477,6 +477,15 @@ class RunStore:
                     (status, run_id, item.pos, item.version),
                 )
 
+    def set_allergies(self, run_id: str, allergies: list[str]) -> None:
+        """Record the allergies the person has now been warned about."""
+        with self._tx() as db:
+            db.execute(
+                "UPDATE runs SET context = json_set(context, '$.allergies', json(?)) "
+                "WHERE id = ?",
+                (json.dumps(allergies), run_id),
+            )
+
     def send_back(
         self, run_id: str, item: Item, product: KrogerProduct, note: str
     ) -> None:

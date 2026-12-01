@@ -13,6 +13,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from app.modules.recipes.schemas import Ingredient
 from app.modules.settings.store import get_store
 from app.modules.shop import agent, kroger_account, kroger_client
+from app.modules.shop.allergens import allergen_hits
 from app.modules.shop.kroger_client import (
     KrogerAuthError,
     KrogerCartUnknown,
@@ -23,6 +24,7 @@ from app.modules.shop.runs import (
     Conflict,
     Item,
     Modality,
+    Run,
     RunError,
     cart_items,
     get_run_store,
@@ -68,6 +70,16 @@ def _work(
     get_run_store().save_result(run_id, pos, ticket, result, snapshot)
 
 
+def current_context(user_id: str, run: Run) -> agent.ShopContext:
+    """The run's context with today's allergies and exclusions, not saved ones."""
+    settings = get_store().get(user_id)
+    return replace(
+        run.context,
+        excluded=list(settings.always_exclude_ingredients or []),
+        allergies=list(settings.allergies or []),
+    )
+
+
 def start_run(
     user_id: str,
     recipe: agent.ShopContext,
@@ -90,6 +102,7 @@ def start_run(
         location_id=settings.kroger_store["location_id"],
         shopping_preference=settings.shopping_preference,
         excluded=list(settings.always_exclude_ingredients or []),
+        allergies=list(settings.allergies or []),
         budget=agent.CallBudget(),
     )
     run_id = store.create(user_id, context, ingredients, modality)
@@ -123,7 +136,9 @@ def retry_item(user_id: str, run_id: str, pos: int, version: int, note: str) -> 
     ticket, saved = store.start_retry(user_id, run_id, pos, version)
     item = run.items[pos]
     retries = (item.result or {}).get("retries", 0) + 1
-    context = replace(run.context, budget=agent.CallBudget(RETRY_BUDGET))
+    context = replace(
+        current_context(user_id, run), budget=agent.CallBudget(RETRY_BUDGET)
+    )
 
     def search() -> Any:
         graph = agent.build_agent(model, context, InMemorySaver())
@@ -176,6 +191,17 @@ def _what_changed(item: Item, now: KrogerProduct, modality: Modality) -> str | N
     return None
 
 
+def _new_allergens(
+    item: Item, now: KrogerProduct, known: list[str], current: list[str]
+) -> str | None:
+    """An allergen the person could not have been warned about when approving."""
+    shown = item.product
+    warned = allergen_hits(f"{shown.brand} {shown.name}", known) if shown else []
+    hits = allergen_hits(f"{now.brand} {now.name}", current)
+    fresh = [label for label in hits if label not in warned]
+    return f"It may contain your allergen: {', '.join(fresh)}." if fresh else None
+
+
 def add_approved(user_id: str, run_id: str) -> AddOutcome:
     """Send exactly the approved items to Kroger, at most once."""
     store = get_run_store()
@@ -183,6 +209,7 @@ def add_approved(user_id: str, run_id: str) -> AddOutcome:
     # Before claiming, so a sign-in problem leaves everything untouched.
     token = kroger_account.user_access_token(user_id)
 
+    allergies = current_context(user_id, run).allergies
     claimed = store.claim_approved(user_id, run_id)
     if not claimed:
         raise Conflict("There are no approved items to add.")
@@ -196,7 +223,9 @@ def add_approved(user_id: str, run_id: str) -> AddOutcome:
         }
         for item in claimed:
             now = current[item.upc or ""]
-            why = _what_changed(item, now, run.modality)
+            why = _new_allergens(
+                item, now, run.context.allergies, allergies
+            ) or _what_changed(item, now, run.modality)
             if why:
                 changed.append((item, now, why))
         back = {item.pos for item, _, _ in changed}
@@ -204,6 +233,9 @@ def add_approved(user_id: str, run_id: str) -> AddOutcome:
         lines = cart_items(ready, run.modality)
         for item, now, why in changed:
             store.send_back(run_id, item, now, why)
+        # Only now: items sent back above have been warned about these.
+        if allergies != run.context.allergies:
+            store.set_allergies(run_id, allergies)
     except Exception:
         # Nothing has been sent yet. Items already sent back are left pending,
         # because settle only touches rows that are still claimed.
@@ -213,7 +245,7 @@ def add_approved(user_id: str, run_id: str) -> AddOutcome:
     if not ready:
         return AddOutcome(
             sent_back=len(changed),
-            message="Nothing was added: prices or stock changed. Please review.",
+            message="Nothing was added: some details changed. Please review.",
         )
 
     try:
