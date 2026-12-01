@@ -97,7 +97,9 @@ def start_run(
     def queue(pos: int, ingredient: Ingredient) -> None:
         def search() -> Any:
             graph = agent.build_agent(model, context, InMemorySaver())
-            result = agent.start(graph, _THREAD, ingredient)
+            result = agent.start(
+                graph, _THREAD, ingredient, preference=context.shopping_preference
+            )
             return result, agent.snapshot(graph, _THREAD)
 
         def work() -> None:
@@ -129,7 +131,9 @@ def retry_item(user_id: str, run_id: str, pos: int, version: int, note: str) -> 
             agent.restore(graph, _THREAD, saved)
             result = agent.retry(graph, _THREAD, note)
         else:
-            result = agent.start(graph, _THREAD, item.ingredient, note)
+            result = agent.start(
+                graph, _THREAD, item.ingredient, note, context.shopping_preference
+            )
         return result, agent.snapshot(graph, _THREAD)
 
     _submit(lambda: _work(run_id, pos, ticket, retries, search))

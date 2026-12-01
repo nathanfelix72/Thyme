@@ -443,7 +443,8 @@ class Scripted:
         return self.replies.pop(0)
 
 
-def test_paused_agent_resumes_after_restart(store, path, monkeypatch):
+@pytest.mark.parametrize("old", [False, True])
+def test_paused_agent_resumes_after_restart(store, path, monkeypatch, old):
     """Save to disk, rebuild everything, and retry with the old memory intact."""
     searches = []
 
@@ -475,6 +476,9 @@ def test_paused_agent_resumes_after_restart(store, path, monkeypatch):
     again = RunStore(path)
     version = again.get(ME, run).items[0].version
     ticket, saved = again.start_retry(ME, run, 0, version)
+    if old:  # saved before these existed
+        for key in ("ingredient", "need", "nudged"):
+            del saved[key]
     second = Scripted(propose(B, 3))
     graph = shop.build_agent(second, again.get(ME, run).context, InMemorySaver())
     shop.restore(graph, "y", saved)

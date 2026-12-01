@@ -4071,6 +4071,25 @@ h1 {
   font-weight: 700;
 }
 
+.order-confidence {
+  justify-self: start;
+  align-self: flex-start;
+  width: fit-content;
+  padding: 0.1rem 0.5rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.order-confidence.is-high {
+  color: var(--leaf-deep);
+}
+
+.order-confidence.is-low {
+  color: #7a2e22;
+}
+
 .order-warning {
   font-size: 0.86rem;
   font-weight: 600;

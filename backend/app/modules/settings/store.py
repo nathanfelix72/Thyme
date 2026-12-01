@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, get_args
 
 from cryptography.fernet import Fernet, InvalidToken
 
@@ -57,7 +57,7 @@ def _normalize_units(raw: object) -> Units:
 
 
 def _normalize_preference(raw: object) -> ShoppingPreference:
-    if raw in ("cheapest", "name_brand", "store_brand"):
+    if raw in get_args(ShoppingPreference):
         return raw
     return "cheapest"
 

@@ -12,7 +12,11 @@ import {
 } from "../lib/theme";
 
 type Units = "us" | "metric";
-type ShoppingPreference = "cheapest" | "name_brand" | "store_brand";
+type ShoppingPreference =
+  | "cheapest"
+  | "best_deal"
+  | "name_brand"
+  | "store_brand";
 
 type AllergenOption = { id: string; label: string };
 
@@ -280,12 +284,16 @@ export function Profile() {
                   })
                 }
               >
-                <option value="cheapest">Cheapest</option>
+                <option value="cheapest">Cheapest (lowest total)</option>
+                <option value="best_deal">
+                  Best deal (lowest price per unit)
+                </option>
                 <option value="name_brand">Prefer name brand</option>
                 <option value="store_brand">Prefer off brand (store brand)</option>
               </select>
               <span className="field-hint">
                 Which product Thyme should suggest first when ordering ingredients.
+                Best deal may suggest a bigger package that costs more today.
               </span>
             </label>
           </>

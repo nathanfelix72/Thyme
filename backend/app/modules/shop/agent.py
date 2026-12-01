@@ -29,24 +29,34 @@ from langchain_core.messages import (
 )
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, BeforeValidator, Field, ValidationError
 
 from app.modules.recipes.schemas import Ingredient
 from app.modules.settings.store import UserSettings
 from app.modules.shared import config
 from app.modules.shared.llm import build_chat_model
 from app.modules.shop import kroger_client
-from app.modules.shop.catalog import excluded_match, is_house_brand, unit_price
+from app.modules.shop.catalog import (
+    coverage,
+    excluded_match,
+    is_house_brand,
+    need_amount,
+    parse_quantity,
+    unit_cost,
+    unit_price,
+)
 from app.modules.shop.schemas import KrogerProduct
 
 logger = logging.getLogger(__name__)
 
 MAX_LOOKUPS = 8  # search / details / context / preferences calls per attempt
-MAX_TURNS = 12  # model replies per attempt
+MAX_TURNS = 14  # model replies per attempt
 MAX_SECONDS = 60.0
 MAX_RETRIES = 3  # times a user may send the agent back with a note
 MAX_NOTE = 300
 MAX_ALTERNATIVES = 5
+MAX_PACKAGES = 20
+NUDGE_SECONDS = 15.0  # time that must remain to ask for a better quantity
 
 SYSTEM_PROMPT = """\
 You shop for ONE recipe ingredient at the user's Kroger store.
@@ -55,6 +65,9 @@ Use the tools to find the product that best fits the recipe, then finish by \
 calling propose_match or report_no_match. A person reviews your choice before \
 anything is bought.
 
+- First call state_need: the food, the form, and how much the recipe uses. If \
+the ingredient has no amount, estimate one in the unit the store would sell it in. \
+Read the recipe first if you are unsure.
 - Search with short product words ("garlic", not "2 cloves garlic, minced"). If \
 results are empty or poor, search again with different words.
 - Match what the recipe needs: the right food, form (fresh, canned, dried) and \
@@ -63,11 +76,18 @@ enough of it. Check the recipe when the form or use is unclear.
 is cheaper; offer it as an alternative instead.
 - Among products that fit equally well, follow the user's shopping preference. \
 "cheapest" means the lowest total price (price x quantity) that covers what the \
-recipe needs, even if a bigger package has a better unit_price. Use unit_price \
-only to compare packages of similar size.
+recipe needs, even if a bigger package has a better unit_price. "best_deal" means \
+the lowest unit_price, comparing only prices in the same unit, even if the total \
+is higher. For best_deal, do not buy an impractical amount of something \
+perishable, and include the lowest-total option as an alternative. For other \
+preferences, use unit_price only to compare packages of similar size.
 - in_stock true means available, false means do not propose. null means unknown: \
 you may propose it, but never describe it as out of stock.
-- quantity is the number of packages to buy, usually 1.
+- quantity is the number of packages to buy, usually 1. Work it out from the \
+package size and the amount needed, and explain it in quantity_reason.
+- If a runner-up was close, say in tradeoff what the shopper gives up or gains. \
+Use alternative_notes to say how each alternative differs.
+- Be honest about confidence: "low" when you guessed the form, amount or use.
 - Offer 3 to 5 real alternatives when you have them: include a store brand, a \
 name brand, and a different variety or size.
 - Only propose UPCs returned by your searches.
@@ -78,6 +98,60 @@ name brand, and a different variety or size.
 
 
 # --- Tools. Docstrings and fields are what the model sees. ---
+
+
+def _short(limit: int) -> Any:
+    """Optional prose. Trimmed rather than refused, because it is only shown."""
+
+    def clean(value: Any) -> str:
+        return value.strip()[:limit] if isinstance(value, str) else ""
+
+    return BeforeValidator(clean)
+
+
+def _need_number(value: Any) -> float | None:
+    """Small models send "1/2" or 0. A bad amount means no amount."""
+    if isinstance(value, bool) or value is None:
+        return None
+    return parse_quantity(str(value))
+
+
+def _short_list(value: Any) -> list[str]:
+    rows = [value] if isinstance(value, str) else value
+    if not isinstance(rows, list):
+        return []
+    return [r.strip()[:80] for r in rows if isinstance(r, str) and r.strip()][:5]
+
+
+def _notes(value: Any) -> dict[str, str]:
+    if not isinstance(value, dict):
+        return {}
+    return {
+        str(upc): note.strip()[:160]
+        for upc, note in value.items()
+        if isinstance(note, str) and note.strip()
+    }
+
+
+class state_need(BaseModel):
+    """Start here: say what the recipe needs before looking at products."""
+
+    food: Annotated[str, _short(120)] = Field(description="Such as 'heavy cream'")
+    form: Annotated[str, _short(80)] = Field(
+        default="", description="Such as fresh, canned, dried, shredded"
+    )
+    amount: Annotated[float | None, BeforeValidator(_need_number)] = Field(
+        default=None, description="How much the recipe uses, as a number"
+    )
+    unit: Annotated[str, _short(20)] = Field(
+        default="", description="oz, lb, fl oz, cup, tbsp, tsp, ct, g or ml"
+    )
+    must_have: Annotated[list[str], BeforeValidator(_short_list)] = Field(
+        default_factory=list, description="Requirements, such as 'unsalted'"
+    )
+    uncertain: Annotated[str, _short(200)] = Field(
+        default="", description="One short sentence, only if something is unclear"
+    )
 
 
 class search_products(BaseModel):
@@ -104,12 +178,21 @@ class propose_match(BaseModel):
     """Finish: propose one product for the person to review."""
 
     upc: str
-    quantity: int = Field(ge=1, le=20, description="Packages to buy")
+    quantity: int = Field(ge=1, le=MAX_PACKAGES, description="Packages to buy")
     alternatives: list[str] = Field(
         default_factory=list, description="UPCs of 3 to 5 other suitable products"
     )
     reason: str = Field(description="One short sentence for the shopper")
     confidence: Literal["high", "medium", "low"]
+    quantity_reason: Annotated[str, _short(200)] = Field(
+        default="", description="Why this many packages, in one short sentence"
+    )
+    tradeoff: Annotated[str, _short(200)] = Field(
+        default="", description="What this pick gives up against the runner-up"
+    )
+    alternative_notes: Annotated[dict[str, str], BeforeValidator(_notes)] = Field(
+        default_factory=dict, description="Alternative UPC to how it differs"
+    )
 
 
 class report_no_match(BaseModel):
@@ -121,6 +204,7 @@ class report_no_match(BaseModel):
 TOOLS: dict[str, type[BaseModel]] = {
     tool.__name__: tool
     for tool in (
+        state_need,
         search_products,
         get_product_details,
         get_recipe_context,
@@ -169,6 +253,10 @@ class AgentState(TypedDict):
     trace: Annotated[list[dict[str, Any]], operator.add]
     seen: dict[str, dict[str, Any]]  # every product this agent was shown
     outcome: dict[str, Any] | None
+    # These three are missing from agents saved before they existed: use .get().
+    ingredient: dict[str, Any]
+    need: dict[str, Any] | None  # what the model said the recipe calls for
+    nudged: bool  # already asked once to buy enough
     lookups: int
     turns: int
     retries: int
@@ -179,12 +267,31 @@ class ToolRefused(Exception):
     """Sent back to the model as a tool error so it can correct itself."""
 
 
+class ShortQuantity(ToolRefused):
+    """Refused once only: the model may know better than the package math."""
+
+
 _STOPPED = "The agent ran out of time or steps. Choose a product or try again."
 
 
 def ingredient_text(ingredient: Ingredient) -> str:
     parts = (ingredient.quantity, ingredient.unit, ingredient.name)
     return " ".join(p for p in parts if p)
+
+
+def describe_coverage(
+    ingredient: Ingredient,
+    need: dict[str, Any] | None,
+    product: KrogerProduct,
+    quantity: int,
+) -> dict[str, Any] | None:
+    """Package math. An amount the recipe states beats the model's estimate."""
+    amount = need_amount(parse_quantity(ingredient.quantity), ingredient.unit)
+    estimate = amount is None
+    if amount is None and need:
+        amount = need_amount(need.get("amount"), need.get("unit"))
+    found = coverage(amount, product, quantity)
+    return {**found, "estimate": estimate} if found else None
 
 
 def model_for(settings: UserSettings) -> Any:
@@ -276,7 +383,12 @@ def _run_lookup(
 
 
 def _accept_proposal(
-    args: propose_match, ctx: ShopContext, seen: dict[str, dict[str, Any]]
+    args: propose_match,
+    ctx: ShopContext,
+    seen: dict[str, dict[str, Any]],
+    ingredient: Ingredient,
+    need: dict[str, Any] | None,
+    may_nudge: bool,
 ) -> dict[str, Any]:
     """Turn a proposal into an outcome, or refuse it. Facts come from Kroger."""
     unknown = [u for u in (args.upc, *args.alternatives) if u not in seen]
@@ -304,20 +416,61 @@ def _accept_proposal(
         for upc in dict.fromkeys(args.alternatives)
         if upc != args.upc
     ]
+    others = [p for p in others if not problem(p)][:MAX_ALTERNATIVES]
+
+    covered = describe_coverage(ingredient, need, pick, args.quantity)
+    if covered and not covered["enough"] and may_nudge:
+        packages = covered["packages_needed"]
+        if packages <= MAX_PACKAGES:
+            raise ShortQuantity(
+                f"{args.quantity} of {pick.name} is {covered['have']}, but the "
+                f"recipe needs {covered['need']}: {packages} packages. Fix the "
+                "quantity or product, or propose the same again if it is right."
+            )
     return {
         "status": "proposed",
         "product": pick.model_dump(),
         "quantity": args.quantity,
-        "alternatives": [p.model_dump() for p in others if not problem(p)][
-            :MAX_ALTERNATIVES
-        ],
+        "alternatives": [p.model_dump() for p in others],
         "reason": args.reason.strip()[:300],
         "confidence": args.confidence,
+        "need": need,
+        "coverage": covered,
+        "quantity_reason": args.quantity_reason,
+        "tradeoff": args.tradeoff,
+        "alternative_notes": {
+            p.upc: args.alternative_notes[p.upc]
+            for p in others
+            if p.upc in args.alternative_notes
+        },
+        "better_deal": _better_deal(ctx, pick, others),
     }
 
 
+def _better_deal(
+    ctx: ShopContext, pick: KrogerProduct, others: list[KrogerProduct]
+) -> str:
+    """A fact to show, not a refusal: code cannot judge which product fits."""
+    mine = unit_cost(pick)
+    if ctx.shopping_preference != "best_deal" or mine is None:
+        return ""
+    costs = [(unit_cost(p), p) for p in others]
+    cheaper = [(cost[1], p) for cost, p in costs if cost and cost[0] == mine[0]]
+    if not cheaper:
+        return ""
+    cost, best = min(cheaper, key=lambda pair: pair[0])
+    # Too small a difference to see in the displayed price.
+    if cost >= mine[1] - 0.0005:
+        return ""
+    return f"{best.name} costs less per unit: {unit_price(best)}."
+
+
 def _stopped(
-    status: str, reason: str, ctx: ShopContext, seen: dict[str, dict[str, Any]]
+    status: str,
+    reason: str,
+    ctx: ShopContext,
+    seen: dict[str, dict[str, Any]],
+    need: dict[str, Any] | None,
 ) -> dict[str, Any]:
     """Ended without a pick. Offers what was found, but chooses nothing."""
     found = [
@@ -334,6 +487,12 @@ def _stopped(
         "alternatives": found[:MAX_ALTERNATIVES],
         "reason": reason,
         "confidence": None,
+        "need": need,
+        "coverage": None,
+        "quantity_reason": "",
+        "tradeoff": "",
+        "alternative_notes": {},
+        "better_deal": "",
     }
 
 
@@ -342,19 +501,20 @@ def _stopped(
 
 def build_agent(model: Any, ctx: ShopContext, checkpointer: Any) -> Any:
     def agent(state: AgentState) -> dict[str, Any]:
+        need = state.get("need")
         left = MAX_SECONDS - (time.time() - state["started"])
         if left <= 0 or state["turns"] >= MAX_TURNS:
-            return {"outcome": _stopped("needs_choice", _STOPPED, ctx, state["seen"])}
+            return {"outcome": _stopped("needs_choice", _STOPPED, ctx, state["seen"], need)}
         prompt = [SystemMessage(SYSTEM_PROMPT), *state["messages"]]
         try:
             reply = _invoke_within(model, prompt, left)
         except TimeoutError:
-            return {"outcome": _stopped("needs_choice", _STOPPED, ctx, state["seen"])}
+            return {"outcome": _stopped("needs_choice", _STOPPED, ctx, state["seen"], need)}
         except Exception as exc:  # noqa: BLE001 — provider errors vary by SDK
             # The type only: provider messages can echo keys and prompts.
             logger.warning("shop agent model call failed: %s", type(exc).__name__)
             reason = "The AI model could not be reached. Check AI settings."
-            return {"outcome": _stopped("failed", reason, ctx, state["seen"])}
+            return {"outcome": _stopped("failed", reason, ctx, state["seen"], need)}
         return {"messages": [reply], "turns": state["turns"] + 1}
 
     def tools(state: AgentState) -> dict[str, Any]:
@@ -362,6 +522,15 @@ def build_agent(model: Any, ctx: ShopContext, checkpointer: Any) -> Any:
         seen = dict(state["seen"])
         lookups = state["lookups"]
         outcome: dict[str, Any] | None = None
+        ingredient = Ingredient(**(state.get("ingredient") or {"name": ""}))
+        need = state.get("need")
+        nudged = bool(state.get("nudged"))
+        # Only ask for a better quantity if the model has room left to answer.
+        may_nudge = (
+            not nudged
+            and state["turns"] < MAX_TURNS
+            and time.time() - state["started"] < MAX_SECONDS - NUDGE_SECONDS
+        )
         messages: list[AnyMessage] = []
         trace: list[dict[str, Any]] = []
 
@@ -398,12 +567,17 @@ def build_agent(model: Any, ctx: ShopContext, checkpointer: Any) -> Any:
                     raise ToolRefused("There is no such tool.")
                 args = schema.model_validate(call["args"])
                 if isinstance(args, propose_match):
-                    outcome = _accept_proposal(args, ctx, seen)
+                    outcome = _accept_proposal(
+                        args, ctx, seen, ingredient, need, may_nudge
+                    )
                     respond(call, "Sent to the person for review.")
                 elif isinstance(args, report_no_match):
                     reason = args.reason.strip()[:300]
-                    outcome = _stopped("no_match", reason, ctx, seen)
+                    outcome = _stopped("no_match", reason, ctx, seen, need)
                     respond(call, "Reported.")
+                elif isinstance(args, state_need):
+                    need = args.model_dump()
+                    respond(call, "Noted. Now search.")
                 elif lookups >= MAX_LOOKUPS:
                     raise ToolRefused(
                         "No lookups left. Call propose_match or report_no_match now."
@@ -417,6 +591,7 @@ def build_agent(model: Any, ctx: ShopContext, checkpointer: Any) -> Any:
                 )
                 respond(call, f"Invalid arguments. {problems}"[:400], error=True)
             except ToolRefused as exc:
+                nudged = nudged or isinstance(exc, ShortQuantity)
                 respond(call, str(exc), error=True)
 
         for call in reply.invalid_tool_calls:
@@ -433,6 +608,8 @@ def build_agent(model: Any, ctx: ShopContext, checkpointer: Any) -> Any:
             "messages": messages,
             "trace": trace,
             "seen": seen,
+            "need": need,
+            "nudged": nudged,
             "lookups": lookups,
             "outcome": outcome,
         }
@@ -452,6 +629,7 @@ def build_agent(model: Any, ctx: ShopContext, checkpointer: Any) -> Any:
             ],
             "trace": [{"tool": "human_feedback", "args": {"note": note}}],
             "outcome": None,
+            "nudged": False,
             "lookups": 0,
             "turns": 0,
             "retries": state["retries"] + 1,
@@ -487,10 +665,16 @@ def _result(graph: Any, thread_id: str) -> dict[str, Any]:
 
 
 def start(
-    graph: Any, thread_id: str, ingredient: Ingredient, note: str = ""
+    graph: Any,
+    thread_id: str,
+    ingredient: Ingredient,
+    note: str = "",
+    preference: str = "",
 ) -> dict[str, Any]:
     """Run until the agent has something for the person to review."""
     request = f"Ingredient to buy: {ingredient_text(ingredient)[:300]}"
+    if preference:
+        request += f"\nShopping preference: {preference}"
     if note.strip():
         request += f"\nThe person asked: {note.strip()[:MAX_NOTE]}"
     graph.invoke(
@@ -499,6 +683,9 @@ def start(
             "trace": [],
             "seen": {},
             "outcome": None,
+            "ingredient": ingredient.model_dump(),
+            "need": None,
+            "nudged": False,
             "lookups": 0,
             "turns": 0,
             "retries": 0,

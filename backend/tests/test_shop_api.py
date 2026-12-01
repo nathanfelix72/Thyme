@@ -539,3 +539,58 @@ def test_recheck_uses_the_store_the_run_was_made_for(world):
     get_store().save(settings)
     add(world, run)
     assert set(world.locations) == {"S1"}
+
+
+# --- the agent's reasoning ---
+
+EXPLAINED = {
+    "confidence": "low",
+    "need": {"food": "cream", "amount": 2.0, "unit": "cup"},
+    "quantity_reason": "One pint is enough.",
+    "tradeoff": "Costs more.",
+    "better_deal": "P2 costs less.",
+    "alternative_notes": {B: "Bigger."},
+}
+
+
+def test_reasoning_is_shown_and_hidden_after_a_swap(world, monkeypatch):
+    real = agent.start
+    monkeypatch.setattr(agent, "start", lambda *a, **k: {**real(*a, **k), **EXPLAINED})
+    run = begin(world)
+    item = fetch(world, run).json()["items"][0]
+    for key in EXPLAINED.keys() - {"need"}:
+        assert item[key] == EXPLAINED[key]
+    assert item["need"]["food"] == "cream"
+
+    item = act(world, run, "change", upc=A, quantity=2).json()["items"][0]
+    assert (item["quantity_reason"], item["tradeoff"]) == ("", "Costs more.")
+
+    item = act(world, run, "change", upc=B, quantity=1).json()["items"][0]
+    assert item["confidence"] is None
+    assert (item["tradeoff"], item["better_deal"]) == ("", "")
+    assert item["alternative_notes"] == {}
+    assert item["need"]["food"] == "cream"  # about the ingredient, not the pick
+
+
+def test_coverage_follows_the_chosen_quantity(world):
+    body = [{"name": "cream", "quantity": "4", "unit": "cups"}]
+    run = begin(world, ingredients=body)
+    cover = fetch(world, run).json()["items"][0]["coverage"]
+    assert (cover["enough"], cover["packages_needed"]) == (False, 2)
+    run = act(world, run, "change", upc=A, quantity=2).json()
+    cover = run["items"][0]["coverage"]
+    assert (cover["enough"], cover["total_price"]) == (True, 8.0)
+
+
+def test_results_saved_before_reasoning_existed_still_load(world, monkeypatch):
+    real = agent.start
+    old = ("status", "product", "quantity", "alternatives", "reason", "trace")
+
+    def start(*a, **k):
+        result = real(*a, **k)
+        return {key: result[key] for key in old}
+
+    monkeypatch.setattr(agent, "start", start)
+    item = fetch(world, begin(world)).json()["items"][0]
+    assert item["product"]["upc"] == A
+    assert (item["need"], item["confidence"]) == (None, None)

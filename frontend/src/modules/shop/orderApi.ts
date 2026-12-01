@@ -24,6 +24,25 @@ export type ItemStatus =
   | "added"
   | "unknown";
 
+export type Coverage = {
+  enough: boolean;
+  packages_needed: number;
+  share: number;
+  total_price: number | null;
+  need: string;
+  have: string;
+  estimate: boolean;
+};
+
+export type Need = {
+  food: string;
+  form: string;
+  amount: number | null;
+  unit: string;
+  must_have: string[];
+  uncertain: string;
+};
+
 export type OrderItem = {
   pos: number;
   ingredient: string;
@@ -36,6 +55,13 @@ export type OrderItem = {
   quantity: number;
   alternatives: Product[];
   retries_left: number;
+  need: Need | null;
+  coverage: Coverage | null;
+  confidence: "high" | "medium" | "low" | null;
+  quantity_reason: string;
+  tradeoff: string;
+  better_deal: string;
+  alternative_notes: Record<string, string>;
   steps: { tool: string; detail: string; error: boolean }[];
 };
 

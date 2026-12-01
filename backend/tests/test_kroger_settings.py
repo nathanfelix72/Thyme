@@ -169,7 +169,7 @@ def test_store_is_per_user(kroger):
 def test_preference_roundtrip_preserves_store(kroger):
     kroger.put(f"{BASE}/store", json={"location_id": "01400390"})
     assert kroger.get("/api/settings").json()["shopping_preference"] == "cheapest"
-    for value in ("name_brand", "store_brand"):
+    for value in ("best_deal", "name_brand", "store_brand"):
         kroger.put("/api/settings", json={"shopping_preference": value})
         assert kroger.get("/api/settings").json()["shopping_preference"] == value
     bad = kroger.put("/api/settings", json={"shopping_preference": "x"})

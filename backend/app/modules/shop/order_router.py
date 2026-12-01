@@ -12,7 +12,13 @@ from pydantic import BaseModel, Field, StringConstraints
 from app.modules.recipes.schemas import Ingredient
 from app.modules.shared.auth import get_current_user_id
 from app.modules.shop import orders
-from app.modules.shop.agent import MAX_NOTE, MAX_RETRIES, ShopContext, ingredient_text
+from app.modules.shop.agent import (
+    MAX_NOTE,
+    MAX_RETRIES,
+    ShopContext,
+    describe_coverage,
+    ingredient_text,
+)
 from app.modules.shop.catalog import excluded_match, is_house_brand, unit_price
 from app.modules.shop.kroger_client import KrogerAuthError, KrogerError
 from app.modules.shop.runs import (
@@ -100,6 +106,27 @@ class StepView(BaseModel):
     error: bool = False
 
 
+class CoverageView(BaseModel):
+    """Package math done in code, for the product and quantity on screen."""
+
+    enough: bool
+    packages_needed: int
+    share: float
+    total_price: float | None = None
+    need: str
+    have: str
+    estimate: bool  # the agent's amount, because the recipe's was unusable
+
+
+class NeedView(BaseModel):
+    food: str = ""
+    form: str = ""
+    amount: float | None = None
+    unit: str = ""
+    must_have: list[str] = Field(default_factory=list)
+    uncertain: str = ""
+
+
 class ItemView(BaseModel):
     pos: int
     ingredient: str
@@ -113,6 +140,14 @@ class ItemView(BaseModel):
     alternatives: list[ProductView] = Field(default_factory=list)
     retries_left: int = MAX_RETRIES
     steps: list[StepView] = Field(default_factory=list)
+    need: NeedView | None = None
+    coverage: CoverageView | None = None
+    # About the agent's own pick, so empty once the person chooses another.
+    confidence: str | None = None
+    quantity_reason: str = ""
+    tradeoff: str = ""
+    better_deal: str = ""
+    alternative_notes: dict[str, str] = Field(default_factory=dict)
 
 
 class RunView(BaseModel):
@@ -148,6 +183,8 @@ def _product(product: KrogerProduct, excluded: list[str]) -> ProductView:
 def _step(entry: dict[str, Any]) -> StepView:
     args = entry.get("args") or {}
     detail = args.get("term") or args.get("note") or args.get("reason") or ""
+    if entry.get("tool") == "state_need":
+        detail = args.get("food") or ""
     if entry.get("error"):
         detail = entry.get("result") or ""
     return StepView(
@@ -163,7 +200,16 @@ def _item(item: Item, excluded: list[str]) -> ItemView:
     upcs = dict.fromkeys(p["upc"] for p in suggested if p)
     # The reason is about the agent's own pick, so hide it beside another product.
     picked = (result.get("product") or {}).get("upc")
-    reason = result.get("reason") or "" if item.upc in (None, picked) else ""
+    own = item.upc in (None, picked)
+    reason = result.get("reason") or "" if own else ""
+    need = result.get("need")
+    covered = (
+        describe_coverage(item.ingredient, need, item.product, item.quantity)
+        if item.product
+        else None
+    )
+    # It explains one number, so it is stale once that number changes.
+    same_quantity = own and item.quantity == result.get("quantity")
     return ItemView(
         pos=item.pos,
         ingredient=ingredient_text(item.ingredient),
@@ -181,6 +227,13 @@ def _item(item: Item, excluded: list[str]) -> ItemView:
         ],
         retries_left=max(0, MAX_RETRIES - result.get("retries", 0)),
         steps=[_step(entry) for entry in result.get("trace", [])],
+        need=NeedView(**need) if need else None,
+        coverage=CoverageView(**covered) if covered else None,
+        confidence=result.get("confidence") if own else None,
+        quantity_reason=result.get("quantity_reason", "") if same_quantity else "",
+        tradeoff=result.get("tradeoff", "") if own else "",
+        better_deal=result.get("better_deal", "") if own else "",
+        alternative_notes=result.get("alternative_notes", {}) if own else {},
     )
 
 

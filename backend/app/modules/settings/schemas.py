@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 Provider = Literal["ollama", "openai", "anthropic"]
 Theme = Literal["light", "dark", "system"]
 Units = Literal["us", "metric"]
-ShoppingPreference = Literal["cheapest", "name_brand", "store_brand"]
+ShoppingPreference = Literal["cheapest", "best_deal", "name_brand", "store_brand"]
 
 LlmTask = Literal[
     "web_clean",

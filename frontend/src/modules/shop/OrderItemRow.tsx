@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { money, shopRequest } from "./orderApi";
-import type { ItemStatus, OrderItem, Product } from "./orderApi";
+import type { ItemStatus, Need, OrderItem, Product } from "./orderApi";
 
 type Props = {
   runId: string;
@@ -24,6 +24,7 @@ const STATUS_LABEL: Record<ItemStatus, string> = {
 };
 
 const TOOL_LABEL: Record<string, string> = {
+  state_need: "Worked out what the recipe needs",
   search_products: "Searched",
   get_product_details: "Checked a product",
   get_recipe_context: "Read the recipe",
@@ -32,6 +33,74 @@ const TOOL_LABEL: Record<string, string> = {
   report_no_match: "Found no match",
   human_feedback: "You asked",
 };
+
+function needText(need: Need): string {
+  const amount =
+    need.amount != null ? `${need.amount} ${need.unit}`.trim() : "";
+  return [amount, need.food, need.form, ...need.must_have]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** The agent's reasoning, beside package math that Thyme worked out itself. */
+function Reasoning({ item }: { item: OrderItem }) {
+  const { need, coverage, product } = item;
+  return (
+    <>
+      {item.confidence ? (
+        <span className={`order-confidence is-${item.confidence}`}>
+          {item.confidence} confidence
+        </span>
+      ) : null}
+      {item.reason ? (
+        <p className="order-reason">
+          <span>Agent:</span> {item.reason}
+        </p>
+      ) : null}
+      {item.confidence === "low" ? (
+        <p className="order-warning">
+          The agent isn’t sure about this one, so check it carefully.
+        </p>
+      ) : null}
+      {need ? (
+        <p className="order-facts">
+          Agent’s read of the recipe: {needText(need)}
+        </p>
+      ) : null}
+      {need?.uncertain ? (
+        <p className="order-facts">Unsure: {need.uncertain}</p>
+      ) : null}
+      {product && coverage ? (
+        <p className={coverage.enough ? "order-facts" : "order-warning"}>
+          {item.quantity} × {product.size} is {coverage.have};{" "}
+          {coverage.estimate ? "the agent estimates you need" : "you need"}{" "}
+          {coverage.need}
+          {coverage.enough
+            ? ""
+            : `, which takes ${coverage.packages_needed} packages`}
+          .
+          {coverage.total_price != null
+            ? ` Total ${money(coverage.total_price)}.`
+            : ""}
+        </p>
+      ) : null}
+      {product && !coverage ? (
+        <p className="order-facts">
+          Couldn’t verify the amount, so check the quantity.
+        </p>
+      ) : null}
+      {item.quantity_reason ? (
+        <p className="order-facts">Quantity: {item.quantity_reason}</p>
+      ) : null}
+      {item.tradeoff ? (
+        <p className="order-facts">Tradeoff: {item.tradeoff}</p>
+      ) : null}
+      {item.better_deal ? (
+        <p className="order-facts">{item.better_deal}</p>
+      ) : null}
+    </>
+  );
+}
 
 function ProductFacts({ product }: { product: Product }) {
   const facts = [
@@ -115,10 +184,8 @@ export function OrderItemRow({ runId, item, busy, onAct, onError }: Props) {
 
       {item.note ? <p className="order-warning">{item.note}</p> : null}
       {item.product ? <ProductFacts product={item.product} /> : null}
-      {item.reason && !["queued", "searching"].includes(item.status) ? (
-        <p className="order-reason">
-          <span>Agent:</span> {item.reason}
-        </p>
+      {!["queued", "searching"].includes(item.status) ? (
+        <Reasoning item={item} />
       ) : null}
       {item.status === "unknown" ? (
         <p className="order-warning">
@@ -197,7 +264,14 @@ export function OrderItemRow({ runId, item, busy, onAct, onError }: Props) {
             <ul className="order-choices">
               {choices.map((product) => (
                 <li key={product.upc}>
-                  <ProductFacts product={product} />
+                  <div>
+                    <ProductFacts product={product} />
+                    {item.alternative_notes[product.upc] ? (
+                      <p className="order-facts">
+                        {item.alternative_notes[product.upc]}
+                      </p>
+                    ) : null}
+                  </div>
                   <button
                     type="button"
                     className="drawer-action-btn"
