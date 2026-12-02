@@ -21,6 +21,7 @@ from app.modules.shop.schemas import (
     MealPlanRequest,
     MealShortlist,
     PlanOptions,
+    ReviseRequest,
     SaleMatches,
     WeeklyAd,
 )
@@ -91,9 +92,28 @@ def plan_debate(
         )
     req, shortlist = found
     try:
-        return meal_debate.start(user_id, req, shortlist, sale_match.user_recipes(user_id))
+        return meal_debate.start(
+            user_id, req, shortlist, sale_match.user_recipes(user_id), body.request
+        )
     except meal_debate.AlreadyPlanning as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/plan/debate/{debate_id}/revise", response_model=MealDebate)
+def plan_revise(
+    debate_id: str, body: ReviseRequest, user_id: str = Depends(get_current_user_id)
+) -> MealDebate:
+    """Send a finished plan back to the planner with a change to make
+    ("swap Thursday for something with chicken"); poll for the result."""
+    try:
+        found = meal_debate.revise(user_id, debate_id, body.message)
+    except meal_debate.AlreadyPlanning as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if found is None:
+        raise HTTPException(status_code=404, detail="That plan has expired. Start again.")
+    return found
 
 
 @router.get("/plan/debate/{debate_id}", response_model=MealDebate)

@@ -331,6 +331,19 @@ class DebateRequest(BaseModel):
     """Plan from a shortlist the person was shown (MealShortlist.shortlist_id)."""
 
     shortlist_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    # "Anything else this week?": the person's own words, for the agent.
+    request: str = Field(default="", max_length=500)
+
+
+class ReviseRequest(BaseModel):
+    """Send a finished plan back to the planner with a change to make."""
+
+    message: str = Field(min_length=1, max_length=500)
+
+
+class ChatTurn(BaseModel):
+    role: Literal["person", "planner"]
+    text: str
 
 
 class PlannedMeal(BaseModel):
@@ -360,8 +373,10 @@ class MealDebate(BaseModel):
     plan: list[PlannedMeal] = Field(default_factory=list)
     summary: str = ""
     trade_offs: list[str] = Field(default_factory=list)
-    # The planner's first plan and the final one, scored by code.
+    # The app's optimized plan and the current one, scored by code.
     draft_score: PlanScore | None = None
     score: PlanScore | None = None
+    # What the person asked for and what the planner answered, in order.
+    chat: list[ChatTurn] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
     cost: float = 0.0  # dollars, estimated from the tokens used

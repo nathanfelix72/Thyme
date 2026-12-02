@@ -61,6 +61,8 @@ type Debate = {
   // Code's scores for the app's optimized plan and the reviewed one.
   draft_score: PlanScore | null;
   score: PlanScore | null;
+  // What the person asked for and what the planner answered, in order.
+  chat: { role: "person" | "planner"; text: string }[];
   plan: PlannedMeal[];
   summary: string;
   trade_offs: string[];
@@ -111,6 +113,8 @@ export function ChooseRecipes() {
   const [leftovers, setLeftovers] = useState(0);
   const [priorities, setPriorities] = useState<string[]>(["", "", ""]);
   const [fixed, setFixed] = useState<FixedMeal[]>([]);
+  // "Anything else this week?", sent to the planner with the plan.
+  const [request, setRequest] = useState("");
   const [recipes, setRecipes] = useState<RecipeName[]>([]);
   const [result, setResult] = useState<Shortlist | null>(null);
   // The form that produced `result`, to notice when it has changed since.
@@ -210,7 +214,10 @@ export function ChooseRecipes() {
     try {
       const res = await apiFetch("/api/shop/plan/debate", {
         method: "POST",
-        body: JSON.stringify({ shortlist_id: result.shortlist_id }),
+        body: JSON.stringify({
+          shortlist_id: result.shortlist_id,
+          request: request.trim(),
+        }),
       });
       const body = await res.json().catch(() => null);
       if (!res.ok) {
@@ -226,6 +233,32 @@ export function ChooseRecipes() {
       setError("Could not reach Thyme. Check your connection and try again.");
     } finally {
       setStarting(false);
+    }
+  }
+
+  /** Send the finished plan back to the planner with a change to make. */
+  async function revise(message: string): Promise<boolean> {
+    if (!debate) return false;
+    setError(null);
+    try {
+      const res = await apiFetch(
+        `/api/shop/plan/debate/${debate.debate_id}/revise`,
+        { method: "POST", body: JSON.stringify({ message }) },
+      );
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(
+          typeof body?.detail === "string"
+            ? body.detail
+            : "Could not send that to the planner.",
+        );
+        return false;
+      }
+      setDebate(body as Debate);
+      return true;
+    } catch {
+      setError("Could not reach Thyme. Check your connection and try again.");
+      return false;
     }
   }
 
@@ -430,6 +463,17 @@ export function ChooseRecipes() {
             </button>
           </div>
 
+          <label className="choose-field choose-request">
+            <span>Anything else this week? (optional)</span>
+            <textarea
+              value={request}
+              maxLength={500}
+              rows={2}
+              placeholder="Something light on Tuesday. No fish. Use up the spinach."
+              onChange={(e) => setRequest(e.target.value)}
+            />
+          </label>
+
           {stale ? (
             <p className="choose-error" role="status">
               You changed your choices since finding these recipes. Find
@@ -445,7 +489,7 @@ export function ChooseRecipes() {
             </ul>
           ) : null}
 
-          {debate ? <DebateView debate={debate} /> : null}
+          {debate ? <DebateView debate={debate} onRevise={revise} /> : null}
 
           <details className="choose-details">
             <summary>See the shortlist</summary>
@@ -730,7 +774,15 @@ function ScoreCard({
   );
 }
 
-function DebateView({ debate }: { debate: Debate }) {
+function DebateView({
+  debate,
+  onRevise,
+}: {
+  debate: Debate;
+  onRevise: (message: string) => Promise<boolean>;
+}) {
+  const [message, setMessage] = useState("");
+  const [sending, setSending] = useState(false);
   if (debate.status === "running") {
     const step = debate.steps.some((s) => s.tool === "optimize") ? 1 : 0;
     return (
@@ -772,6 +824,11 @@ function DebateView({ debate }: { debate: Debate }) {
   return (
     <section className="choose-plan">
       <h2>Your meals</h2>
+      {debate.error ? (
+        <p className="choose-error" role="alert">
+          {debate.error} Your plan is unchanged.
+        </p>
+      ) : null}
       {debate.summary ? (
         <p className="choose-plan__summary">{debate.summary}</p>
       ) : null}
@@ -830,6 +887,51 @@ function DebateView({ debate }: { debate: Debate }) {
           ))}
         </ul>
       ) : null}
+
+      <section className="choose-chat">
+        <h3>Change something</h3>
+        {debate.chat.length ? (
+          <ol className="choose-chat__turns">
+            {debate.chat.map((turn, n) => (
+              <li key={n} className={`choose-chat__${turn.role}`}>
+                <strong>{turn.role === "person" ? "You" : "Planner"}:</strong>{" "}
+                {turn.text}
+              </li>
+            ))}
+          </ol>
+        ) : null}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const text = message.trim();
+            if (!text || sending) return;
+            setSending(true);
+            void onRevise(text)
+              .then((ok) => {
+                if (ok) setMessage("");
+              })
+              .finally(() => setSending(false));
+          }}
+        >
+          <label className="choose-field">
+            <span>Tell the planner what to change</span>
+            <textarea
+              value={message}
+              maxLength={500}
+              rows={2}
+              placeholder="Swap Thursday for something with chicken"
+              onChange={(e) => setMessage(e.target.value)}
+            />
+          </label>
+          <button
+            type="submit"
+            className="choose-btn choose-btn--quiet"
+            disabled={sending || !message.trim()}
+          >
+            {sending ? "Sending…" : "Ask the planner"}
+          </button>
+        </form>
+      </section>
 
       <details className="choose-details">
         <summary>How the plan was made</summary>

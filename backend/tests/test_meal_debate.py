@@ -230,7 +230,7 @@ def test_the_agent_plans_with_its_tools(app, monkeypatch):
     # The agent is handed the app's plan, its scores, and the job of reviewing it.
     assert "The app has already found the plan that scores best" in first[1]["text"]
     assert "Day 1 breakfast: r1 Pancakes" in first[1]["text"]
-    assert "Your job is what the scores can't see" in first[1]["text"]
+    assert "review the plan for what the scores can't see" in first[1]["text"]
     assert "cache_control" not in first[0]  # not Claude: nothing to cache
     last = fake.seen[-1]
     assert [m.type for m in last[-2:]] == ["ai", "tool"]
@@ -484,3 +484,93 @@ def test_the_agent_hears_about_meals_being_made(app, monkeypatch):
     assert plan[(2, "dinner")] == "Taco Soup"
     task = fake.seen[0][0].content[1]["text"]
     assert "The person is already making these" in task and "Taco Soup" in task
+
+
+# --- the person's words: "Anything else this week?" and revising ---
+
+
+def _start(app, fake, monkeypatch, request=""):
+    from app.modules.shop import meal_debate
+
+    monkeypatch.setattr(meal_debate, "_planner_model", lambda _uid: (fake, None))
+    started = app.post("/api/shop/plan/debate",
+                       json={"shortlist_id": _shortlist_id(app), "request": request}, headers=ME)
+    assert started.status_code == 200, started.text
+    return started.json()["debate_id"]
+
+
+def _get(app, debate_id):
+    return app.get(f"/api/shop/plan/debate/{debate_id}", headers=ME).json()
+
+
+def test_the_persons_request_comes_first(app, monkeypatch):
+    fake = FakeAgent([[("finish", {"summary": "Kept fish out."})]])
+    debate = _get(app, _start(app, fake, monkeypatch, request="  No fish this week.  "))
+    task = fake.seen[0][0].content[1]["text"]
+    assert 'The person asked, in their own words: "No fish this week."' in task
+    assert "their words come before the priorities" in task
+    assert [s["tool"] for s in debate["steps"]] == ["optimize", "request", "finish"]
+    assert debate["steps"][1]["text"] == "You asked: No fish this week."
+    assert debate["chat"] == [{"role": "person", "text": "No fish this week."},
+                              {"role": "planner", "text": "Kept fish out."}]
+
+
+def test_a_plan_can_be_sent_back_with_a_change(app, monkeypatch):
+    fake = FakeAgent([
+        [("finish", {"summary": "A good week."})],
+        # The revision: Shepherds Pie on day 1, its leftovers on day 3.
+        [_plan(_meal(1, "breakfast", "r1"), _meal(1, "dinner", "r3"),
+               _meal(2, "dinner", "r2"), _meal(3, "dinner", "r3", left=1))],
+        [("finish", {"summary": "Shepherds Pie twice, as asked."})],
+    ])
+    debate_id = _start(app, fake, monkeypatch)
+    first = _get(app, debate_id)
+    res = app.post(f"/api/shop/plan/debate/{debate_id}/revise",
+                   json={"message": "Make the pie and have it again later."}, headers=ME)
+    assert res.status_code == 200, res.text
+    debate = _get(app, debate_id)
+    assert debate["status"] == "done", debate
+    plan = {(p["day"], p["meal"]): p for p in debate["plan"]}
+    assert plan[(3, "dinner")]["leftovers_from_day"] == 1
+    assert plan[(1, "dinner")]["title"] == "Shepherds Pie"
+    assert debate["summary"] == "Shepherds Pie twice, as asked."
+    # The app's plan stays the baseline the scorecard compares against.
+    assert debate["draft_score"] == first["draft_score"]
+    assert [t["role"] for t in debate["chat"]] == ["planner", "person", "planner"]
+    task = fake.seen[1][0].content[1]["text"]
+    assert 'The person now asks: "Make the pie and have it again later."' in task
+    assert "- You: A good week." in task
+    assert "Day 1 dinner: r" in task  # the current plan, with ids
+    # The same facts open every run, so they're read from the cache.
+    assert fake.seen[1][0].content[0] == fake.seen[0][0].content[0]
+    assert [s["tool"] for s in debate["steps"]][-3:] == ["request", "set_plan", "finish"]
+
+
+def test_revising_is_refused_while_planning_and_for_others(app, monkeypatch):
+    from app.modules.shop import meal_debate
+
+    held = []
+    monkeypatch.setattr(meal_debate, "_spawn", held.append)
+    debate_id = _start(app, FakeAgent([]), monkeypatch)
+    res = app.post(f"/api/shop/plan/debate/{debate_id}/revise", json={"message": "x"},
+                   headers=ME)
+    assert res.status_code == 409
+    held[0]()  # the plan finishes
+    other = app.post(f"/api/shop/plan/debate/{debate_id}/revise", json={"message": "x"},
+                     headers=OTHER)
+    assert other.status_code == 404
+    assert app.post(f"/api/shop/plan/debate/{debate_id}/revise", json={"message": ""},
+                    headers=ME).status_code == 422
+
+
+def test_a_failed_revision_keeps_the_plan(app, monkeypatch):
+    fake = FakeAgent([[("finish", {"summary": "A good week."})],
+                      RuntimeError("down"), RuntimeError("down")])
+    debate_id = _start(app, fake, monkeypatch)
+    before = _get(app, debate_id)["plan"]
+    app.post(f"/api/shop/plan/debate/{debate_id}/revise", json={"message": "Less pasta."},
+             headers=ME)
+    debate = _get(app, debate_id)
+    assert debate["status"] == "done"
+    assert debate["error"] == "Planning stopped unexpectedly."
+    assert debate["plan"] == before
