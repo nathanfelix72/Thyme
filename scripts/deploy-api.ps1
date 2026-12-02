@@ -82,6 +82,7 @@ try {
   $ip = terraform output -raw ec2_api_ip
   $region = terraform output -raw aws_region
   $cfUrl = terraform output -raw cloudfront_url
+  $imagesBucket = terraform output -raw recipe_images_bucket
 } finally {
   Pop-Location
 }
@@ -107,6 +108,7 @@ $lines = @(
   "COGNITO_USER_POOL_ID=us-west-1_Oqxx0Qvpk",
   "COGNITO_APP_CLIENT_ID=3aj94humt4rjn2gu9uklv9sd5j",
   "THYME_SECRETS_KEY=$fernet",
+  "RECIPE_IMAGES_BUCKET=$imagesBucket",
   "CHROMA_DIR=/data/chroma",
   "FRONTEND_ORIGIN=$cfUrl"
 )

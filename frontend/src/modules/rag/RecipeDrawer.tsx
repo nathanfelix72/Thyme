@@ -1,4 +1,5 @@
 import { RecipeMarksPanel } from "./RecipeMarks";
+import { RecipeHero } from "./RecipePhoto";
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../../lib/api";
 import { OrderDialog } from "../shop/OrderDialog";
@@ -517,6 +518,7 @@ export function RecipeDrawer({
         </header>
 
         <div className="recipe-drawer-body">
+          {!editing ? <RecipeHero recipe={active} editable={canPersist && !readOnly && Boolean(onUpdated)} onChanged={(next) => onUpdated?.(next)} /> : null}
           {marksEnabled && !editing ? <RecipeMarksPanel recipeId={active.recipe_id} owner={marksOwner} /> : null}
           {editing ? (
             <>

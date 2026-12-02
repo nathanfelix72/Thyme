@@ -281,3 +281,110 @@ def test_pantry_matching_covers_shared_recipes(client, shared, monkeypatch):
     data = _search(client, shared, monkeypatch, {SHARED_USER_ID: [("thyme-R1", 0.6), ("thyme-R3", 0.6)]})
     by_title = {h["recipe"]["title"]: h for h in data["results"]}
     assert by_title["Garlic Pasta"]["pantry_matches"] and not by_title["Toast"]["pantry_matches"]
+
+
+# ---- catalog version: meal_type tags, images, reseed on upgrade ------------
+
+NEW_HEADER = HEADER + ["meal_type", "category", "image_url"]
+
+
+def _write_catalog(path, rows):
+    with path.open("w", newline="", encoding="utf-8") as fh:
+        writer = csv.writer(fh)
+        writer.writerow(NEW_HEADER)
+        writer.writerows(rows)
+
+
+def _row(base, meal_type="", category="", image_url=""):
+    return [*base, meal_type, category, image_url]
+
+
+def _pretend_stored_by_older_catalog(store, version):
+    """Rewrite the shared library as an older catalog version would have left it."""
+    for recipe in store.list_for_user(SHARED_USER_ID):
+        store.put(recipe.model_copy(update={"catalog_version": version, "tags": [], "image_url": None}))
+
+
+def test_catalog_tags_come_from_meal_type_and_category_and_images_from_the_csv(shared):
+    _write_catalog(
+        seed_import.CSV_PATH,
+        [
+            _row(ROWS[0], "Appetizer; Main Course;  Salad ; appetizer", "Italian Classics", "http://img.example.com/pasta.jpg"),
+            _row(ROWS[1], "", "", "javascript:alert(1)"),
+            _row(ROWS[2], "Bread", "", "https://img.example.com/toast.jpg"),
+        ],
+    )
+    shared_library.reseed_shared_catalog(shared)
+    by_id = {r.recipe_id: r for r in shared.list_for_user(SHARED_USER_ID)}
+    assert by_id["thyme-R1"].tags == ["appetizer", "main course", "salad", "italian classics"]  # lowercased, de-duplicated
+    assert by_id["thyme-R2"].tags == [] and by_id["thyme-R3"].tags == ["bread"]
+    assert by_id["thyme-R1"].image_url == "https://img.example.com/pasta.jpg"  # http upgraded
+    assert by_id["thyme-R2"].image_url is None  # junk link dropped
+    assert by_id["thyme-R3"].image == by_id["thyme-R3"].thumb == "https://img.example.com/toast.jpg"
+
+
+def test_fresh_catalog_records_its_version(shared):
+    assert {r.catalog_version for r in shared.list_for_user(SHARED_USER_ID)} == {seed_import.CATALOG_VERSION}
+
+
+def test_a_catalog_version_bump_reseeds_in_place_and_keeps_ratings_marks_and_copies(shared):
+    _pretend_stored_by_older_catalog(shared, version=seed_import.CATALOG_VERSION - 1)
+    marks.set_rating(USER, "shared", "thyme-R1", 4)
+    marks.set_rating("another-user", "shared", "thyme-R1", 5)
+    marks.set_notes(USER, "shared", "thyme-R1", "my private note")
+    copy = shared_library.make_my_own(USER, "thyme-R1", shared)
+    ids_before = sorted(r.recipe_id for r in shared.list_for_user(SHARED_USER_ID))
+
+    _write_catalog(
+        seed_import.CSV_PATH,
+        [
+            _row(ROWS[0], "Dessert; Snack", "", "https://img.example.com/pasta.jpg"),
+            _row(ROWS[1], "Main Course; Dinner"),
+            _row(ROWS[2]),
+        ],
+    )
+    assert shared_library.ensure_shared_catalog(shared) == 3  # older version found: reseeded
+
+    after = {r.recipe_id: r for r in shared.list_for_user(SHARED_USER_ID)}
+    assert sorted(after) == ids_before  # same deterministic ids
+    assert {r.catalog_version for r in after.values()} == {seed_import.CATALOG_VERSION}
+    assert after["thyme-R1"].tags == ["dessert", "snack"] and after["thyme-R2"].tags == ["main course", "dinner"]
+    assert after["thyme-R1"].image == "https://img.example.com/pasta.jpg"
+
+    # Everything the users did survived:
+    assert marks.ratings_for_user(USER)["shared#thyme-R1"] == 4
+    assert marks.get_recipe_mark_store().get(USER, "shared#thyme-R1").notes == "my private note"
+    assert marks.get_recipe_mark_store().shared_rating_summary()["thyme-R1"] == (4.5, 2)
+    mine = shared.get(USER, copy.recipe_id)
+    assert mine is not None and mine.derived_from.recipe_id == "thyme-R1"
+    assert shared_library.make_my_own(USER, "thyme-R1", shared).recipe_id == copy.recipe_id  # still no duplicate
+
+    assert shared_library.ensure_shared_catalog(shared) == 0  # up to date now: nothing to do
+
+
+def test_a_library_written_before_versioning_existed_is_reseeded(shared):
+    _pretend_stored_by_older_catalog(shared, version=None)  # recipes stored before the field existed
+    _write_catalog(seed_import.CSV_PATH, [_row(ROWS[0], "Soup"), _row(ROWS[1]), _row(ROWS[2])])
+    assert shared_library.ensure_shared_catalog(shared) == 3
+    assert shared.get(SHARED_USER_ID, "thyme-R1").tags == ["soup"]
+
+
+def test_a_newer_stored_version_is_never_downgraded(shared, monkeypatch):
+    monkeypatch.setattr(seed_import, "CATALOG_VERSION", 1)  # an older server starting up against a newer library
+    assert shared_library.ensure_shared_catalog(shared) == 0
+
+
+def test_one_stale_recipe_is_enough_to_trigger_a_reseed(shared):
+    recipe = shared.get(SHARED_USER_ID, "thyme-R2")
+    shared.put(recipe.model_copy(update={"catalog_version": seed_import.CATALOG_VERSION - 1}))
+    assert shared_library.ensure_shared_catalog(shared) == 3
+
+
+def test_make_my_own_keeps_the_picture_link_but_never_a_stored_photo(shared):
+    _write_catalog(seed_import.CSV_PATH, [_row(ROWS[0], "", "", "https://img.example.com/pasta.jpg"), _row(ROWS[1]), _row(ROWS[2])])
+    shared_library.reseed_shared_catalog(shared)
+    original = shared.get(SHARED_USER_ID, "thyme-R1")
+    shared.put(original.model_copy(update={"image_key": "shared/thyme-R1/abc"}))  # even if a shared recipe somehow had one
+    copy = shared_library.make_my_own(USER, "thyme-R1", shared)
+    assert copy.image_url == "https://img.example.com/pasta.jpg" and copy.image_key is None
+    assert copy.catalog_version is None and copy.image == "https://img.example.com/pasta.jpg"

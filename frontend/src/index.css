@@ -4288,3 +4288,29 @@ h1 {
   margin: 0;
   padding-left: 1.2rem;
 }
+
+/* ---- recipe pictures: photos + placeholders ---- */
+.recipe-image { position: relative; width: 100%; overflow: hidden; border-radius: 10px; background: var(--panel-soft); }
+.recipe-image-thumb { aspect-ratio: 4 / 3; margin-bottom: 0.55rem; }
+.recipe-image-hero { aspect-ratio: 16 / 9; border-radius: 14px; }
+.recipe-image img, .recipe-image .recipe-image-ph { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.recipe-image img { object-fit: cover; }
+.index-card-body .recipe-image-thumb, .recommendation-card .recipe-image-thumb { max-height: 9rem; }
+
+/* Placeholder colors follow the theme (light/dark) through the variables used by the logo. */
+.recipe-image-ph { --ph-bg: var(--wash-c); --ph-ink: var(--leaf-deep); --ph-accent: var(--citrus); --ph-leaf: var(--leaf); --ph-paper: #f7fbf4; }
+.recipe-image-ph .ph-bg { fill: var(--ph-bg); }
+.recipe-image-ph .ph-halo { fill: var(--ph-accent); opacity: 0.22; }
+.recipe-image-ph .ph-ink { fill: var(--ph-ink); }
+.recipe-image-ph .ph-accent { fill: var(--ph-accent); }
+.recipe-image-ph .ph-leaf { fill: var(--ph-leaf); }
+.recipe-image-ph .ph-paper { fill: var(--ph-paper); }
+.recipe-image-ph .ph-bg-fill { fill: var(--ph-bg); }
+.recipe-image-ph .ph-line, .recipe-image-ph .ph-line-ink { fill: none; stroke: var(--ph-ink); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+.recipe-image-ph .ph-line-accent { fill: none; stroke: var(--ph-accent); stroke-width: 3.5; stroke-linecap: round; }
+
+.recipe-hero { display: grid; gap: 0.5rem; margin-bottom: 1rem; border-radius: 16px; }
+.recipe-hero.is-dragging { outline: 2px dashed var(--leaf-deep); outline-offset: 3px; }
+.recipe-hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.9rem; }
+.import-image-choice { display: grid; gap: 0.5rem; max-width: 16rem; margin-bottom: 1rem; }
+.import-image-choice .check-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; font-weight: 600; }

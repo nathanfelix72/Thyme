@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../../lib/api";
 import { KeywordBadges } from "./KeywordBadges";
+import { RecipeImage } from "./RecipeImage";
 import { LetterTabs, letterKey, useLetterTab } from "./LetterTabs";
 import { RatingBadge } from "./RecipeMarks";
 import type { RecipeSummary } from "./types";
@@ -166,6 +167,7 @@ export function ThymeLibraryTab({
                     {letterKey(r.title)}
                   </div>
                   <button type="button" className="index-card-body" disabled={busy} onClick={() => onOpen(r.recipe_id)}>
+                    <RecipeImage recipe={r} variant="thumb" />
                     <strong>{r.title}</strong>
                     <span className="index-card-meta">
                       {[

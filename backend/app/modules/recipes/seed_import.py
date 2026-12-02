@@ -29,7 +29,7 @@ from app.modules.recipes.ingredients import (
     resolve_ingredient_id,
 )
 from app.modules.recipes.normalize import _resolve_ingredient_lines
-from app.modules.recipes.schemas import Ingredient, IngredientAlternative, Recipe
+from app.modules.recipes.schemas import Ingredient, IngredientAlternative, Recipe, clean_image_url
 from app.modules.recipes.service import _index_many
 from app.modules.recipes.store import RecipeStore, get_recipe_store
 
@@ -37,6 +37,13 @@ CSV_PATH = Path(__file__).resolve().parent / "data" / "recipes_cleaned.csv"
 OVERRIDES_PATH = Path(__file__).resolve().parent / "data" / "recipe_ingredient_overrides.json"
 
 ProgressFn = Callable[[dict[str, Any]], None] | None
+
+# Bump this whenever the catalog's SHAPE changes (new tags, images, fields). On startup the
+# shared library reseeds itself if what is stored is older (see shared_library.ensure_shared_catalog).
+# Ids are deterministic, so ratings, marks and "Make it my own" links survive a reseed.
+#   1 = original catalog (recipes stored before this field existed count as 0)
+#   2 = meal_type/category become tags; image_url is read from the CSV
+CATALOG_VERSION = 2
 
 
 def _split_lines(raw: str) -> list[str]:
@@ -47,6 +54,19 @@ def _parse_int(text: str | None) -> int | None:
     text = (text or "").strip()
     match = re.search(r"\d+", text)
     return int(match.group()) if match else None
+
+
+def _catalog_tags(row: dict[str, str]) -> list[str]:
+    """CSV tags, plus the catalog's meal_type and category values, lowercased and de-duplicated
+    ("Appetizer; Main Course" -> "appetizer", "main course"). The UI uses these first to pick a
+    placeholder picture."""
+    tags: list[str] = []
+    for column in ("tags", "meal_type", "category"):
+        for part in (row.get(column) or "").split(";"):
+            tag = re.sub(r"\s+", " ", part).strip().lower()
+            if tag and tag not in tags:
+                tags.append(tag)
+    return tags
 
 
 def _build_raw_text(title: str, description: str, lines: list[str], instructions: str) -> str:
@@ -163,7 +183,7 @@ def import_seed_catalog(
         )
         title = (row.get("name") or "").strip() or "Untitled recipe"
         instructions = (row.get("instructions") or "").strip()
-        tags = [t.strip() for t in (row.get("tags") or "").split(";") if t.strip()]
+        tags = _catalog_tags(row)
 
         recipe = Recipe(
             user_id=user_id,
@@ -183,6 +203,8 @@ def import_seed_catalog(
             steps=[instructions] if instructions else [],
             source_doc="recipes_cleaned.csv",
             source_url=(row.get("source_url") or "").strip() or None,
+            image_url=clean_image_url(row.get("image_url")),
+            catalog_version=CATALOG_VERSION if shared else None,
             created_at=stamp,
             updated_at=stamp,
         )

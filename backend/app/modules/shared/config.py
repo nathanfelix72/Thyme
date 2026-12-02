@@ -47,6 +47,8 @@ RECIPES_TABLE = os.getenv("RECIPES_TABLE", "thyme-recipes")
 BUDGET_TABLE = os.getenv("BUDGET_TABLE", "thyme-budget-settings")
 RECIPE_MARKS_TABLE = os.getenv("RECIPE_MARKS_TABLE", "thyme-recipe-marks")
 GOOGLE_DRIVE_TABLE = os.getenv("GOOGLE_DRIVE_TABLE", "thyme-google-drive")
+# Private S3 bucket for uploaded recipe photos (AWS mode). Locally they live under data/recipe-images/.
+RECIPE_IMAGES_BUCKET = os.getenv("RECIPE_IMAGES_BUCKET", "").strip()
 
 # Load the starter catalog into the shared Thyme library on startup if it is missing.
 SEED_SHARED_LIBRARY = os.getenv("THYME_SEED_SHARED_LIBRARY", "true").strip().lower() not in ("0", "false", "no")

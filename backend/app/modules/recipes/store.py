@@ -13,7 +13,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Protocol
 
-from app.modules.recipes.schemas import Recipe
+from app.modules.recipes.schemas import DERIVED_FIELDS, Recipe
 from app.modules.shared import config
 
 
@@ -56,7 +56,7 @@ class LocalRecipeStore:
 
     def put(self, recipe: Recipe) -> Recipe:
         data = self._read(recipe.user_id)
-        data[recipe.recipe_id] = recipe.model_dump()
+        data[recipe.recipe_id] = recipe.model_dump(exclude=DERIVED_FIELDS)
         self._write(recipe.user_id, data)
         return recipe
 
@@ -66,7 +66,7 @@ class LocalRecipeStore:
         user_id = recipes[0].user_id
         data = self._read(user_id)
         for recipe in recipes:
-            data[recipe.recipe_id] = recipe.model_dump()
+            data[recipe.recipe_id] = recipe.model_dump(exclude=DERIVED_FIELDS)
         self._write(user_id, data)
         return recipes
 
@@ -143,7 +143,7 @@ class MongoRecipeStore:
         self._collection = _mongo_collection()
 
     def put(self, recipe: Recipe) -> Recipe:
-        doc = recipe.model_dump()
+        doc = recipe.model_dump(exclude=DERIVED_FIELDS)
         doc["_id"] = doc["recipe_id"]
         self._collection.replace_one({"_id": doc["_id"]}, doc, upsert=True)
         return recipe
@@ -193,7 +193,7 @@ class DynamoRecipeStore:
         )
 
     def put(self, recipe: Recipe) -> Recipe:
-        item = _to_dynamo(recipe.model_dump())
+        item = _to_dynamo(recipe.model_dump(exclude=DERIVED_FIELDS))
         self._table.put_item(Item=item)
         return recipe
 

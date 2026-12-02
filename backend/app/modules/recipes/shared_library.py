@@ -18,6 +18,7 @@ from pydantic import BaseModel
 from app.modules.recipes.ids import SHARED_USER_ID, is_shared_id
 from app.modules.recipes.marks import get_recipe_mark_store
 from app.modules.recipes.schemas import DerivedFrom, Recipe, RecipeSummary
+from app.modules.recipes import seed_import
 from app.modules.recipes.seed_import import import_seed_catalog
 from app.modules.recipes.store import RecipeStore, get_recipe_store
 
@@ -44,8 +45,9 @@ def _invalidate() -> None:
 
 
 def ensure_shared_catalog(store: RecipeStore | None = None) -> int:
-    """Load the starter catalog if the shared library is empty; repair a missing
-    search index. Idempotent. Returns how many recipes were imported."""
+    """Load the starter catalog if the shared library is empty, reseed it if it was written by an
+    older catalog version, and repair a missing search index. Idempotent. Returns how many
+    recipes were (re)imported."""
     store = store or get_recipe_store()
     existing = store.list_for_user(SHARED_USER_ID)
     if not existing:
@@ -53,6 +55,16 @@ def ensure_shared_catalog(store: RecipeStore | None = None) -> int:
         _invalidate()
         logger.info("shared Thyme library seeded with %d recipes", len(imported))
         return len(imported)
+    stored_version = min((r.catalog_version or 0) for r in existing)
+    if stored_version < seed_import.CATALOG_VERSION:
+        count = reseed_shared_catalog(store)  # same ids: ratings, marks and copy links are untouched
+        logger.info(
+            "shared Thyme library reseeded for catalog v%d (was v%d): %d recipes",
+            seed_import.CATALOG_VERSION,
+            stored_version,
+            count,
+        )
+        return count
     from app.modules.rag.index import index_count, index_recipes
 
     if index_count(SHARED_USER_ID) < len(existing):
@@ -141,6 +153,8 @@ def make_my_own(user_id: str, shared_id: str, store: RecipeStore | None = None) 
             "user_id": user_id,
             "recipe_id": str(uuid.uuid4()),
             "source_doc": COPY_SOURCE_DOC,  # not the starter csv, so cleanup never touches it
+            "catalog_version": None,
+            "image_key": None,  # a copy keeps the original's picture LINK, never a stored file
             "derived_from": DerivedFrom(recipe_id=shared_id),
             "created_at": now,
             "updated_at": now,

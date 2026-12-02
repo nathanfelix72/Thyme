@@ -23,3 +23,5 @@ pytest
 tzdata
 python-docx
 openpyxl
+pillow
+pillow-heif

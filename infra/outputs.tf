@@ -30,6 +30,10 @@ output "google_drive_table" {
   value = aws_dynamodb_table.google_drive.name
 }
 
+output "recipe_images_bucket" {
+  value = aws_s3_bucket.recipe_images.bucket
+}
+
 output "frontend_bucket" {
   value = aws_s3_bucket.frontend.bucket
 }

@@ -7,6 +7,7 @@ import { errorDetail } from "./helpers";
 import { KeywordBadges } from "./KeywordBadges";
 import { RecipeDrawer } from "./RecipeDrawer";
 import { LetterTabs, letterKey, useLetterTab } from "./LetterTabs";
+import { RecipeImage } from "./RecipeImage";
 import { RatingBadge } from "./RecipeMarks";
 import { ThymeLibraryTab } from "./ThymeLibraryTab";
 import { useRecipeMarks } from "./useRecipeMarks";
@@ -482,6 +483,7 @@ export function LibraryPage() {
                           disabled={busy}
                           onClick={() => openRecipe(r.recipe_id, isShared ? "shared" : "me")}
                         >
+                          <RecipeImage recipe={r} variant="thumb" />
                           <strong>{r.title}</strong>
                           <span className="index-card-meta">
                             {isShared ? (
@@ -560,6 +562,11 @@ export function LibraryPage() {
                       .slice(0, 160),
                     source_url: next.source_url,
                     source_doc: next.source_doc,
+                    tags: next.tags,
+                    image_url: next.image_url,
+                    image_key: next.image_key,
+                    image: next.image,
+                    thumb: next.thumb,
                   }
                 : r,
             ),

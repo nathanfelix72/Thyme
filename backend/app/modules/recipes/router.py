@@ -34,7 +34,7 @@ from app.modules.recipes.service import (
     list_summaries,
     update_recipe,
 )
-from app.modules.recipes.web import UrlFetchError, recipe_text_from_url
+from app.modules.recipes.web import UrlFetchError, recipe_page_from_url
 from app.modules.settings.store import get_store
 from app.modules.shared.auth import get_current_user_id
 from app.modules.shared.llm import build_chat_model
@@ -124,8 +124,10 @@ async def preview_url_recipe(
     if not body.url.strip():
         raise HTTPException(status_code=400, detail="Empty URL")
     try:
-        final_url, text, _method = await run_in_threadpool(recipe_text_from_url, body.url)
-        return ingest_from_url(user_id, source_url=final_url, text=text, persist=False)
+        page = await run_in_threadpool(recipe_page_from_url, body.url)
+        return ingest_from_url(
+            user_id, source_url=page.final_url, text=page.text, persist=False, image_url=page.image_url
+        )
     except UrlFetchError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
@@ -233,11 +235,13 @@ async def upload_from_url(
         raise HTTPException(status_code=400, detail="Empty URL")
     try:
         # Blocking network I/O — keep it off the event loop.
-        final_url, text, _method = await run_in_threadpool(recipe_text_from_url, body.url)
+        page = await run_in_threadpool(recipe_page_from_url, body.url)
     except UrlFetchError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     try:
-        recipes = ingest_from_url(user_id, source_url=final_url, text=text)
+        recipes = ingest_from_url(
+            user_id, source_url=page.final_url, text=page.text, image_url=page.image_url
+        )
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return UploadResponse(

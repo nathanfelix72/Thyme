@@ -98,6 +98,7 @@ def _from_segment(
     source: RecipeSource,
     source_doc: str | None = None,
     source_url: str | None = None,
+    image_url: str | None = None,
 ) -> Recipe:
     stamp = _now()
     return Recipe(
@@ -121,6 +122,7 @@ def _from_segment(
         source_doc=source_doc,
         source_page_start=segment.source_page_start,
         source_page_end=segment.source_page_end,
+        image_url=image_url,
         created_at=stamp,
         updated_at=stamp,
     )
@@ -255,8 +257,10 @@ def ingest_from_url(
     store: RecipeStore | None = None,
     on_progress: ProgressFn = None,
     persist: bool = True,
+    image_url: str | None = None,
 ) -> list[Recipe]:
-    """Normalize text already fetched from a single recipe page (see recipes/web.py)."""
+    """Normalize text already fetched from a single recipe page (see recipes/web.py).
+    image_url is the page's own picture, kept as a link (never downloaded)."""
     store = store or get_recipe_store()
     pairs = normalize_document(
         user_id, text, hint=source_url, on_progress=on_progress
@@ -268,6 +272,7 @@ def ingest_from_url(
             meta,
             source="web",
             source_url=source_url,
+            image_url=image_url,
         )
         for seg, meta in pairs
     ]
@@ -313,6 +318,10 @@ def persist_recipes(
         data = recipe.model_dump()
         data["user_id"] = user_id
         data["source"] = data.get("source") or "web"
+        # Never trust these from a client: a stored-photo key would let someone point at (and later
+        # delete) another user's files, and catalog_version belongs to the shared library only.
+        data["image_key"] = None
+        data["catalog_version"] = None
         stamped.append(Recipe.model_validate(data))
     _require_ingredient_refs(stamped, allow_unresolved=allow_unresolved)
     store.put_many(stamped)
@@ -357,11 +366,15 @@ def delete_recipe(
     store: RecipeStore | None = None,
 ) -> bool:
     store = store or get_recipe_store()
+    existing = store.get(user_id, recipe_id)
     deleted = store.delete(user_id, recipe_id)
     if deleted:
         from app.modules.rag.index import delete_from_index
+        from app.modules.recipes import images
 
         delete_from_index(user_id, recipe_id)
+        if existing is not None:
+            images.delete_files(user_id, existing.image_key)  # its uploaded photo goes too
     return deleted
 
 

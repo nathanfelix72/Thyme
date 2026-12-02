@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field, field_validator
 
 Difficulty = Literal["easy", "medium", "hard"]
 RecipeSource = Literal["upload", "web"]
@@ -35,6 +35,30 @@ class Ingredient(BaseModel):
     # needs_check below rather than silently treated as allergen-free.
     ingredient_id: str | None = None
     category: str | None = None
+
+
+IMAGE_URL_MAX_CHARS = 2048
+# Derived at read time from image_key / image_url; never written to a recipe store.
+DERIVED_FIELDS = {"image", "thumb"}
+
+
+def clean_image_url(value: object) -> str | None:
+    """An external image link we are willing to render: https only, bounded length.
+    A plain http link is upgraded to https (browsers block mixed content anyway); the UI
+    falls back to a placeholder if that host doesn't serve https."""
+    if not isinstance(value, str):
+        return None
+    url = value.strip()
+    if url.lower().startswith("http://"):
+        url = "https://" + url[len("http://") :]
+    if not url.lower().startswith("https://") or len(url) > IMAGE_URL_MAX_CHARS or any(c.isspace() for c in url):
+        return None
+    return url
+
+
+def image_api_path(image_key: str, variant: str) -> str:
+    """Where the (authenticated) API serves an uploaded photo. See recipes/images.py."""
+    return f"/api/recipe-images/{image_key}/{variant}"
 
 
 class DerivedFrom(BaseModel):
@@ -69,12 +93,35 @@ class Recipe(BaseModel):
     source_page_start: int | None = None
     source_page_end: int | None = None
     derived_from: DerivedFrom | None = None
+    # Photo: image_url is an external link (web import, catalog); image_key is OUR stored
+    # upload ("<user>/<recipe>/<version>"). `image` / `thumb` below pick the right one.
+    image_url: str | None = None
+    image_key: str | None = None
+    # Set only on Thyme-library recipes: which catalog version wrote them (see seed_import).
+    catalog_version: int | None = None
     created_at: str = Field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat()
     )
     updated_at: str = Field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat()
     )
+
+    @field_validator("image_url", mode="before")
+    @classmethod
+    def _check_image_url(cls, value: object) -> str | None:
+        return clean_image_url(value)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def image(self) -> str | None:
+        """The one image URL the frontend shows (display size)."""
+        return image_api_path(self.image_key, "display") if self.image_key else self.image_url
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def thumb(self) -> str | None:
+        """Small version for cards."""
+        return image_api_path(self.image_key, "thumb") if self.image_key else self.image_url
 
     def embed_text(self) -> str:
         """Text used for semantic indexing — title + raw body + keywords."""
@@ -118,6 +165,11 @@ class Recipe(BaseModel):
             source_page_start=self.source_page_start,
             source_page_end=self.source_page_end,
             derived_from=self.derived_from.recipe_id if self.derived_from else None,
+            tags=list(self.tags),
+            image_url=self.image_url,
+            image_key=self.image_key,
+            image=self.image,
+            thumb=self.thumb,
         )
 
 
@@ -137,6 +189,11 @@ class RecipeSummary(BaseModel):
     source_page_end: int | None = None
     # Thyme-library recipe id this personal copy was made from, if any.
     derived_from: str | None = None
+    tags: list[str] = Field(default_factory=list)  # includes the catalog meal types (placeholder pictures)
+    image_url: str | None = None
+    image_key: str | None = None
+    image: str | None = None  # effective display URL
+    thumb: str | None = None  # effective card-size URL
 
 
 class RecipeSegment(BaseModel):

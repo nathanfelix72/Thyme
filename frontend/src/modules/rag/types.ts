@@ -14,6 +14,12 @@ export type RecipeSummary = {
   source_page_end?: number | null;
   /** Thyme-library recipe id this personal copy was made from. */
   derived_from?: string | null;
+  tags?: string[];
+  image_url?: string | null;
+  image_key?: string | null;
+  /** Effective picture URLs (uploaded photo, else external link). null = show a placeholder. */
+  image?: string | null;
+  thumb?: string | null;
   /** Set on Thyme-library summaries (and on shared recipes shown in My library). */
   recipe_owner?: "me" | "shared";
   community_avg?: number | null;
@@ -61,6 +67,10 @@ export type Recipe = {
   source_page_start?: number | null;
   source_page_end?: number | null;
   updated_at?: string;
+  image_url?: string | null;
+  image_key?: string | null;
+  image?: string | null;
+  thumb?: string | null;
 };
 
 export type SearchHit = {

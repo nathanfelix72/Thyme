@@ -6,6 +6,7 @@ import { AuthGate } from "./AuthGate";
 import { errorDetail } from "./helpers";
 import { RecipeIngredientSelect } from "./RecipeIngredientSelect";
 import { useIngredientOptions } from "./IngredientTypeahead";
+import { RecipeImage } from "./RecipeImage";
 import { SmartImport } from "./SmartImport";
 import type { Recipe } from "./types";
 
@@ -50,6 +51,8 @@ export function UploadPage() {
   const [text, setText] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [recipes, setRecipes] = useState<Recipe[]>([]);
+  // Recipes (by id) whose web-page picture the user chose not to keep ("Use this image" unchecked).
+  const [skipImage, setSkipImage] = useState<string[]>([]);
   const [active, setActive] = useState(0);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -156,6 +159,7 @@ export function UploadPage() {
     const recipeToSave = {
       ...recipe,
       title: recipe.title.trim(),
+      image_url: skipImage.includes(recipe.recipe_id) ? null : recipe.image_url ?? null,
       ingredients: recipe.ingredients.filter((ingredient) => ingredient.name.trim()),
       ingredient_keywords: recipe.ingredients.map((ingredient) => ingredient.name.trim()).filter(Boolean),
       steps: recipe.steps.map((step) => step.trim()).filter(Boolean),
@@ -329,6 +333,29 @@ export function UploadPage() {
                   <p className="import-review-count">Review your recipe</p>
                 )}
                 <div className="recipe-review-card">
+                  {recipes[active].image_url ? (
+                    <div className="import-image-choice">
+                      <RecipeImage
+                        recipe={{ ...recipes[active], image: recipes[active].image_url, thumb: recipes[active].image_url }}
+                        variant="thumb"
+                      />
+                      <label className="check-row">
+                        <input
+                          type="checkbox"
+                          checked={!skipImage.includes(recipes[active].recipe_id)}
+                          onChange={(e) =>
+                            setSkipImage((prev) =>
+                              e.target.checked
+                                ? prev.filter((id) => id !== recipes[active].recipe_id)
+                                : [...prev, recipes[active].recipe_id],
+                            )
+                          }
+                        />
+                        Use this image
+                        <span className="field-hint">Linked from the recipe's page; it isn't copied.</span>
+                      </label>
+                    </div>
+                  ) : null}
                   <label>
                     Recipe name
                     <input
