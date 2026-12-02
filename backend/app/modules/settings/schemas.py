@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 Provider = Literal["ollama", "openai", "anthropic"]
 Theme = Literal["light", "dark", "system"]
 Units = Literal["us", "metric"]
+ShoppingPreference = Literal["cheapest", "best_deal", "name_brand", "store_brand"]
 
 LlmTask = Literal[
     "web_clean",
@@ -14,6 +15,7 @@ LlmTask = Literal[
     "suggest_side",
     "scale",
     "segment",
+    "shop_agent",
 ]
 
 LLM_TASKS: tuple[LlmTask, ...] = (
@@ -22,6 +24,7 @@ LLM_TASKS: tuple[LlmTask, ...] = (
     "suggest_side",
     "scale",
     "segment",
+    "shop_agent",
 )
 
 
@@ -33,6 +36,7 @@ class TaskProviders(BaseModel):
     suggest_side: Provider | None = None
     scale: Provider | None = None
     segment: Provider | None = None
+    shop_agent: Provider | None = None
 
 
 class SettingsPublic(BaseModel):
@@ -52,9 +56,8 @@ class SettingsPublic(BaseModel):
     theme: Theme = "system"
     units: Units = "us"
     default_servings: int = 4
+    shopping_preference: ShoppingPreference = "cheapest"
     inactive_calendar_ids: list[str] = Field(default_factory=list)
-    kroger_location_id: str | None = None
-    kroger_location_name: str | None = None
 
 
 class SettingsUpdate(BaseModel):
@@ -88,18 +91,11 @@ class SettingsUpdate(BaseModel):
     )
     theme: Theme | None = None
     units: Units | None = None
+    shopping_preference: ShoppingPreference | None = None
     default_servings: int | None = Field(default=None, ge=1, le=48)
     inactive_calendar_ids: list[str] | None = Field(
         default=None,
         description="Google calendar ids marked inactive/hidden on Plan.",
-    )
-    kroger_location_id: str | None = Field(
-        default=None,
-        description="Set to a Kroger locationId, or empty string to clear.",
-    )
-    kroger_location_name: str | None = Field(
-        default=None,
-        description="Set to a label for the chosen store, or empty string to clear.",
     )
 
 

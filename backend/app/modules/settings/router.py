@@ -63,6 +63,8 @@ def update_settings(
         current.theme = body.theme
     if body.units is not None:
         current.units = body.units
+    if body.shopping_preference is not None:
+        current.shopping_preference = body.shopping_preference
     if body.default_servings is not None:
         current.default_servings = body.default_servings
     if body.inactive_calendar_ids is not None:
@@ -71,10 +73,6 @@ def update_settings(
             for item in body.inactive_calendar_ids
             if item and str(item).strip()
         ]
-    if body.kroger_location_id is not None:
-        current.kroger_location_id = body.kroger_location_id.strip() or None
-    if body.kroger_location_name is not None:
-        current.kroger_location_name = body.kroger_location_name.strip() or None
 
     saved = store.save(current)
     return SettingsPublic(**saved.public_dict())

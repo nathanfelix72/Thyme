@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { AllergenChecklist } from "../components/AllergenChecklist";
 import { apiFetch, PROFILE_UPDATED_EVENT } from "../lib/api";
 import { GoogleSetupGuide } from "../modules/calendar/GoogleSetupGuide";
-import { KrogerStorePicker } from "../components/KrogerStorePicker";
+import { KrogerSettings } from "../modules/shop/KrogerSettings";
 import { AuthGate } from "../modules/rag/AuthGate";
 import { errorDetail } from "../modules/rag/helpers";
 
@@ -75,15 +75,17 @@ type GoogleStatus = {
   email: string | null;
   redirect_uri?: string;
 };
-type BrandPreference = "cheapest" | "store_brand" | "name_brand";
-// TODO(shopping-preference): wizard-only for now. Once the shopping_preference
-// setting merges, save these in saveCurrent() ("store" case) via PUT /api/settings.
-type ShopPrefs = { brand: BrandPreference; bulk: boolean };
-const DEFAULT_SHOP_PREFS: ShopPrefs = { brand: "cheapest", bulk: false };
-const BRAND_OPTIONS: { id: BrandPreference; label: string; hint: string }[] = [
-  { id: "cheapest", label: "Cheapest first", hint: "Pick the lowest price, whatever the brand." },
-  { id: "store_brand", label: "Store brand preferred", hint: "Choose the store's own brand when there is one." },
-  { id: "name_brand", label: "Name brand only", hint: "Only suggest name-brand products." },
+// Same four values as settings.shopping_preference (backend settings/schemas.py).
+type ShoppingPreference = "cheapest" | "best_deal" | "store_brand" | "name_brand";
+const SHOPPING_OPTIONS: { id: ShoppingPreference; label: string; hint: string }[] = [
+  { id: "cheapest", label: "Lowest total price", hint: "Pick whatever costs the least overall." },
+  {
+    id: "best_deal",
+    label: "Best value per unit",
+    hint: "Buys bigger packages when it's cheaper per unit.",
+  },
+  { id: "store_brand", label: "Store brand", hint: "Choose the store's own brand when there is one." },
+  { id: "name_brand", label: "Name brand", hint: "Only suggest name-brand products." },
 ];
 
 type Saved = {
@@ -93,7 +95,7 @@ type Saved = {
   about: About | null;
   food: Food | null;
   budget: BudgetForm;
-  shopPrefs: ShopPrefs;
+  shoppingPreference?: ShoppingPreference;
 };
 
 const DEFAULT_AREAS: Areas = { find: true, plan: true, shop: true, budget: true };
@@ -135,10 +137,9 @@ function SetupWizard() {
   const [budget, setBudget] = useState<BudgetForm>(
     saved.budget ?? { amount: "", period: "weekly" },
   );
-  const [shopPrefs, setShopPrefs] = useState<ShopPrefs>({
-    ...DEFAULT_SHOP_PREFS,
-    ...saved.shopPrefs,
-  });
+  const [shoppingPreference, setShoppingPreference] = useState<ShoppingPreference>(
+    saved.shoppingPreference ?? "cheapest",
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -153,9 +154,21 @@ function SetupWizard() {
 
   // Persist progress so the Google round trip (or a refresh) resumes here.
   useEffect(() => {
-    const payload: Saved = { step: current.id, areas, skipped, about, food, budget, shopPrefs };
+    const payload: Saved = { step: current.id, areas, skipped, about, food, budget, shoppingPreference };
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-  }, [current.id, areas, skipped, about, food, budget, shopPrefs]);
+  }, [current.id, areas, skipped, about, food, budget, shoppingPreference]);
+
+  // Re-running setup shows the shopping preference the account already has.
+  useEffect(() => {
+    if (saved.shoppingPreference) return;
+    apiFetch("/api/settings")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const value = data?.shopping_preference;
+        if (SHOPPING_OPTIONS.some((o) => o.id === value)) setShoppingPreference(value);
+      })
+      .catch(() => undefined);
+  }, [saved.shoppingPreference]);
 
   // First visit with nothing saved: start from what the account already has,
   // so re-running setup shows current values instead of blanks.
@@ -256,6 +269,11 @@ function SetupWizard() {
         });
         return;
       }
+      case "store": {
+        // The Kroger store itself is saved by the picker; this saves the shopping preference.
+        await putJson("/api/settings", { shopping_preference: shoppingPreference });
+        return;
+      }
       case "budget": {
         const amount = Number(budget.amount);
         if (!budget.amount.trim() || !Number.isFinite(amount) || amount < 0) {
@@ -272,7 +290,7 @@ function SetupWizard() {
         return;
       }
       default:
-        // help / calendar / store / pantry: nothing to save on Next.
+        // help / calendar / pantry: nothing to save on Next.
         return;
     }
   }
@@ -436,7 +454,7 @@ function SetupWizard() {
               Thyme supports Kroger-family stores (Smith's, King Soopers, Fred Meyer, Ralphs and
               more). The store you pick is used for prices and budgeting.
             </p>
-            <KrogerStorePicker />
+            <KrogerSettings />
             <fieldset className="settings-fieldset setup-store-options">
               <legend>Other stores</legend>
               <label className="choice-row is-disabled">
@@ -445,16 +463,15 @@ function SetupWizard() {
               </label>
             </fieldset>
             <fieldset className="settings-fieldset setup-store-options">
-              <legend>Shopping preferences</legend>
-              {/* TODO(shopping-preference): connect to the backend setting after that branch merges. */}
+              <legend>When Thyme picks products for you</legend>
               <div className="settings-form">
-                {BRAND_OPTIONS.map((option) => (
+                {SHOPPING_OPTIONS.map((option) => (
                   <label key={option.id} className="choice-row">
                     <input
                       type="radio"
-                      name="brand-preference"
-                      checked={shopPrefs.brand === option.id}
-                      onChange={() => setShopPrefs({ ...shopPrefs, brand: option.id })}
+                      name="shopping-preference"
+                      checked={shoppingPreference === option.id}
+                      onChange={() => setShoppingPreference(option.id)}
                     />
                     <span>
                       <strong>{option.label}</strong>
@@ -462,17 +479,6 @@ function SetupWizard() {
                     </span>
                   </label>
                 ))}
-                <label className="choice-row">
-                  <input
-                    type="checkbox"
-                    role="switch"
-                    checked={shopPrefs.bulk}
-                    onChange={(e) => setShopPrefs({ ...shopPrefs, bulk: e.target.checked })}
-                  />
-                  <span>
-                    <strong>Buy in bulk when it saves money</strong>
-                  </span>
-                </label>
               </div>
             </fieldset>
           </>

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import httpx
 import pytest
 
 from app.modules.recipes.schemas import Ingredient, Recipe
@@ -27,8 +26,21 @@ def match(description="Product", size="1 ct", regular=None, promo=None):
     }
 
 
+def as_product(m):
+    """A match dict (see match()) as the KrogerProduct kroger_client.search_products returns."""
+    from app.modules.shop.schemas import KrogerProduct
+
+    return KrogerProduct(
+        upc="0001111012345",
+        name=m["description"],
+        size=m["size"] or "",
+        price=m["promo_price"] or m["regular_price"],
+        regular_price=m["regular_price"],
+    )
+
+
 class FakeKroger:
-    """Stands in for shop.kroger.search_products; records every call."""
+    """Stands in for kroger_client.search_products; records every call."""
 
     def __init__(self):
         self.calls: list[tuple[str, str]] = []
@@ -39,7 +51,22 @@ class FakeKroger:
         result = self.by_term.get(term, [])
         if isinstance(result, Exception):
             raise result
-        return result
+        return [as_product(m) for m in result]
+
+
+def kroger_error(message="Could not reach Kroger. Try again shortly."):
+    from app.modules.shop.kroger_client import KrogerError
+
+    return KrogerError(message)
+
+
+def select_store(location_id, name="Test Market"):
+    from app.modules.settings.store import get_store
+
+    store = get_store()
+    settings = store.get(USER)
+    settings.kroger_store = {"location_id": location_id, "name": name, "address": "1 Main St"}
+    store.save(settings)
 
 
 @pytest.fixture(autouse=True)
@@ -54,17 +81,12 @@ def _clean_cache():
 @pytest.fixture()
 def kroger(client, monkeypatch):
     """Kroger configured, a store selected, search_products mocked."""
-    from app.modules.settings.store import get_store
-    from app.modules.shop import kroger as kroger_mod
+    from app.modules.shop import kroger_client
 
     fake = FakeKroger()
-    monkeypatch.setattr(kroger_mod, "is_configured", lambda: True)
-    monkeypatch.setattr(kroger_mod, "search_products", fake)
-    store = get_store()
-    settings = store.get(USER)
-    settings.kroger_location_id = "store-1"
-    settings.kroger_location_name = "Test Market"
-    store.save(settings)
+    monkeypatch.setattr(kroger_client, "configured", lambda: True)
+    monkeypatch.setattr(kroger_client, "search_products", fake)
+    select_store("store-1")
     return fake
 
 
@@ -189,10 +211,10 @@ def test_cost_unknown_recipe_404(client, kroger):
 
 
 def test_cost_unavailable_when_kroger_not_configured(client, monkeypatch):
-    from app.modules.shop import kroger as kroger_mod
+    from app.modules.shop import kroger_client
 
     save_recipe([ing("butter", "butter")])
-    monkeypatch.setattr(kroger_mod, "is_configured", lambda: False)
+    monkeypatch.setattr(kroger_client, "configured", lambda: False)
     res = cost(client)
     assert res.status_code == 200
     body = res.json()
@@ -202,11 +224,11 @@ def test_cost_unavailable_when_kroger_not_configured(client, monkeypatch):
 
 
 def test_cost_unavailable_when_no_store_selected(client, monkeypatch):
-    from app.modules.shop import kroger as kroger_mod
+    from app.modules.shop import kroger_client
 
     fake = FakeKroger()
-    monkeypatch.setattr(kroger_mod, "is_configured", lambda: True)
-    monkeypatch.setattr(kroger_mod, "search_products", fake)
+    monkeypatch.setattr(kroger_client, "configured", lambda: True)
+    monkeypatch.setattr(kroger_client, "search_products", fake)
     save_recipe([ing("butter", "butter")])
     res = cost(client)
     assert res.status_code == 200
@@ -315,11 +337,8 @@ def test_cost_unpriced_reasons(client, kroger):
 
 
 def test_cost_kroger_http_error_is_unpriced_not_a_crash(client, kroger):
-    request = httpx.Request("GET", "https://api.kroger.com/v1/products")
-    kroger.by_term["butter"] = httpx.HTTPStatusError(
-        "boom", request=request, response=httpx.Response(429, request=request)
-    )
-    kroger.by_term["garlic"] = httpx.ConnectError("down", request=request)
+    kroger.by_term["butter"] = kroger_error("Kroger's request limit was reached. Try again later.")
+    kroger.by_term["garlic"] = kroger_error()
     kroger.by_term["onion"] = [match("Onion", regular=1.0)]
     save_recipe([ing("butter", "butter"), ing("garlic", "garlic"), ing("onion", "onion")])
 
@@ -329,8 +348,8 @@ def test_cost_kroger_http_error_is_unpriced_not_a_crash(client, kroger):
     assert body["status"] == "ok"
     assert body["total"] == 1.0
     reasons = {u["name"]: u["reason"] for u in body["unpriced"]}
-    assert reasons["butter"] == "Kroger lookup failed (HTTP 429)"
-    assert reasons["garlic"] == "Kroger lookup failed (could not reach Kroger)"
+    assert reasons["butter"] == "Kroger lookup failed: Kroger's request limit was reached. Try again later."
+    assert reasons["garlic"] == "Kroger lookup failed: Could not reach Kroger. Try again shortly."
 
 
 def test_cost_same_ingredient_twice_counts_one_package(client, kroger):
@@ -357,15 +376,10 @@ def test_cost_lookups_are_cached(client, kroger):
 
 
 def test_cost_cache_is_per_store(client, kroger):
-    from app.modules.settings.store import get_store
-
     kroger.by_term["butter"] = [match("Butter", regular=4.0)]
     save_recipe([ing("butter", "butter")])
     cost(client)
-    store = get_store()
-    settings = store.get(USER)
-    settings.kroger_location_id = "store-2"
-    store.save(settings)
+    select_store("store-2")
     cost(client)
     assert kroger.calls == [("butter", "store-1"), ("butter", "store-2")]
 
@@ -388,8 +402,7 @@ def test_cost_cache_expires_after_24_hours(client, kroger, monkeypatch):
 
 
 def test_cost_http_errors_are_not_cached(client, kroger):
-    request = httpx.Request("GET", "https://api.kroger.com/v1/products")
-    kroger.by_term["butter"] = httpx.ConnectError("down", request=request)
+    kroger.by_term["butter"] = kroger_error()
     save_recipe([ing("butter", "butter")])
     assert cost(client).json()["unpriced"][0]["reason"].startswith("Kroger lookup failed")
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { apiFetch, PROFILE_UPDATED_EVENT } from "../lib/api";
 import { AllergenChecklist } from "../components/AllergenChecklist";
@@ -12,6 +12,11 @@ import {
 } from "../lib/theme";
 
 type Units = "us" | "metric";
+type ShoppingPreference =
+  | "cheapest"
+  | "best_deal"
+  | "name_brand"
+  | "store_brand";
 
 type ProfileState = {
   display_name: string;
@@ -19,6 +24,7 @@ type ProfileState = {
   units: Units;
   default_servings: number;
   allergies: string[];
+  shopping_preference: ShoppingPreference;
   always_exclude_ingredients: string[];
 };
 
@@ -28,10 +34,36 @@ const empty: ProfileState = {
   units: "us",
   default_servings: 4,
   allergies: [],
+  shopping_preference: "cheapest",
   always_exclude_ingredients: [],
 };
 
+/** True while the setup wizard is open on its "Your store" step (see pages/Setup.tsx). */
+function setupWaitingOnKrogerStep(): boolean {
+  try {
+    return JSON.parse(sessionStorage.getItem("thyme.setup") || "null")?.step === "store";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Kroger sends sign-ins back to /profile (the URL registered with Kroger).
+ * Hand them to the Kroger Connection tab, which finishes the link.
+ */
 export function Profile() {
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  if (params.has("code") || params.has("error")) {
+    // If the setup wizard sent them to Kroger, finish the link back inside the wizard
+    // (its store step mounts the same Kroger component and completes the connection).
+    const target = setupWaitingOnKrogerStep() ? "/setup" : "/kroger-settings";
+    return <Navigate to={`${target}${location.search}`} replace />;
+  }
+  return <ProfileSettings />;
+}
+
+function ProfileSettings() {
   const { email } = useAuth();
   const [searchParams] = useSearchParams();
   const activeTab = searchParams.get("tab") === "preferences" ? "preferences" : "system";
@@ -50,6 +82,7 @@ export function Profile() {
       units: data.units || "us",
       default_servings: data.default_servings || 4,
       allergies: data.allergies || [],
+      shopping_preference: data.shopping_preference || "cheapest",
       always_exclude_ingredients: data.always_exclude_ingredients || [],
     };
     setProfile(next);
@@ -74,6 +107,7 @@ export function Profile() {
           units: profile.units,
           default_servings: profile.default_servings,
           allergies: profile.allergies,
+          shopping_preference: profile.shopping_preference,
           always_exclude_ingredients: alwaysExclude
             .split(/[,;\n]+/)
             .map((s) => s.trim())
@@ -88,6 +122,7 @@ export function Profile() {
         units: data.units || "us",
         default_servings: data.default_servings || 4,
         allergies: data.allergies || [],
+        shopping_preference: data.shopping_preference || "cheapest",
         always_exclude_ingredients: data.always_exclude_ingredients || [],
       };
       setProfile(next);
@@ -205,6 +240,30 @@ export function Profile() {
               />
               <span className="field-hint">
                 Anything else to keep out of every recipe search. Comma-separated.
+              </span>
+            </label>
+
+            <label>
+              Shopping preference
+              <select
+                value={profile.shopping_preference}
+                onChange={(e) =>
+                  setProfile({
+                    ...profile,
+                    shopping_preference: e.target.value as ShoppingPreference,
+                  })
+                }
+              >
+                <option value="cheapest">Cheapest (lowest total)</option>
+                <option value="best_deal">
+                  Best deal (lowest price per unit)
+                </option>
+                <option value="name_brand">Prefer name brand</option>
+                <option value="store_brand">Prefer off brand (store brand)</option>
+              </select>
+              <span className="field-hint">
+                Which product Thyme should suggest first when ordering ingredients.
+                Best deal may suggest a bigger package that costs more today.
               </span>
             </label>
           </>

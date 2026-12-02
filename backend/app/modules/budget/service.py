@@ -6,8 +6,6 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-import httpx
-
 from app.modules import pantry as pantry_store
 from app.modules.budget import pricing
 from app.modules.budget.schemas import CostLine, RecipeCostResponse, UnpricedIngredient
@@ -17,7 +15,7 @@ from app.modules.recipes.schemas import Ingredient
 from app.modules.recipes.service import get_recipe
 from app.modules.settings.store import get_store  # read-only use
 from app.modules.shared.kroger_terms import kroger_search_term
-from app.modules.shop import kroger
+from app.modules.shop import kroger_client
 
 _LOOKUP_WORKERS = 5
 
@@ -31,10 +29,8 @@ def _fetch(job: tuple[Ingredient, str], location_id: str) -> tuple[list[dict[str
     ingredient, term = job
     try:
         return pricing.lookup_matches(str(ingredient.ingredient_id), term, location_id), None
-    except httpx.HTTPStatusError as exc:
-        return None, f"Kroger lookup failed (HTTP {exc.response.status_code})"
-    except (httpx.HTTPError, kroger.KrogerNotConfigured):
-        return None, "Kroger lookup failed (could not reach Kroger)"
+    except kroger_client.KrogerError as exc:
+        return None, f"Kroger lookup failed: {exc}"
 
 
 def estimate_recipe_cost(user_id: str, recipe_id: str) -> RecipeCostResponse:
@@ -51,12 +47,15 @@ def estimate_recipe_cost(user_id: str, recipe_id: str) -> RecipeCostResponse:
             **extra,
         )
 
-    if not kroger.is_configured():
+    if not kroger_client.configured():
         return unavailable("Kroger price lookups aren't configured on this server.")
     settings = get_store().get(user_id)
-    location_id = settings.kroger_location_id
+    store = settings.kroger_store  # {location_id, name, address}, set on the Kroger Connection tab
+    location_id = store["location_id"] if store else None
     if not location_id:
-        return unavailable("No Kroger store selected yet — pick one in Settings to see prices.")
+        return unavailable(
+            "No Kroger store selected yet. Choose one on the Kroger Connection tab of your Profile to see prices."
+        )
 
     servings = recipe.servings or settings.default_servings or None
     pantry_items = pantry_store.list_items(user_id)
@@ -137,7 +136,7 @@ def estimate_recipe_cost(user_id: str, recipe_id: str) -> RecipeCostResponse:
         recipe_id=recipe.recipe_id,
         title=recipe.title,
         location_id=location_id,
-        location_name=settings.kroger_location_name,
+        location_name=store.get("name"),
         servings=servings,
         total=total,
         cost_per_serving=round(total / servings, 2) if servings else None,

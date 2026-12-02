@@ -11,7 +11,8 @@ type LlmTask =
   | "summarize"
   | "suggest_side"
   | "scale"
-  | "segment";
+  | "segment"
+  | "shop_agent";
 
 type TaskProviders = Record<LlmTask, Provider | null>;
 
@@ -53,6 +54,11 @@ const TASK_LABELS: { task: LlmTask; label: string; hint: string }[] = [
     label: "Upload segmentation",
     hint: "Finds recipe titles when uploading multi-recipe documents.",
   },
+  {
+    task: "shop_agent",
+    label: "Shopping agent",
+    hint: "Finds Kroger products for a recipe. Works best with Anthropic or OpenAI; small local models often struggle with its tools.",
+  },
 ];
 
 const emptyTasks = (): TaskProviders => ({
@@ -61,6 +67,7 @@ const emptyTasks = (): TaskProviders => ({
   suggest_side: null,
   scale: null,
   segment: null,
+  shop_agent: null,
 });
 
 const empty: AiSettingsState = {
