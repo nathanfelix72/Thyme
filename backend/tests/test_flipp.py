@@ -52,6 +52,11 @@ def flipp(client, monkeypatch):
     monkeypatch.setattr(flipp_module, "_memory", {})
     monkeypatch.setattr(flipp_module, "_flyer_locks", {})
     monkeypatch.setattr(flipp_module, "_chosen", {})
+    # These tests are about Flipp: the weekly-ad endpoint mustn't start real
+    # Kroger product searches in the background.
+    from app.modules.shop import kroger_client
+
+    monkeypatch.setattr(kroger_client, "configured", lambda: False)
     client.calls = []
     client.flyers = [_flyer(10)]
     client.fail_with = None

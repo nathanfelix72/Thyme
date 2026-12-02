@@ -331,3 +331,20 @@ def test_shop_choices_fit_the_deal_take_turns_and_use_backups(monkeypatch):
     # Nothing fits: show what Kroger found, so there is still a choice.
     odd = _item(name="Tillamook Cheese", brand="Tillamook", details="Select Varieties, 5 lb")
     assert len(sale_products.shop_choices(odd, "x")) == 3
+
+
+def test_an_unexpected_error_also_waits_before_retrying(kroger, monkeypatch):
+    from app.modules.shop import kroger_client, sale_products
+
+    calls = []
+
+    def broken(term, _loc, limit=10):
+        calls.append(term)
+        raise AttributeError("not a Kroger error")
+
+    monkeypatch.setattr(kroger_client, "search_products", broken)
+    ad, matches = _ad_and_matches()
+    sale_products.products_for("01400390", ad, matches)
+    found, loading = sale_products.products_for("01400390", ad, matches)
+    assert found == {} and not loading
+    assert len(calls) == 1  # not again straight away

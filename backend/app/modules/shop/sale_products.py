@@ -384,6 +384,10 @@ def _lookup_all(
             logger.warning("Kroger lookup failed for %r: %s", term or item.name, exc)
             failed = True
             return
+        except Exception:  # anything unexpected also waits before retrying
+            logger.exception("Kroger lookup broke for %r", term or item.name)
+            failed = True
+            return
         with _lock:
             if term is None:
                 run.found[str(item.id)] = new
