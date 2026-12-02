@@ -15,6 +15,7 @@ from app.modules.shop.schemas import (
     AddProduct,
     CartResult,
     DealProducts,
+    DebateRequest,
     KrogerStore,
     MealDebate,
     MealPlanRequest,
@@ -73,17 +74,23 @@ def plan_shortlist(
     body: MealPlanRequest, user_id: str = Depends(get_current_user_id)
 ) -> MealShortlist:
     """The recipes that fit each planned meal, with the facts the debate
-    will use. No AI runs here."""
-    return _shortlist(user_id, body)[0]
+    will use. No AI runs here. Saved, so the debate uses this same list."""
+    return meal_plan.remember(user_id, body, _shortlist(user_id, body)[0])
 
 
 @router.post("/plan/debate", response_model=MealDebate)
 def plan_debate(
-    body: MealPlanRequest, user_id: str = Depends(get_current_user_id)
+    body: DebateRequest, user_id: str = Depends(get_current_user_id)
 ) -> MealDebate:
-    """Start the debate over this plan's shortlist; poll for the result."""
-    shortlist, recipes = _shortlist(user_id, body)
-    return meal_debate.start(user_id, body, shortlist, recipes)
+    """Start the debate over a shortlist the person was shown; poll for
+    the result."""
+    found = meal_plan.recall(user_id, body.shortlist_id)
+    if found is None:
+        raise HTTPException(
+            status_code=404, detail="That shortlist has expired. Find recipes again."
+        )
+    req, shortlist = found
+    return meal_debate.start(user_id, req, shortlist, sale_match._recipes(user_id))
 
 
 @router.get("/plan/debate/{debate_id}", response_model=MealDebate)

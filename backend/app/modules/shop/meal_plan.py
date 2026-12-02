@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import random
 import re
+import threading
+import uuid
 from functools import lru_cache
 from typing import Callable
 
@@ -337,6 +339,32 @@ def shortlist(
         notes.append("Sale savings are still loading. Try again in a minute.")
     out.notes = notes
     return out
+
+
+# Shortlists shown to people, so Choose my meals plans from the same one
+# (building it again would pick different random recipes). In memory only.
+_SAVED_KEEP = 50
+_saved_lock = threading.Lock()
+_saved: dict[str, tuple[str, MealPlanRequest, MealShortlist]] = {}
+
+
+def remember(user_id: str, req: MealPlanRequest, short: MealShortlist) -> MealShortlist:
+    """Save a shortlist and the form it came from; returns it with its id."""
+    short = short.model_copy(update={"shortlist_id": uuid.uuid4().hex})
+    with _saved_lock:
+        _saved[short.shortlist_id] = (user_id, req, short)
+        for old in list(_saved)[:-_SAVED_KEEP]:
+            del _saved[old]
+    return short
+
+
+def recall(user_id: str, shortlist_id: str) -> tuple[MealPlanRequest, MealShortlist] | None:
+    """The saved form and shortlist, or None if gone or someone else's."""
+    with _saved_lock:
+        found = _saved.get(shortlist_id)
+    if found is None or found[0] != user_id:
+        return None
+    return found[1], found[2]
 
 
 def check(req: MealPlanRequest) -> str | None:

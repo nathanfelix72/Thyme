@@ -23,6 +23,8 @@ type Candidate = {
   picked_for: string;
 };
 type Shortlist = {
+  // Saved on the server: Choose my meals plans from exactly this list.
+  shortlist_id: string;
   slots: Record<string, number>;
   candidates: Record<string, Candidate[]>;
   notes: string[];
@@ -98,6 +100,8 @@ export function ChooseRecipes() {
   const [leftovers, setLeftovers] = useState(0);
   const [priorities, setPriorities] = useState<string[]>(["", "", ""]);
   const [result, setResult] = useState<Shortlist | null>(null);
+  // The form that produced `result`, to notice when it has changed since.
+  const [resultForm, setResultForm] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [debate, setDebate] = useState<Debate | null>(null);
@@ -132,6 +136,8 @@ export function ChooseRecipes() {
     start_date: today(),
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   };
+  const formKey = JSON.stringify(form);
+  const stale = result !== null && resultForm !== formKey;
 
   // While the debate runs, ask how it's going.
   const running = debate?.status === "running" ? debate.debate_id : null;
@@ -159,9 +165,10 @@ export function ChooseRecipes() {
 
   async function startDebate() {
     setError(null);
+    if (!result || stale) return;
     const res = await apiFetch("/api/shop/plan/debate", {
       method: "POST",
-      body: JSON.stringify(form),
+      body: JSON.stringify({ shortlist_id: result.shortlist_id }),
     });
     const body = await res.json().catch(() => null);
     if (!res.ok) {
@@ -193,6 +200,7 @@ export function ChooseRecipes() {
         );
       }
       setResult(body as Shortlist);
+      setResultForm(formKey);
       setDebate(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
@@ -357,7 +365,7 @@ export function ChooseRecipes() {
             <button
               type="button"
               className="choose-btn"
-              disabled={debate?.status === "running"}
+              disabled={debate?.status === "running" || stale}
               onClick={() => void startDebate()}
             >
               {debate?.status === "running"
@@ -367,6 +375,13 @@ export function ChooseRecipes() {
                   : "Choose my meals"}
             </button>
           </div>
+
+          {stale ? (
+            <p className="choose-error" role="status">
+              You changed your choices since finding these recipes. Find
+              recipes again to plan with them.
+            </p>
+          ) : null}
 
           {result.notes.length ? (
             <ul className="choose-notes">

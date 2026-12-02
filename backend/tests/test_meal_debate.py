@@ -177,11 +177,18 @@ BODY = {"meals": {"breakfast": 1, "dinner": 3}, "servings": 2,
         "priorities": ["variety", "quick", "pantry"], "leftovers": 1}
 
 
+def _shortlist_id(app, body=BODY):
+    res = app.post("/api/shop/plan/shortlist", json=body, headers=ME)
+    assert res.status_code == 200, res.text
+    return res.json()["shortlist_id"]
+
+
 def _run(app, fake, monkeypatch):
     from app.modules.shop import meal_debate
 
     monkeypatch.setattr(meal_debate, "_ask", fake)
-    started = app.post("/api/shop/plan/debate", json=BODY, headers=ME)
+    started = app.post("/api/shop/plan/debate",
+                       json={"shortlist_id": _shortlist_id(app)}, headers=ME)
     assert started.status_code == 200, started.text
     return app.get(f"/api/shop/plan/debate/{started.json()['debate_id']}", headers=ME).json()
 
@@ -267,3 +274,33 @@ def test_cost_counts_cached_tokens_at_the_cache_price():
     written = {"input_tokens": 1_000, "output_tokens": 0,
                "cache_creation_input_tokens": 24_000}
     assert _cost("claude-sonnet-5-5", written) == pytest.approx(0.002 + 0.06)
+
+
+def test_plans_from_the_shortlist_that_was_shown(app, monkeypatch):
+    from app.modules.recipes.store import get_recipe_store
+    from app.modules.shop import meal_debate
+
+    fake = FakeModel([[
+        _meal(1, "breakfast", "b1"), _meal(1, "dinner", "d1"),
+        _meal(2, "dinner", "d2"), _meal(3, "dinner", "d3"),
+    ]])
+    monkeypatch.setattr(meal_debate, "_ask", fake)
+    shown = _shortlist_id(app)
+    # A recipe added after the shortlist was shown isn't planned with.
+    get_recipe_store().put(_recipe("Beef Stew", ["beef"], total_time_minutes=60, servings=4))
+    started = app.post("/api/shop/plan/debate", json={"shortlist_id": shown}, headers=ME)
+    assert started.status_code == 200, started.text
+    prefix = fake.calls[0][1]
+    assert "Shepherds Pie" in prefix and "Beef Stew" not in prefix
+
+
+def test_unknown_or_others_shortlist_is_refused(app):
+    shown = _shortlist_id(app)
+    for headers, body in [
+        (OTHER, {"shortlist_id": shown}),
+        (ME, {"shortlist_id": "0" * 32}),
+    ]:
+        res = app.post("/api/shop/plan/debate", json=body, headers=headers)
+        assert res.status_code == 404
+        assert "Find recipes again" in res.json()["detail"]
+    assert app.post("/api/shop/plan/debate", json=BODY, headers=ME).status_code == 422

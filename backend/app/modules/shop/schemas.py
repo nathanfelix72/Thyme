@@ -281,9 +281,17 @@ class MealCandidate(BaseModel):
 
 
 class MealShortlist(BaseModel):
+    # Saved on the server; Choose my meals plans from exactly this list.
+    shortlist_id: str = ""
     slots: dict[str, int]
     candidates: dict[str, list[MealCandidate]] = Field(default_factory=dict)
     notes: list[str] = Field(default_factory=list)
+
+
+class DebateRequest(BaseModel):
+    """Plan from a shortlist the person was shown (MealShortlist.shortlist_id)."""
+
+    shortlist_id: str = Field(pattern=r"^[0-9a-f]{32}$")
 
 
 class PlannedMeal(BaseModel):
