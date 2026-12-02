@@ -200,3 +200,23 @@ class WeeklyAd(BaseModel):
     offers_loading: bool = False
     # Where the page images are; used on the server only.
     layout: FlyerLayout | None = Field(default=None, exclude=True)
+
+
+class DealProducts(BaseModel):
+    """Products to pick from for one weekly-ad deal."""
+
+    products: list[KrogerProduct]
+
+
+class AddProduct(BaseModel):
+    """One product the shopper picked, to add to their Kroger cart."""
+
+    upc: str = Field(pattern=r"^[0-9]{13}$")
+    quantity: int = Field(default=1, ge=1, le=99)
+    modality: Literal["PICKUP", "DELIVERY"] = "PICKUP"
+
+
+class CartResult(BaseModel):
+    added: int
+    unknown: int  # sent, but Kroger never said whether it was added
+    message: str

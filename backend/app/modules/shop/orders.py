@@ -28,7 +28,7 @@ from app.modules.shop.runs import (
     get_run_store,
     sellable,
 )
-from app.modules.shop.schemas import KrogerProduct
+from app.modules.shop.schemas import CartItem, KrogerProduct
 
 logger = logging.getLogger(__name__)
 
@@ -251,3 +251,23 @@ def add_approved(user_id: str, run_id: str) -> AddOutcome:
     if changed:
         message += f" {len(changed)} changed and need another look."
     return AddOutcome(added=len(ready), sent_back=len(changed), message=message)
+
+
+def add_product(
+    user_id: str, location_id: str, upc: str, quantity: int, modality: Modality
+) -> AddOutcome:
+    """Add one product the shopper picked from a deal, sent at most once.
+    The click is the approval; the product is checked again first."""
+    token = kroger_account.user_access_token(user_id)
+    now = kroger_client.get_product(upc, location_id)
+    if not sellable(now, modality):
+        raise Conflict(f"{now.name} isn’t available for {modality.lower()} right now.")
+    line = CartItem(upc=upc, quantity=quantity, modality=modality)
+    try:
+        kroger_client.add_to_cart(token, [line])
+    except KrogerCartUnknown as exc:
+        return AddOutcome(unknown=quantity, message=str(exc))
+    except KrogerAuthError:
+        kroger_account.forget(user_id)
+        raise
+    return AddOutcome(added=quantity, message=f"Added {quantity} × {now.name} to your cart.")

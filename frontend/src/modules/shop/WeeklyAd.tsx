@@ -9,6 +9,7 @@ import {
   type KrogerProduct,
   type SaleItem,
 } from "./saleItem";
+import { ShopDeal } from "./ShopDeal";
 import "./shop.css";
 
 type Store = { location_id: string; name: string; address: string };
@@ -54,6 +55,7 @@ export function WeeklyAd() {
   const [ad, setAd] = useState<Ad | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [shopping, setShopping] = useState<SaleItem | null>(null);
 
   useEffect(() => {
     if (!ready || !signedIn) return;
@@ -135,6 +137,7 @@ export function WeeklyAd() {
       product={ad.products[String(item.id)]?.[0]}
       savings={ad.savings[String(item.id)]}
       detailsPending={ad.loading && !item.has_details}
+      onShop={() => setShopping(item)}
     />
   );
 
@@ -202,6 +205,10 @@ export function WeeklyAd() {
         <h2 className="ad-section-title">All other deals</h2>
       ) : null}
       <div className="ad-grid">{singles.map(card)}</div>
+
+      {shopping ? (
+        <ShopDeal item={shopping} onClose={() => setShopping(null)} />
+      ) : null}
     </div>
   );
 }
@@ -238,11 +245,13 @@ function DealCard({
   product,
   savings,
   detailsPending,
-
+  onShop,
+}: {
   item: SaleItem;
   product: KrogerProduct | undefined;
   savings: number | undefined;
   detailsPending: boolean;
+  onShop: () => void;
 }) {
   const image = product?.image_url ?? item.image_url;
   const price = priceLabel(item);
@@ -315,6 +324,16 @@ function DealCard({
             ) : null}
           </p>
         ) : null}
+
+        {detailsPending ? null : (
+          <button
+            type="button"
+            className={`ad-card__shop${product ? "" : " ad-card__shop--alone"}`}
+            onClick={onShop}
+          >
+            Shop<span className="visually-hidden"> {item.name}</span>
+          </button>
+        )}
 
         {item.fine_print && !item.bundle ? (
           <details className="ad-card__fine">

@@ -8,8 +8,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from app.modules.settings.store import get_store
 from app.modules.shared.auth import get_current_user_id
 from app.modules.shared.schemas import StubStatus
-from app.modules.shop import flipp, flyer_offers, sale_match, sale_products
+from app.modules.shop import flipp, flyer_offers, orders, sale_match, sale_products
+from app.modules.shop.kroger_client import KrogerAuthError, KrogerError
+from app.modules.shop.runs import Conflict
 from app.modules.shop.schemas import (
+    AddProduct,
+    CartResult,
+    DealProducts,
     KrogerStore,
     SaleMatches,
     WeeklyAd,
@@ -48,6 +53,46 @@ def sale_matches(user_id: str = Depends(get_current_user_id)) -> SaleMatches:
             sale_products.deal_savings(result.matches, result.products),
         )
     return result
+
+
+@router.get("/deals/{item_id}/products", response_model=DealProducts)
+def deal_products(
+    item_id: int, q: str | None = None, user_id: str = Depends(get_current_user_id)
+) -> DealProducts:
+    """Products at the user's store for one deal, to pick from: those the
+    tile names that fit the deal, or a search of the shopper's own."""
+    ad = _weekly_ad(user_id)
+    item = next((i for i in ad.items if i.id == item_id), None)
+    if item is None or ad.store is None:
+        raise HTTPException(status_code=404, detail="That deal isn’t in this week’s ad.")
+    if q is not None and len(q.strip()) < 3:
+        raise HTTPException(status_code=400, detail="Search for at least 3 letters.")
+    try:
+        found = sale_products.shop_choices(item, ad.store.location_id, q)
+    except KrogerError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return DealProducts(products=found)
+
+
+@router.post("/cart", response_model=CartResult)
+def add_to_cart(body: AddProduct, user_id: str = Depends(get_current_user_id)) -> CartResult:
+    """Add one picked product to the user's Kroger cart, at most once."""
+    saved = get_store().get(user_id).kroger_store
+    if not saved:
+        raise HTTPException(
+            status_code=400,
+            detail="Choose a store on the Kroger Connection tab of your Profile.",
+        )
+    try:
+        done = orders.add_product(
+            user_id, KrogerStore(**saved).location_id, body.upc, body.quantity, body.modality
+        )
+    except (Conflict, KrogerAuthError) as exc:
+        # Not 401: that would look like being signed out of Thyme.
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except KrogerError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return CartResult(added=done.added, unknown=done.unknown, message=done.message)
 
 
 def _weekly_ad(user_id: str) -> WeeklyAd:
