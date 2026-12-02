@@ -627,7 +627,10 @@ def _planner_model(user_id: str) -> tuple[Any, str | None]:
     if provider == "anthropic":
         name = config.MEAL_PLANNER_CLAUDE_MODEL
         model = model_call.claude(user_id, name, config.MEAL_PLANNER_CLAUDE_EFFORT)
-        return model.bind_tools(tools), name
+        # Cache the whole conversation so far on every reply, not just the
+        # facts: each turn re-sends all the earlier ones, and cached input
+        # costs a tenth as much.
+        return model.bind_tools(tools).bind(cache_control={"type": "ephemeral"}), name
     model = build_chat_model(
         provider,
         openai_api_key=settings.openai_api_key,

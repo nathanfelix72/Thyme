@@ -409,3 +409,27 @@ def test_recipe_details_and_unknown_tools():
     assert out["facts"].startswith("Taco Soup | 40 min") and "beans" in out["ingredients"]
     assert "isn't a candidate id" in bench.run("recipe_details", {"recipe": "z9"})["error"]
     assert "no tool" in bench.run("buy_groceries", {})["error"]
+
+
+def test_claude_caches_the_whole_conversation(monkeypatch):
+    from app.modules.settings.store import get_store
+    from app.modules.shop import meal_debate, model_call
+
+    bound = {}
+
+    class Model:
+        def bind_tools(self, tools):
+            bound["tools"] = [t.__name__ for t in tools]
+            return self
+
+        def bind(self, **kwargs):
+            bound.update(kwargs)
+            return self
+
+    settings = get_store().get("alice")
+    monkeypatch.setattr(type(settings), "provider_for", lambda self, task: "anthropic")
+    monkeypatch.setattr(model_call, "claude", lambda *_a, **_k: Model())
+    _model, name = meal_debate._planner_model("alice")
+    assert name == "claude-sonnet-5-5"
+    assert bound["cache_control"] == {"type": "ephemeral"}
+    assert "find_swaps" in bound["tools"]
