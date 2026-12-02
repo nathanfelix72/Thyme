@@ -966,7 +966,7 @@
   font-weight: 700;
 }
 
-/* The debate running: three steps. */
+/* The planner running: three stages. */
 .choose-progress {
   margin-top: 1rem;
   padding: 1rem 1.15rem;
@@ -1145,55 +1145,40 @@
   font-size: 0.9rem;
 }
 
-/* The debate transcript. */
-.choose-round h3 {
-  margin: 1rem 0 0.5rem;
-  font-family: var(--font-display);
-  font-size: 1.05rem;
-}
-
-.choose-turns {
+/* The planner agent's steps. */
+.choose-steps {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
-  gap: 0.75rem;
-}
-
-.choose-turn {
-  padding: 0.75rem 0.9rem;
-  border: 1px solid var(--line);
-  border-left: 4px solid var(--leaf-deep);
-  border-radius: 6px 12px 12px 6px;
-  background: var(--panel);
-  font-size: 0.85rem;
-}
-
-.choose-turn--2 {
-  border-left-color: var(--leaf);
-}
-
-.choose-turn--3 {
-  border-left-color: var(--citrus);
-}
-
-.choose-turn h4 {
-  margin: 0 0 0.35rem;
+  gap: 0.35rem;
+  margin: 0.75rem 0 0;
+  padding: 0 0 0 1.1rem;
   font-size: 0.9rem;
 }
 
-.choose-turn p {
-  margin: 0 0 0.5rem;
-  line-height: 1.45;
-}
-
-.choose-turn ul {
+.choose-steps p {
   margin: 0;
-  padding: 0;
-  list-style: none;
-  color: var(--muted);
 }
 
-.choose-turn li span {
+.choose-steps__thought {
+  color: var(--muted);
+  font-style: italic;
+}
+
+/* Code's scores for the plan. */
+.choose-scores {
+  margin-top: 1rem;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.choose-scores caption {
+  text-align: left;
   font-weight: 700;
+}
+
+.choose-scores th,
+.choose-scores td {
+  padding: 0.3rem 0.6rem 0.3rem 0;
+  text-align: left;
 }
 
 .choose-cost {
@@ -1211,47 +1196,6 @@
   .choose-btn {
     width: 100%;
   }
-}
-
-.choose-turn__emphasis {
-  display: block;
-  font-size: 0.7rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
-.choose-turn--planner {
-  border-left-color: var(--ink);
-}
-
-.choose-turn .choose-swaps {
-  display: grid;
-  gap: 0.35rem;
-  color: var(--ink);
-}
-
-.choose-swaps li {
-  padding-left: 0.9rem;
-  text-indent: -0.9rem;
-}
-
-.choose-swaps li::before {
-  content: "⇄ ";
-  color: var(--leaf);
-}
-
-.choose-swaps--none {
-  color: var(--muted);
-  font-style: italic;
-}
-
-.choose-decisions {
-  display: grid;
-  gap: 0.35rem;
-  margin: 0;
-  padding: 0 0 0 1.1rem;
-  font-size: 0.9rem;
 }
 
 .choose-chips .choose-chip--pick {

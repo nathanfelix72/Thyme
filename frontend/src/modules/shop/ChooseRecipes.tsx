@@ -39,21 +39,28 @@ type PlannedMeal = {
   batches: number;
   why: string;
 };
+// One tool call the planner agent made.
+type AgentStep = { tool: string; text: string; thought: string };
+type PlanScore = {
+  total: number | null; // weighted 0-100
+  priorities: {
+    id: string;
+    label: string;
+    rank: number;
+    weight: number;
+    score: number | null; // 0-100; null when it can't be measured
+    detail: string;
+  }[];
+};
 type Debate = {
   debate_id: string;
   status: "running" | "done" | "failed";
   stage: string;
   error: string | null;
-  // The planner's draft, then one checker per priority.
-  turns: {
-    role: "planner" | "checker";
-    priority: string;
-    rank: number;
-    argument: string;
-    meals: PlannedMeal[];
-    swaps: string[];
-  }[];
-  decisions: string[];
+  steps: AgentStep[];
+  // Code's scores for the agent's first plan and its final one.
+  draft_score: PlanScore | null;
+  score: PlanScore | null;
   plan: PlannedMeal[];
   summary: string;
   trade_offs: string[];
@@ -80,7 +87,7 @@ function dayLabel(day: number): string {
   });
 }
 const RANKS = ["Most important", "Second", "Third"];
-const STAGES = ["Draft", "Checks", "Decide"];
+const STAGES = ["Draft", "Improve", "Finish"];
 
 function mealName(meal: string): string {
   return meal[0].toUpperCase() + meal.slice(1);
@@ -379,10 +386,9 @@ export function ChooseRecipes() {
                 running
               </h2>
               <p>
-                An AI planner drafts the meals using your priorities in order.
-                A checker for each priority reviews the draft and suggests
-                swaps, and the planner decides which to take. Takes about a
-                minute.
+                An AI planner agent drafts the meals, then improves them:
+                it asks the app for swaps that score better on your
+                priorities and decides which to take. Takes about a minute.
               </p>
             </div>
             <button
@@ -536,13 +542,59 @@ function Stepper({
   );
 }
 
+/** Code's score for each priority, first plan and final, and the total
+ * weighted by the person's order. */
+function ScoreCard({
+  final,
+  draft,
+}: {
+  final: PlanScore;
+  draft: PlanScore | null;
+}) {
+  const show = (n: number | null | undefined) => (n == null ? "–" : `${n}`);
+  return (
+    <table className="choose-scores">
+      <caption>How the plan scores (0–100)</caption>
+      <thead>
+        <tr>
+          <th scope="col">Priority</th>
+          <th scope="col">Counts</th>
+          <th scope="col">First plan</th>
+          <th scope="col">Final</th>
+          <th scope="col">Measure</th>
+        </tr>
+      </thead>
+      <tbody>
+        {final.priorities.map((p) => (
+          <tr key={p.id}>
+            <th scope="row">
+              {p.rank}. {p.label}
+            </th>
+            <td>×{p.weight}</td>
+            <td>
+              {show(draft?.priorities.find((d) => d.id === p.id)?.score)}
+            </td>
+            <td>{show(p.score)}</td>
+            <td>{p.detail}</td>
+          </tr>
+        ))}
+      </tbody>
+      <tfoot>
+        <tr>
+          <th scope="row">Total</th>
+          <td />
+          <td>{show(draft?.total)}</td>
+          <td>{show(final.total)}</td>
+          <td />
+        </tr>
+      </tfoot>
+    </table>
+  );
+}
+
 function DebateView({ debate }: { debate: Debate }) {
   if (debate.status === "running") {
-    const step = debate.stage.startsWith("The planner is weighing")
-      ? 2
-      : debate.stage.startsWith("Checking")
-        ? 1
-        : 0;
+    const step = debate.steps.some((s) => s.tool === "set_plan") ? 1 : 0;
     return (
       <div className="choose-progress" role="status">
         <ol>
@@ -555,7 +607,19 @@ function DebateView({ debate }: { debate: Debate }) {
             </li>
           ))}
         </ol>
-        <p>{debate.stage || "Starting…"}</p>
+        <p>
+          {debate.stage || "Starting…"}
+          {debate.score?.total != null
+            ? ` Score so far: ${debate.score.total}.`
+            : ""}
+        </p>
+        {debate.steps.length ? (
+          <ol className="choose-steps">
+            {debate.steps.slice(-4).map((s, n) => (
+              <li key={`${debate.steps.length}-${n}`}>{s.text}</li>
+            ))}
+          </ol>
+        ) : null}
       </div>
     );
   }
@@ -567,8 +631,6 @@ function DebateView({ debate }: { debate: Debate }) {
     );
   }
   const days = [...new Set(debate.plan.map((p) => p.day))];
-  const draft = debate.turns.find((t) => t.role === "planner");
-  const checks = debate.turns.filter((t) => t.role === "checker");
   return (
     <section className="choose-plan">
       <h2>Your meals</h2>
@@ -610,6 +672,9 @@ function DebateView({ debate }: { debate: Debate }) {
         ))}
       </ol>
 
+      {debate.score ? (
+        <ScoreCard final={debate.score} draft={debate.draft_score} />
+      ) : null}
       {debate.trade_offs.length ? (
         <div className="choose-tradeoffs">
           <h3>Trade-offs</h3>
@@ -630,65 +695,16 @@ function DebateView({ debate }: { debate: Debate }) {
 
       <details className="choose-details">
         <summary>How the plan was made</summary>
-        {draft ? (
-          <section className="choose-round">
-            <h3>1 · The planner's draft</h3>
-            <article className="choose-turn choose-turn--planner">
-              <p>{draft.argument}</p>
-              <ul>
-                {draft.meals.map((m) => (
-                  <li key={`${m.day}-${m.meal}`}>
-                    <span>
-                      {dayLabel(m.day)} · {m.meal}
-                    </span>{" "}
-                    {m.title}
-                    {m.leftovers_from_day ? " (leftovers)" : ""}
-                  </li>
-                ))}
-              </ul>
-            </article>
-          </section>
-        ) : null}
-        {checks.length ? (
-          <section className="choose-round">
-            <h3>2 · The checks</h3>
-            <div className="choose-turns">
-              {checks.map((t) => (
-                <article
-                  key={t.priority}
-                  className={`choose-turn choose-turn--${t.rank}`}
-                >
-                  <h4>
-                    <span className="choose-turn__emphasis">
-                      Checks priority {t.rank}
-                    </span>{" "}
-                    {t.priority}
-                  </h4>
-                  <p>{t.argument}</p>
-                  {t.swaps.length ? (
-                    <ul className="choose-swaps">
-                      {t.swaps.map((s) => (
-                        <li key={s}>{s}</li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="choose-swaps--none">No swaps suggested.</p>
-                  )}
-                </article>
-              ))}
-            </div>
-          </section>
-        ) : null}
-        {debate.decisions.length ? (
-          <section className="choose-round">
-            <h3>3 · The planner's decisions</h3>
-            <ul className="choose-decisions">
-              {debate.decisions.map((d) => (
-                <li key={d}>{d}</li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
+        <ol className="choose-steps">
+          {debate.steps.map((s, n) => (
+            <li key={n}>
+              {s.thought ? (
+                <p className="choose-steps__thought">{s.thought}</p>
+              ) : null}
+              <p>{s.text}</p>
+            </li>
+          ))}
+        </ol>
       </details>
       {debate.cost ? (
         <p className="choose-cost">
