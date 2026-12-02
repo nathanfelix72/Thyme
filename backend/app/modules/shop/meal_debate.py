@@ -61,7 +61,9 @@ MAX_SECONDS = 180.0
 
 # What each priority means, and the facts that show it.
 GUIDES = {
-    "pantry": "Use the most pantry items (the 'pantry' fact), so less has to "
+    "fridge": "Use up the perishables already in the pantry (listed below "
+    "with their amounts), early in the week, before they spoil.",
+    "pantry":"Use the most pantry items (the 'pantry' fact), so less has to "
     "be bought.",
     "sale": "Use this week's sale ingredients: the larger the 'sale' saving, "
     "the better.",
@@ -522,15 +524,30 @@ def _rules(leftovers: int) -> str:
     return rules
 
 
+def _have(facts: _Facts, name: str) -> str:
+    """How much of a pantry item there is, in words, if the pantry says."""
+    from app.modules.shop import packages
+
+    item = packages.find(name)
+    amount = facts.short.on_hand.get(item.name) if item else None
+    return packages.show(item, amount) if item and amount else ""
+
+
 def _prefix(facts: _Facts) -> str:
     """The start of every request, the same each time so it can be cached."""
     priorities = "\n".join(
-        f"{n}. {_label(p)}: {GUIDES[p]}" for n, p in enumerate(facts.req.priorities, 1)
+        f"{n}. {_label(p)}" + (f": {GUIDES[p]}" if p in GUIDES else "")
+        for n, p in enumerate(facts.req.priorities, 1)
+    )
+    fridge = ", ".join(
+        name + (f" ({_have(facts, name)})" if _have(facts, name) else "")
+        for name in facts.short.fridge
     )
     return (
         "You are helping plan a household's meals from their own recipes.\n\n"
         f"Their priorities, most important first:\n{priorities}\n\n"
-        "The facts below were worked out from the recipes. Trust them and "
+        + (f"Perishables in their pantry now: {fridge}.\n\n" if fridge else "")
+        + "The facts below were worked out from the recipes. Trust them and "
         "don't assume facts that aren't listed.\n\n"
         + facts.text()
         + "\n\n" + _rules(facts.req.leftovers)

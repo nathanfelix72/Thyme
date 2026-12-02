@@ -574,3 +574,18 @@ def test_a_failed_revision_keeps_the_plan(app, monkeypatch):
     assert debate["status"] == "done"
     assert debate["error"] == "Planning stopped unexpectedly."
     assert debate["plan"] == before
+
+
+def test_a_plan_with_the_standard_goals_reaches_the_agent(app, monkeypatch):
+    """The form sends no priorities: every plan aims for the four goals."""
+    from app.modules.shop import meal_debate
+
+    fake = FakeAgent([[("finish", {"summary": "Done."})]])
+    monkeypatch.setattr(meal_debate, "_planner_model", lambda _uid: (fake, None))
+    body = {k: v for k, v in BODY.items() if k != "priorities"}
+    started = app.post("/api/shop/plan/debate", json={"shortlist_id": _shortlist_id(app, body)},
+                       headers=ME)
+    debate = app.get(f"/api/shop/plan/debate/{started.json()['debate_id']}", headers=ME).json()
+    assert debate["status"] == "done", debate
+    assert [p["id"] for p in debate["score"]["priorities"]] == ["fridge", "use_up", "sale", "pantry"]
+    assert "Use up the perishables already in the pantry" in fake.seen[0][0].content[0]["text"]
