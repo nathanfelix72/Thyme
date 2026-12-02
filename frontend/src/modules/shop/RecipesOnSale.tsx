@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
 import { useAuth } from "../../auth/AuthContext";
 import { apiFetch } from "../../lib/api";
 import { RecipeDrawer } from "../rag/RecipeDrawer";
 import type { Recipe } from "../rag/types";
 import { OrderDialog } from "./OrderDialog";
+import { LoadErrorMessage, type LoadError } from "./WeeklyAd";
 import {
   money,
   priceLabel,
@@ -49,7 +49,10 @@ const CARD_SAVINGS = 3;
 export function RecipesOnSale() {
   const { ready, signedIn } = useAuth();
   const [data, setData] = useState<Matches | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<LoadError | null>(null);
+  const [attempt, setAttempt] = useState(0); // bumped by "Try again"
+  // A recipe that wouldn't open: a note, not a page-wide error.
+  const [openError, setOpenError] = useState<string | null>(null);
   const [open, setOpen] = useState<{ recipe: Recipe; order: boolean } | null>(
     null,
   );
@@ -64,14 +67,17 @@ export function RecipesOnSale() {
       try {
         const res = await apiFetch("/api/shop/sale-matches");
         const body = await res.json().catch(() => null);
-        if (!res.ok) {
-          throw new Error(
-            typeof body?.detail === "string"
-              ? body.detail
-              : "Could not match this week's ad.",
-          );
-        }
         if (stopped) return;
+        if (!res.ok) {
+          setError({
+            text:
+              typeof body?.detail === "string"
+                ? body.detail
+                : "Could not match this week's ad.",
+            store: res.status === 400,
+          });
+          return;
+        }
         const next = body as Matches;
         setData(next);
         if (
@@ -81,30 +87,27 @@ export function RecipesOnSale() {
         ) {
           timer = window.setTimeout(load, POLL_MS);
         }
-      } catch (err) {
-        if (!stopped)
-          setError(
-            err instanceof Error ? err.message : "Something went wrong.",
-          );
+      } catch {
+        if (!stopped) setError({ text: "Could not reach Thyme.", store: false });
       }
     }
+    setError(null);
     void load();
     return () => {
       stopped = true;
       window.clearTimeout(timer);
     };
-  }, [ready, signedIn]);
+  }, [ready, signedIn, attempt]);
 
   async function openRecipe(recipeId: string, order: boolean) {
     setOpening(recipeId);
+    setOpenError(null);
     try {
       const res = await apiFetch(`/api/recipes/${recipeId}`);
       if (!res.ok) throw new Error("Could not load that recipe.");
       setOpen({ recipe: (await res.json()) as Recipe, order });
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Could not load that recipe.",
-      );
+    } catch {
+      setOpenError("Could not open that recipe. Try again.");
     } finally {
       setOpening(null);
     }
@@ -112,9 +115,7 @@ export function RecipesOnSale() {
 
   if (error) {
     return (
-      <p className="ad-message">
-        {error} <Link to="/kroger-settings">Kroger Connection</Link>
-      </p>
+      <LoadErrorMessage error={error} onRetry={() => setAttempt((n) => n + 1)} />
     );
   }
   if (!data) return <p className="ad-message">Loading…</p>;
@@ -165,6 +166,11 @@ export function RecipesOnSale() {
       {data.error ? (
         <p className="ad-status" role="alert">
           {data.error}
+        </p>
+      ) : null}
+      {openError ? (
+        <p className="ad-status" role="alert">
+          {openError}
         </p>
       ) : null}
 

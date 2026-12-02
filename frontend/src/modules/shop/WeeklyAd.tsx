@@ -43,6 +43,9 @@ type Ad = {
 
 const POLL_MS = 3000;
 
+/** A load error; `store` when it's about the store setting (a 400). */
+export type LoadError = { text: string; store: boolean };
+
 function day(iso: string): string {
   const date = new Date(iso);
   return Number.isNaN(date.getTime())
@@ -53,7 +56,8 @@ function day(iso: string): string {
 export function WeeklyAd() {
   const { ready, signedIn } = useAuth();
   const [ad, setAd] = useState<Ad | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<LoadError | null>(null);
+  const [attempt, setAttempt] = useState(0); // bumped by "Try again"
   const [query, setQuery] = useState("");
   const [shopping, setShopping] = useState<SaleItem | null>(null);
 
@@ -68,40 +72,40 @@ export function WeeklyAd() {
       try {
         const res = await apiFetch("/api/shop/weekly-ad");
         const data = await res.json().catch(() => null);
-        if (!res.ok) {
-          throw new Error(
-            typeof data?.detail === "string"
-              ? data.detail
-              : "Could not load the weekly ad.",
-          );
-        }
         if (stopped) return;
+        if (!res.ok) {
+          setError({
+            text:
+              typeof data?.detail === "string"
+                ? data.detail
+                : "Could not load the weekly ad.",
+            store: res.status === 400,
+          });
+          return;
+        }
         const next = data as Ad;
         setAd(next);
         if (next.loading || next.products_loading || next.offers_loading) {
           timer = window.setTimeout(load, POLL_MS);
         }
-      } catch (err) {
+      } catch {
         if (!stopped) {
-          setError(
-            err instanceof Error ? err.message : "Something went wrong.",
-          );
+          setError({ text: "Could not reach Thyme.", store: false });
         }
       }
     }
 
+    setError(null);
     void load();
     return () => {
       stopped = true;
       window.clearTimeout(timer);
     };
-  }, [ready, signedIn]);
+  }, [ready, signedIn, attempt]);
 
   if (error) {
     return (
-      <p className="ad-message">
-        {error} <Link to="/kroger-settings">Kroger Connection</Link>
-      </p>
+      <LoadErrorMessage error={error} onRetry={() => setAttempt((n) => n + 1)} />
     );
   }
   if (!ad) return <p className="ad-message">Loading this week’s ad…</p>;
@@ -210,6 +214,29 @@ export function WeeklyAd() {
         <ShopDeal item={shopping} onClose={() => setShopping(null)} />
       ) : null}
     </div>
+  );
+}
+
+/** The error, a link to fix the store when that's the problem, and a way
+ * to try again (Flipp or Kroger may only be down for a moment). */
+export function LoadErrorMessage({
+  error,
+  onRetry,
+}: {
+  error: LoadError;
+  onRetry: () => void;
+}) {
+  return (
+    <p className="ad-message" role="alert">
+      {error.text}{" "}
+      {error.store ? (
+        <Link to="/kroger-settings">Kroger Connection</Link>
+      ) : (
+        <button type="button" className="text-btn" onClick={onRetry}>
+          Try again
+        </button>
+      )}
+    </p>
   );
 }
 
