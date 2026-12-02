@@ -117,6 +117,41 @@ class SaleMatch(BaseModel):
     search_term: str = ""  # for finding the product at Kroger
 
 
+class IngredientOnSale(BaseModel):
+    ingredient: str  # the line as the recipe words it
+    item_ids: list[int]  # ad items (SaleMatch.item.id) it can be bought as
+    # Dollars saved buying it on sale (the best of its deals); None = unknown.
+    savings: float | None = None
+
+
+class RecipeOnSale(BaseModel):
+    recipe_id: str
+    title: str
+    ingredient_count: int
+    deal_count: int  # different ad items its on-sale lines can be bought as
+    # Dollars saved buying one of each on-sale ingredient: each line's best
+    # deal, each deal counted once.
+    savings: float = 0.0
+    on_sale: list[IngredientOnSale]
+
+
+class SaleMatches(BaseModel):
+    flyer_id: int
+    merchant: str
+    valid_from: str
+    valid_to: str
+    # no_recipes / waiting_for_ad: nothing to do yet; matching: ask again shortly.
+    status: Literal["no_recipes", "waiting_for_ad", "matching", "done"] = "done"
+    ingredient_count: int = 0
+    error: str | None = None
+    matches: list[SaleMatch] = Field(default_factory=list)
+    # Recipes with at least one ingredient on sale, most on sale first.
+    recipes: list[RecipeOnSale] = Field(default_factory=list)
+    # Kroger products for each matched deal, by ad item id, best first.
+    products: dict[int, list[KrogerProduct]] = Field(default_factory=dict)
+    products_loading: bool = False
+
+
 class FlyerLayout(BaseModel):
     """Where the flyer's page images are: 256px tiles at
     https://f.wishabi.net/{path}{zoom}_{x}_{y}.jpg, rows counted from the

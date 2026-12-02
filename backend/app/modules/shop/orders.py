@@ -12,7 +12,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from app.modules.recipes.schemas import Ingredient
 from app.modules.settings.store import get_store
-from app.modules.shop import agent, kroger_account, kroger_client
+from app.modules.shop import agent, kroger_account, kroger_client, sale_hints
 from app.modules.shop.kroger_client import (
     KrogerAuthError,
     KrogerCartUnknown,
@@ -84,12 +84,15 @@ def start_run(
     if store.active_runs(user_id) >= MAX_ACTIVE_RUNS:
         raise Conflict("Wait for your current searches to finish first.")
 
+    sales = sale_hints.for_order(user_id, ingredients)
     # Preferences and store always come from saved settings, never the request.
     context = replace(
         recipe,
         location_id=settings.kroger_store["location_id"],
         shopping_preference=settings.shopping_preference,
         excluded=list(settings.always_exclude_ingredients or []),
+        sale_hints={str(pos): sale.note for pos, sale in sales.items()},
+        sale_deals={str(pos): sale.deals for pos, sale in sales.items()},
         budget=agent.CallBudget(),
     )
     run_id = store.create(user_id, context, ingredients, modality)
@@ -98,7 +101,11 @@ def start_run(
         def search() -> Any:
             graph = agent.build_agent(model, context, InMemorySaver())
             result = agent.start(
-                graph, _THREAD, ingredient, preference=context.shopping_preference
+                graph,
+                _THREAD,
+                ingredient,
+                preference=context.shopping_preference,
+                sale=context.sale_hints.get(str(pos), ""),
             )
             return result, agent.snapshot(graph, _THREAD)
 
@@ -132,7 +139,12 @@ def retry_item(user_id: str, run_id: str, pos: int, version: int, note: str) -> 
             result = agent.retry(graph, _THREAD, note)
         else:
             result = agent.start(
-                graph, _THREAD, item.ingredient, note, context.shopping_preference
+                graph,
+                _THREAD,
+                item.ingredient,
+                note,
+                context.shopping_preference,
+                context.sale_hints.get(str(pos), ""),
             )
         return result, agent.snapshot(graph, _THREAD)
 

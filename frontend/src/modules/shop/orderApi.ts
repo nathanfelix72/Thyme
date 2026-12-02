@@ -12,6 +12,8 @@ export type Product = {
   unit_price: string | null;
   store_brand: boolean;
   excluded_because: string | null;
+  /** "On sale: Kroger Cheese $2.99 with card" when it's on this week's ad. */
+  on_sale?: string | null;
 };
 
 export type ItemStatus =

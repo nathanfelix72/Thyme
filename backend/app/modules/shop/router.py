@@ -8,9 +8,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from app.modules.settings.store import get_store
 from app.modules.shared.auth import get_current_user_id
 from app.modules.shared.schemas import StubStatus
-from app.modules.shop import flipp, flyer_offers, sale_products
+from app.modules.shop import flipp, flyer_offers, sale_match, sale_products
 from app.modules.shop.schemas import (
     KrogerStore,
+    SaleMatches,
     WeeklyAd,
 )
 
@@ -30,6 +31,23 @@ def weekly_ad(user_id: str = Depends(get_current_user_id)) -> WeeklyAd:
         ad.savings = sale_products.savings_by_item(ad.items, ad.products)
     ad.offers, ad.offers_loading = flyer_offers.offers_for(user_id, ad)
     return ad
+
+
+@router.get("/sale-matches", response_model=SaleMatches)
+def sale_matches(user_id: str = Depends(get_current_user_id)) -> SaleMatches:
+    """Which of this week's ad items match ingredients in the user's recipes,
+    and the Kroger products for those deals."""
+    ad = _weekly_ad(user_id)
+    result = sale_match.sale_matches(user_id, ad)
+    if ad.store:
+        result.products, result.products_loading = sale_products.products_for(
+            ad.store.location_id, ad, result.matches
+        )
+        result.recipes = sale_match.rank_by_savings(
+            result.recipes,
+            sale_products.deal_savings(result.matches, result.products),
+        )
+    return result
 
 
 def _weekly_ad(user_id: str) -> WeeklyAd:

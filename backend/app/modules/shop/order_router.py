@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from app.modules.recipes.schemas import Ingredient
 from app.modules.shared.auth import get_current_user_id
-from app.modules.shop import orders
+from app.modules.shop import orders, sale_hints
 from app.modules.shop.agent import (
     MAX_NOTE,
     MAX_RETRIES,
@@ -96,6 +96,8 @@ class ProductView(KrogerProduct):
     store_brand: bool = False
     # The user's excluded ingredient that this product's name mentions.
     excluded_because: str | None = None
+    # "On sale: Kroger Cheese $2.99 with card" when it's on this week's ad.
+    on_sale: str | None = None
 
 
 class StepView(BaseModel):
@@ -171,12 +173,15 @@ class AddResult(BaseModel):
     run: RunView
 
 
-def _product(product: KrogerProduct, excluded: list[str]) -> ProductView:
+def _product(
+    product: KrogerProduct, excluded: list[str], deals: list[dict[str, Any]] | None = None
+) -> ProductView:
     return ProductView(
         **product.model_dump(),
         unit_price=unit_price(product),
         store_brand=is_house_brand(product),
         excluded_because=excluded_match(f"{product.brand} {product.name}", excluded),
+        on_sale=sale_hints.sale_label(product, deals) if deals else None,
     )
 
 
@@ -194,7 +199,7 @@ def _step(entry: dict[str, Any]) -> StepView:
     )
 
 
-def _item(item: Item, excluded: list[str]) -> ItemView:
+def _item(item: Item, excluded: list[str], deals: list[dict[str, Any]]) -> ItemView:
     result = item.result or {}
     suggested = [result.get("product"), *result.get("alternatives", [])]
     upcs = dict.fromkeys(p["upc"] for p in suggested if p)
@@ -218,10 +223,10 @@ def _item(item: Item, excluded: list[str]) -> ItemView:
         agent_status=result.get("status"),
         reason=reason,
         note=item.note,
-        product=_product(item.product, excluded) if item.product else None,
+        product=_product(item.product, excluded, deals) if item.product else None,
         quantity=item.quantity,
         alternatives=[
-            _product(item.offered[upc], excluded)
+            _product(item.offered[upc], excluded, deals)
             for upc in upcs
             if upc != item.upc and upc in item.offered
         ],
@@ -249,7 +254,10 @@ def _view(run: Run) -> RunView:
         modality=run.modality,
         searching=any(i.status in ("queued", "searching") for i in run.items),
         approved_total=round(total, 2),
-        items=[_item(item, run.context.excluded) for item in run.items],
+        items=[
+            _item(item, run.context.excluded, run.context.sale_deals.get(str(item.pos), []))
+            for item in run.items
+        ],
     )
 
 
@@ -338,8 +346,9 @@ def retry(run_id: RunId, pos: Pos, body: Retry, user_id: UserId) -> RunView:
 def search(run_id: RunId, pos: Pos, body: Search, user_id: UserId) -> ProductList:
     with _http_errors():
         found = orders.search_products(user_id, run_id, pos, body.term)
-        excluded = get_run_store().get(user_id, run_id).context.excluded
-        return ProductList(products=[_product(p, excluded) for p in found])
+        context = get_run_store().get(user_id, run_id).context
+        deals = context.sale_deals.get(str(pos), [])
+        return ProductList(products=[_product(p, context.excluded, deals) for p in found])
 
 
 @router.post("/{run_id}/add", response_model=AddResult)

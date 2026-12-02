@@ -245,6 +245,11 @@ class ShopContext:
     raw_text: str = ""
     shopping_preference: str = "cheapest"
     excluded: list[str] = field(default_factory=list)
+    # Ingredient position (as text, since it is saved as JSON) -> what is
+    # on sale for it this week.
+    sale_hints: dict[str, str] = field(default_factory=dict)
+    # The same, as deal details: for labelling sale products to the person.
+    sale_deals: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     budget: CallBudget = field(default_factory=CallBudget)
 
 
@@ -670,11 +675,14 @@ def start(
     ingredient: Ingredient,
     note: str = "",
     preference: str = "",
+    sale: str = "",
 ) -> dict[str, Any]:
     """Run until the agent has something for the person to review."""
     request = f"Ingredient to buy: {ingredient_text(ingredient)[:300]}"
     if preference:
         request += f"\nShopping preference: {preference}"
+    if sale:
+        request += f"\n{sale[:1500]}"
     if note.strip():
         request += f"\nThe person asked: {note.strip()[:MAX_NOTE]}"
     graph.invoke(

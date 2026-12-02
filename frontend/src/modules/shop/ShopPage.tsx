@@ -1,11 +1,13 @@
 import { useState } from "react";
+import { RecipesOnSale } from "./RecipesOnSale";
 import { WeeklyAd } from "./WeeklyAd";
 import "./shop.css";
 
-type Tab = "ad";
+type Tab = "ad" | "recipes";
 
 const tabs: { id: Tab; label: string }[] = [
   { id: "ad", label: "Weekly Ad" },
+  { id: "recipes", label: "Recipes on sale" },
 ];
 
 export function ShopPage() {
@@ -18,7 +20,7 @@ export function ShopPage() {
           <p className="eyebrow">Shop</p>
           <h1>This week’s deals</h1>
           <p className="lede">
-            Your store’s weekly ad.
+            Your store’s weekly ad, and the recipes it saves you money on.
           </p>
         </div>
       </div>
@@ -41,7 +43,7 @@ export function ShopPage() {
       </div>
 
       <div id="shop-panel" role="tabpanel" aria-labelledby={`shop-tab-${tab}`}>
-        <WeeklyAd />
+        {tab === "ad" ? <WeeklyAd /> : <RecipesOnSale />}
       </div>
     </section>
   );
