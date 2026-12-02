@@ -40,7 +40,7 @@ class KrogerAuthError(KrogerError):
     """The user has to connect their Kroger account again."""
 
     def __init__(
-        self, message: str = "Reconnect your Kroger account on the Profile page."
+        self, message: str = "Reconnect your Kroger account on the Kroger Connection tab of your Profile."
     ) -> None:
         super().__init__(message)
 
@@ -215,6 +215,14 @@ def _image_url(images: Any) -> str | None:
     return best
 
 
+
+def _page_url(path: Any) -> str | None:
+    """Kroger's own product page. Only site-relative paths are trusted."""
+    if isinstance(path, str) and path.startswith("/") and not path.startswith("//"):
+        return f"https://www.kroger.com{path}"
+    return None
+
+
 def _parse_product(item: Any) -> KrogerProduct | None:
     if not isinstance(item, dict):
         return None
@@ -240,6 +248,7 @@ def _parse_product(item: Any) -> KrogerProduct | None:
         pickup=bool(fulfillment.get("curbside")),
         delivery=bool(fulfillment.get("delivery")),
         image_url=_image_url(item.get("images")),
+        page_url=_page_url(item.get("productPageURI")),
     )
 
 

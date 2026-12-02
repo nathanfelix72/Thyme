@@ -73,10 +73,6 @@ def update_settings(
             for item in body.inactive_calendar_ids
             if item and str(item).strip()
         ]
-    if body.kroger_location_id is not None:
-        current.kroger_location_id = body.kroger_location_id.strip() or None
-    if body.kroger_location_name is not None:
-        current.kroger_location_name = body.kroger_location_name.strip() or None
 
     saved = store.save(current)
     return SettingsPublic(**saved.public_dict())

@@ -76,9 +76,9 @@ def start_run(
 ) -> str:
     settings = get_store().get(user_id)
     if not settings.kroger_refresh_token:
-        raise KrogerAuthError("Connect your Kroger account on the Profile page.")
+        raise KrogerAuthError("Connect your Kroger account on the Kroger Connection tab of your Profile.")
     if not settings.kroger_store:
-        raise Conflict("Choose a preferred store on the Profile page.")
+        raise Conflict("Choose a preferred store on the Kroger Connection tab of your Profile.")
     model = _model(user_id)
     store = get_run_store()
     if store.active_runs(user_id) >= MAX_ACTIVE_RUNS:

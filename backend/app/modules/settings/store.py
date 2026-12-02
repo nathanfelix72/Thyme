@@ -68,6 +68,17 @@ def _normalize_store(raw: object) -> dict[str, str] | None:
     return {key: str(raw.get(key) or "") for key in ("location_id", "name", "address")}
 
 
+
+def _legacy_store(payload: dict) -> dict[str, str] | None:
+    """A store picked before price checks and shopping shared one setting."""
+    location_id = str(payload.get("kroger_location_id") or "").strip()
+    if not location_id:
+        return None
+    label = str(payload.get("kroger_location_name") or "").strip()
+    name, _, address = label.partition(" — ")
+    return {"location_id": location_id, "name": name or "Kroger store", "address": address}
+
+
 def _normalize_servings(raw: object) -> int:
     try:
         value = int(raw)  # type: ignore[arg-type]
@@ -94,8 +105,6 @@ class UserSettings:
     inactive_calendar_ids: list[str] | None = None
     google_refresh_token: str | None = None
     google_calendar_email: str | None = None
-    kroger_location_id: str | None = None
-    kroger_location_name: str | None = None
     pantry_items: list[dict] | None = None
     kroger_refresh_token: str | None = None
     kroger_store: dict[str, str] | None = None
@@ -132,8 +141,6 @@ class UserSettings:
             "default_servings": self.default_servings,
             "shopping_preference": self.shopping_preference,
             "inactive_calendar_ids": list(self.inactive_calendar_ids or []),
-            "kroger_location_id": self.kroger_location_id,
-            "kroger_location_name": self.kroger_location_name,
         }
 
     @staticmethod
@@ -168,22 +175,13 @@ class UserSettings:
             ],
             google_refresh_token=payload.get("google_refresh_token"),
             google_calendar_email=payload.get("google_calendar_email"),
-            kroger_location_id=(
-                str(payload["kroger_location_id"]).strip() or None
-                if payload.get("kroger_location_id") is not None
-                else None
-            ),
-            kroger_location_name=(
-                str(payload["kroger_location_name"]).strip() or None
-                if payload.get("kroger_location_name") is not None
-                else None
-            ),
             pantry_items=[
                 item for item in (payload.get("pantry_items") or [])
                 if isinstance(item, dict) and str(item.get("name", "")).strip()
             ],
             kroger_refresh_token=payload.get("kroger_refresh_token"),
-            kroger_store=_normalize_store(payload.get("kroger_store")),
+            kroger_store=_normalize_store(payload.get("kroger_store"))
+            or _legacy_store(payload),
             shopping_preference=_normalize_preference(
                 payload.get("shopping_preference")
             ),
@@ -208,8 +206,6 @@ class UserSettings:
             "inactive_calendar_ids": list(self.inactive_calendar_ids or []),
             "google_refresh_token": self.google_refresh_token,
             "google_calendar_email": self.google_calendar_email,
-            "kroger_location_id": self.kroger_location_id,
-            "kroger_location_name": self.kroger_location_name,
             "pantry_items": list(self.pantry_items or []),
             "kroger_refresh_token": self.kroger_refresh_token,
             "kroger_store": self.kroger_store,

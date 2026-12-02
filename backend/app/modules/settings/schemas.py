@@ -58,8 +58,6 @@ class SettingsPublic(BaseModel):
     default_servings: int = 4
     shopping_preference: ShoppingPreference = "cheapest"
     inactive_calendar_ids: list[str] = Field(default_factory=list)
-    kroger_location_id: str | None = None
-    kroger_location_name: str | None = None
 
 
 class SettingsUpdate(BaseModel):
@@ -98,14 +96,6 @@ class SettingsUpdate(BaseModel):
     inactive_calendar_ids: list[str] | None = Field(
         default=None,
         description="Google calendar ids marked inactive/hidden on Plan.",
-    )
-    kroger_location_id: str | None = Field(
-        default=None,
-        description="Set to a Kroger locationId, or empty string to clear.",
-    )
-    kroger_location_name: str | None = Field(
-        default=None,
-        description="Set to a label for the chosen store, or empty string to clear.",
     )
 
 
