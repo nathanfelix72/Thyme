@@ -443,3 +443,29 @@ def test_saved_matches_waits_for_a_running_pass(client, matcher, monkeypatch):
     client.get("/api/shop/sale-matches", headers=ALICE)
     assert held  # a pass is running
     assert sale_match.saved_matches("alice", matcher.ad) is None
+
+
+def test_items_without_details_wait_then_check_every_ingredient(client, matcher):
+    from app.modules.shop.schemas import SaleItem
+
+    _save_store()
+    beef = _item(1, "Kroger 80% Lean Ground Beef", details="16 oz")
+    bare = SaleItem(id=2, name="Haas Avocados", has_details=False)
+    matcher.ad = _ad([beef, bare])
+    matcher.answer = lambda _p: _answer((2, "ground beef"), term="ground beef")
+    data = _get(client).json()
+    assert data["status"] == "done"
+    statuses = {m["item"]["id"]: m["status"] for m in data["matches"]}
+    assert statuses == {1: "matched", 2: "pending"}  # not matched on a bare name
+    assert len(matcher.prompts) == 1 and "Haas" not in matcher.prompts[0]
+
+    # The details arrive: that item alone is checked, against every ingredient.
+    matcher.ad = _ad([beef, _item(2, "Haas Avocados", details="Large, each")])
+    matcher.answer = lambda _p: _answer((1, "avocado"), term="avocados")
+    data = _get(client).json()
+    assert data["status"] == "done"
+    statuses = {m["item"]["id"]: m["status"] for m in data["matches"]}
+    assert statuses == {1: "matched", 2: "matched"}
+    second = matcher.prompts[1]
+    assert "1: Haas Avocados |" in second and "Answer for all 1 ad items" in second
+    assert "1: avocado" in second and "heavy cream" in second  # every ingredient

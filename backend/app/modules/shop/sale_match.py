@@ -398,16 +398,22 @@ def _prune(folder: Path) -> None:
 class _Run:
     """Matching for one user and one weekly ad.
 
-    Every item has been checked against the ingredients in `checked`. When
-    recipes gain ingredients, only those (`adding`) are checked, and only
-    against the items that share a word with them (`todo`, by item id).
-    Removed ingredients are dropped from the results with no model call.
+    Every item with its deal details has been checked against the
+    ingredients in `checked`. When recipes gain ingredients, only those
+    (`adding`) are checked, and only against the items that share a word
+    with them (`todo`, by item id). Removed ingredients are dropped from
+    the results with no model call.
+
+    An item still missing its details stays "pending" (the model would
+    match on a bare name, and the result would be kept all week). Once its
+    details arrive it is checked against every current ingredient (`fresh`).
     """
 
     matches: list[SaleMatch] = field(default_factory=list)
     checked: list[str] = field(default_factory=list)
     adding: list[str] = field(default_factory=list)
     todo: set[int] = field(default_factory=set)
+    fresh: set[int] = field(default_factory=set)
     running: bool = False
     last_attempt: float = 0.0
     error: str | None = None
@@ -438,11 +444,40 @@ def _sync(run: _Run, ingredients: list[str]) -> None:
         return
     words = set().union(*(_words(n) for n in added))
     run.adding = added
-    run.todo = {m.item.id for m in run.matches if _could_match(m.item, words)}
+    run.todo = {
+        m.item.id for m in run.matches
+        if m.item.has_details and m.item.id not in run.fresh and _could_match(m.item, words)
+    }
     run.last_attempt = 0.0  # a new pass starts now
     for n, match in enumerate(run.matches):
-        if match.status in ("pending", "failed") and match.item.id not in run.todo:
+        if (
+            match.status in ("pending", "failed")
+            and match.item.has_details
+            and match.item.id not in run.todo | run.fresh
+        ):
             run.matches[n] = match.model_copy(update={"status": "unmatched"})
+
+
+def _take_new_details(run: _Run, ad: WeeklyAd, ingredients: list[str]) -> None:
+    """Items whose deal details have arrived since they were left waiting
+    are checked against every current ingredient. Lock held; not while a
+    pass is running (it would miss them)."""
+    now = {i.id: i for i in ad.items}
+    words = set().union(*(_words(n) for n in ingredients))
+    found = False
+    for n, match in enumerate(run.matches):
+        item = now.get(match.item.id)
+        if item is None or not item.has_details or match.item.has_details:
+            continue
+        found = True
+        if _could_match(item, words):
+            run.matches[n] = SaleMatch(item=item)  # pending, asked next pass
+            run.fresh.add(item.id)
+            run.todo.discard(item.id)
+        else:
+            run.matches[n] = SaleMatch(item=item, status="unmatched")
+    if found:
+        run.last_attempt = 0.0  # ask now, not after the retry wait
 
 
 def _finish_pass(run: _Run) -> None:
@@ -461,44 +496,55 @@ def _match_all(run: _Run, key: str, user_id: str, valid_to: str) -> None:
     a time. Items whose batch fails stay to do and are retried later."""
     with _lock:
         adding = list(run.adding)
-        todo = [n for n, m in enumerate(run.matches) if m.item.id in run.todo]
+        everything = list(dict.fromkeys(run.checked + run.adding))
+        # Items to check against the new ingredients; items whose details
+        # just arrived, against every ingredient.
+        groups = [
+            (adding, [n for n, m in enumerate(run.matches) if m.item.id in run.todo]),
+            (everything, [n for n, m in enumerate(run.matches) if m.item.id in run.fresh]),
+        ]
     error: str | None = None
     try:
-        for start in range(0, len(todo), BATCH_SIZE):
-            positions = todo[start : start + BATCH_SIZE]
-            with _lock:
-                batch = [run.matches[p].item for p in positions]
-            try:
-                results = _apply(_invoke(user_id, _prompt(adding, batch)), adding, batch)
-            except Exception as exc:  # the model or its settings failed
-                logger.warning("sale matching batch failed: %s", exc)
-                error = "Your AI model could not check some items. Try again later."
-                if isinstance(exc, ValueError) and "key" in str(exc).lower():
-                    error = str(exc)
-                continue
-            with _lock:
-                for position, result in zip(positions, results):
-                    if result.status == "failed":
-                        continue  # skipped by the model: ask again later
-                    old = run.matches[position]
-                    names = list(dict.fromkeys(old.ingredients + result.ingredients))
-                    run.matches[position] = old.model_copy(update={
-                        "status": "matched" if names else "unmatched",
-                        "ingredients": names,
-                        "search_term": old.search_term or result.search_term,
-                    })
-                    run.todo.discard(old.item.id)
+        for names, todo in groups:
+            for start in range(0, len(todo), BATCH_SIZE):
+                positions = todo[start : start + BATCH_SIZE]
+                with _lock:
+                    batch = [run.matches[p].item for p in positions]
+                try:
+                    results = _apply(_invoke(user_id, _prompt(names, batch)), names, batch)
+                except Exception as exc:  # the model or its settings failed
+                    logger.warning("sale matching batch failed: %s", exc)
+                    error = "Your AI model could not check some items. Try again later."
+                    if isinstance(exc, ValueError) and "key" in str(exc).lower():
+                        error = str(exc)
+                    continue
+                with _lock:
+                    for position, result in zip(positions, results):
+                        if result.status == "failed":
+                            continue  # skipped by the model: ask again later
+                        old = run.matches[position]
+                        picked = list(dict.fromkeys(old.ingredients + result.ingredients))
+                        run.matches[position] = old.model_copy(update={
+                            "status": "matched" if picked else "unmatched",
+                            "ingredients": picked,
+                            "search_term": old.search_term or result.search_term,
+                        })
+                        run.todo.discard(old.item.id)
+                        run.fresh.discard(old.item.id)
     finally:
         with _lock:
             run.running = False
             run.last_attempt = time.monotonic()
-            done = not run.todo and _folded(run.adding) == _folded(adding)
+            done = (
+                not run.todo and not run.fresh
+                and _folded(run.adding) == _folded(adding)
+            )
             if done:
                 _finish_pass(run)
             else:
                 run.error = error or "Some items could not be checked. Trying again later."
                 for n, m in enumerate(run.matches):
-                    if m.item.id in run.todo and m.status == "pending":
+                    if m.item.id in run.todo | run.fresh and m.status == "pending":
                         run.matches[n] = m.model_copy(update={"status": "failed"})
             matches, checked = list(run.matches), list(run.checked)
         if done:
@@ -558,13 +604,15 @@ def sale_matches(user_id: str, ad: WeeklyAd) -> SaleMatches:
                 run = _Run(matches=[SaleMatch(item=i) for i in ad.items])
             _memory[key] = run
         _sync(run, ingredients)
+        if not run.running:
+            _take_new_details(run, ad, ingredients)
         if run.adding and not run.todo and not run.running:
             _finish_pass(run)  # nothing in the ad could match them
             save = True
         due = run.last_attempt == 0.0 or (
             time.monotonic() >= run.last_attempt + _RETRY_SECONDS
         )
-        start = bool(run.todo) and not run.running and due
+        start = bool(run.todo or run.fresh) and not run.running and due
         if start:
             run.running = True
         matches = [
