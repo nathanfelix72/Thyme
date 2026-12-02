@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import { useAuth } from "../../auth/AuthContext";
 import { apiFetch } from "../../lib/api";
 import { money } from "./saleItem";
@@ -112,15 +112,19 @@ export function ChooseRecipes() {
     if (!ready || !signedIn) return;
     let stopped = false;
     void (async () => {
-      const res = await apiFetch("/api/shop/plan/options");
-      const body = await res.json().catch(() => null);
-      if (stopped) return;
-      if (!res.ok || !body) {
-        setError("Could not load the planning options.");
-        return;
+      try {
+        const res = await apiFetch("/api/shop/plan/options");
+        const body = await res.json().catch(() => null);
+        if (stopped) return;
+        if (!res.ok || !body) {
+          setError("Could not load the planning options.");
+          return;
+        }
+        setOptions(body.priorities as Priority[]);
+        setServings(body.default_servings as number);
+      } catch {
+        if (!stopped) setError("Could not reach Thyme to load the planning options.");
       }
-      setOptions(body.priorities as Priority[]);
-      setServings(body.default_servings as number);
     })();
     return () => {
       stopped = true;
@@ -146,22 +150,32 @@ export function ChooseRecipes() {
   useEffect(() => {
     if (!running) return;
     let stopped = false;
-    const timer = window.setInterval(async () => {
-      const res = await apiFetch(`/api/shop/plan/debate/${running}`);
-      const body = await res.json().catch(() => null);
-      if (stopped) return;
-      if (!res.ok || !body) {
-        setError(
-          typeof body?.detail === "string" ? body.detail : "Lost the plan.",
-        );
-        setDebate(null);
-        return;
+    let timer: number | undefined;
+    // Wait for each answer before asking again, so slow replies can't pile
+    // up. A dropped connection just tries again; the plan keeps running.
+    async function check() {
+      try {
+        const res = await apiFetch(`/api/shop/plan/debate/${running}`);
+        const body = await res.json().catch(() => null);
+        if (stopped) return;
+        if (!res.ok || !body) {
+          setError(
+            typeof body?.detail === "string" ? body.detail : "Lost the plan.",
+          );
+          setDebate(null);
+          return;
+        }
+        setDebate(body as Debate);
+        // A finished plan changes `running`, which ends this loop.
+      } catch {
+        if (stopped) return;
       }
-      setDebate(body as Debate);
-    }, POLL_MS);
+      timer = window.setTimeout(check, POLL_MS);
+    }
+    timer = window.setTimeout(check, POLL_MS);
     return () => {
       stopped = true;
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
     };
   }, [running]);
 
@@ -366,9 +380,9 @@ export function ChooseRecipes() {
               </h2>
               <p>
                 An AI planner drafts the meals using your priorities in order.
-                Three checkers each review the draft for one priority and
-                suggest swaps, and the planner decides which to take. Takes
-                about a minute.
+                A checker for each priority reviews the draft and suggests
+                swaps, and the planner decides which to take. Takes about a
+                minute.
               </p>
             </div>
             <button
@@ -484,9 +498,12 @@ function Stepper({
   onChange: (n: number) => void;
 }) {
   const clamp = (n: number) => Math.min(max, Math.max(min, n));
+  // aria-labelledby takes a space-separated list, so the id can't come
+  // from a label like "Servings per meal".
+  const labelId = useId();
   return (
     <div className="stepper">
-      <span className="stepper__label" id={`stepper-${label}`}>
+      <span className="stepper__label" id={labelId}>
         {label}
       </span>
       <div className="stepper__controls">
@@ -503,7 +520,7 @@ function Stepper({
           min={min}
           max={max}
           value={value}
-          aria-labelledby={`stepper-${label}`}
+          aria-labelledby={labelId}
           onChange={(e) => onChange(clamp(Number(e.target.value) || min))}
         />
         <button
