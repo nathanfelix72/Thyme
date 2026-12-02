@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../../lib/api";
 import { KeywordBadges } from "./KeywordBadges";
+import { LetterTabs, letterKey, useLetterTab } from "./LetterTabs";
 import { RatingBadge } from "./RecipeMarks";
 import type { RecipeSummary } from "./types";
 import { useRecipeMarks } from "./useRecipeMarks";
@@ -62,6 +63,11 @@ export function ThymeLibraryTab({
     return list;
   }, [recipes, query, cuisine, difficulty, maxTime, hideAllergens, allergies, sort, marks]);
 
+  // Letters come last: counts and the letter filter see only what the other filters let through,
+  // and the chosen sort still orders the cards within a letter. (The whole catalog is fetched
+  // at once, ~300 summaries, so counts cover the entire filtered set, not one page.)
+  const letters = useLetterTab(shown, (r) => r.title);
+
   if (loaded && recipes.length === 0) {
     return (
       <div className="stub-box empty-results">
@@ -80,80 +86,111 @@ export function ThymeLibraryTab({
         {recipes.length} recipes shared with everyone. Rate one 4+ and it appears in{" "}
         <strong>My library</strong>; use <strong>Make it my own</strong> to edit a copy.
       </p>
-      <div className="thyme-library-filters">
-        <input
-          className="library-search"
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search the Thyme library…"
-          aria-label="Search the Thyme library"
-        />
-        <select value={cuisine} onChange={(e) => setCuisine(e.target.value)} aria-label="Cuisine">
-          <option value="">Any cuisine</option>
-          {cuisines.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
-        <select value={difficulty} onChange={(e) => setDifficulty(e.target.value)} aria-label="Difficulty">
-          <option value="">Any difficulty</option>
-          <option value="easy">Easy</option>
-          <option value="medium">Medium</option>
-          <option value="hard">Hard</option>
-        </select>
-        <select value={maxTime} onChange={(e) => setMaxTime(e.target.value)} aria-label="Total time">
-          <option value="">Any time</option>
-          <option value="30">30 min or less</option>
-          <option value="60">1 hour or less</option>
-        </select>
-        <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort">
-          <option value="title">Sort: A–Z</option>
-          <option value="community">Sort: community rating</option>
-          <option value="mine">Sort: my rating</option>
-        </select>
-        {allergies.length ? (
-          <label className="check-row">
-            <input
-              type="checkbox"
-              checked={hideAllergens}
-              onChange={(e) => setHideAllergens(e.target.checked)}
-            />
-            Hide my allergens
-          </label>
-        ) : null}
+      <div className="recipe-box">
+        <div className="recipe-box-lid">
+          <div className="recipe-box-lid-label">
+            <span>Thyme</span>
+            <strong>Library</strong>
+          </div>
+          <input
+            className="library-search recipe-box-search"
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Find a card…"
+            aria-label="Search the Thyme library"
+          />
+        </div>
+
+        <LetterTabs counts={letters.counts} value={letters.letter} onChange={letters.setLetter} />
+
+        <div className="recipe-box-drawer" role="tabpanel">
+          <div className="recipe-box-drawer-rail">
+            <span className="recipe-box-drawer-tag">{letters.label}</span>
+            <div className="thyme-library-filters">
+              <select value={cuisine} onChange={(e) => setCuisine(e.target.value)} aria-label="Cuisine">
+                <option value="">Any cuisine</option>
+                {cuisines.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+              <select value={difficulty} onChange={(e) => setDifficulty(e.target.value)} aria-label="Difficulty">
+                <option value="">Any difficulty</option>
+                <option value="easy">Easy</option>
+                <option value="medium">Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+              <select value={maxTime} onChange={(e) => setMaxTime(e.target.value)} aria-label="Total time">
+                <option value="">Any time</option>
+                <option value="30">30 min or less</option>
+                <option value="60">1 hour or less</option>
+              </select>
+              <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort">
+                <option value="title">Sort: A–Z</option>
+                <option value="community">Sort: community rating</option>
+                <option value="mine">Sort: my rating</option>
+              </select>
+              {allergies.length ? (
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={hideAllergens}
+                    onChange={(e) => setHideAllergens(e.target.checked)}
+                  />
+                  Hide my allergens
+                </label>
+              ) : null}
+            </div>
+            <span className="field-hint">
+              {letters.visible.length} card{letters.visible.length === 1 ? "" : "s"}
+              {letters.visible.length !== recipes.length ? ` of ${recipes.length}` : ""}
+            </span>
+          </div>
+
+          {letters.visible.length === 0 ? (
+            <div className="recipe-box-empty">
+              <p>This drawer is empty.</p>
+              <p>Try another tab or clear a filter.</p>
+            </div>
+          ) : (
+            <ul className="recipe-card-deck">
+              {letters.visible.map((r, idx) => (
+                <li
+                  key={r.recipe_id}
+                  className="index-card"
+                  style={{ animationDelay: `${Math.min(idx, 12) * 35}ms` }}
+                >
+                  <div className="index-card-tab" aria-hidden="true">
+                    {letterKey(r.title)}
+                  </div>
+                  <button type="button" className="index-card-body" disabled={busy} onClick={() => onOpen(r.recipe_id)}>
+                    <strong>{r.title}</strong>
+                    <span className="index-card-meta">
+                      {[
+                        r.difficulty,
+                        r.total_time_minutes != null ? `${r.total_time_minutes} min` : null,
+                        r.cuisine,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                    <span className="community-rating">
+                      {r.community_count
+                        ? `★ ${r.community_avg?.toFixed(1)} · ${r.community_count} rating${r.community_count === 1 ? "" : "s"}`
+                        : "No ratings yet"}
+                    </span>
+                    <RatingBadge rating={marks.ratingOf(r.recipe_id, "shared")} />
+                    <KeywordBadges keywords={r.ingredient_keywords} limit={5} />
+                    {r.preview ? <span className="index-card-preview">{r.preview}</span> : null}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </div>
-      <p className="field-hint">
-        {shown.length} shown{shown.length !== recipes.length ? ` of ${recipes.length}` : ""}
-      </p>
-      <ul className="recipe-card-deck">
-        {shown.map((r) => (
-          <li key={r.recipe_id} className="index-card">
-            <button type="button" className="index-card-body" disabled={busy} onClick={() => onOpen(r.recipe_id)}>
-              <strong>{r.title}</strong>
-              <span className="index-card-meta">
-                {[
-                  r.difficulty,
-                  r.total_time_minutes != null ? `${r.total_time_minutes} min` : null,
-                  r.cuisine,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </span>
-              <span className="community-rating">
-                {r.community_count
-                  ? `★ ${r.community_avg?.toFixed(1)} · ${r.community_count} rating${r.community_count === 1 ? "" : "s"}`
-                  : "No ratings yet"}
-              </span>
-              <RatingBadge rating={marks.ratingOf(r.recipe_id, "shared")} />
-              <KeywordBadges keywords={r.ingredient_keywords} limit={5} />
-              {r.preview ? <span className="index-card-preview">{r.preview}</span> : null}
-            </button>
-          </li>
-        ))}
-      </ul>
-      {shown.length === 0 ? <p className="field-hint">Nothing matches those filters.</p> : null}
     </div>
   );
 }

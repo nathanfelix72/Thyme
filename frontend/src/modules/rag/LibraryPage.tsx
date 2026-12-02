@@ -6,6 +6,7 @@ import { AuthGate } from "./AuthGate";
 import { errorDetail } from "./helpers";
 import { KeywordBadges } from "./KeywordBadges";
 import { RecipeDrawer } from "./RecipeDrawer";
+import { LetterTabs, letterKey, useLetterTab } from "./LetterTabs";
 import { RatingBadge } from "./RecipeMarks";
 import { ThymeLibraryTab } from "./ThymeLibraryTab";
 import { useRecipeMarks } from "./useRecipeMarks";
@@ -14,17 +15,6 @@ import type { Notice, Recipe, RecipeSummary } from "./types";
 type SourceFilter = "all" | "upload" | "web";
 type SortMode = "default" | "rating";
 type LibraryTab = "mine" | "thyme";
-
-function letterKey(title: string): string {
-  const ch = (title || "").trim().charAt(0).toUpperCase();
-  return ch >= "A" && ch <= "Z" ? ch : "#";
-}
-
-const LETTERS = [
-  "All",
-  "#",
-  ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ".split(""),
-] as const;
 
 export function LibraryPage() {
   const { ready, signedIn, email } = useAuth();
@@ -36,7 +26,6 @@ export function LibraryPage() {
   const [loadingList, setLoadingList] = useState(false);
   const [query, setQuery] = useState("");
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
-  const [letterTab, setLetterTab] = useState<string>("All");
   const marks = useRecipeMarks();
   const [sortMode, setSortMode] = useState<SortMode>("default");
   const [ratedFourPlus, setRatedFourPlus] = useState(false);
@@ -109,20 +98,11 @@ export function LibraryPage() {
     });
   }, [combined, query, sourceFilter, ratedFourPlus, marks]);
 
-  const letterCounts = useMemo(() => {
-    const counts: Record<string, number> = { All: sourceScoped.length };
-    for (const r of sourceScoped) {
-      const key = letterKey(r.title);
-      counts[key] = (counts[key] || 0) + 1;
-    }
-    return counts;
-  }, [sourceScoped]);
+  // Letters apply AFTER search, source and "Rated 4+"; sorting then orders within the letter.
+  const letters = useLetterTab(sourceScoped, (r) => r.title);
 
   const filtered = useMemo(() => {
-    const scoped =
-      letterTab === "All"
-        ? sourceScoped
-        : sourceScoped.filter((r) => letterKey(r.title) === letterTab);
+    const scoped = letters.visible;
     if (sortMode !== "rating") return scoped;
     // Highest first; unrated after rated; "not for me" last. Stable for ties.
     const weight = (id: string, owner: "me" | "shared") => {
@@ -133,12 +113,7 @@ export function LibraryPage() {
       (a, b) =>
         weight(b.recipe_id, b.recipe_owner ?? "me") - weight(a.recipe_id, a.recipe_owner ?? "me"),
     );
-  }, [sourceScoped, letterTab, sortMode, marks]);
-
-  useEffect(() => {
-    if (letterTab === "All") return;
-    if ((letterCounts[letterTab] || 0) === 0) setLetterTab("All");
-  }, [letterCounts, letterTab]);
+  }, [letters.visible, sortMode, marks]);
 
   const ownFiltered = filtered.filter((r) => r.recipe_owner !== "shared");
   const allFilteredSelected =
@@ -291,8 +266,6 @@ export function LibraryPage() {
 
   const busy = loadingRecipe || deleting;
   const selectedCount = checkedIds.size;
-  const drawerLabel =
-    letterTab === "All" ? "All cards" : `Drawer ${letterTab}`;
 
   return (
     <AuthGate eyebrow="Library" title="Recipe box">
@@ -350,14 +323,17 @@ export function LibraryPage() {
           ))}
         </div>
 
-        {tab === "thyme" ? (
+        {/* Kept mounted (just hidden) so the Thyme library remembers its own letter and filters. */}
+        <div hidden={tab !== "thyme"}>
           <ThymeLibraryTab
             recipes={sharedList}
             loaded={sharedLoaded}
             busy={busy}
             onOpen={(id) => void openRecipe(id, "shared")}
           />
-        ) : combined.length === 0 && !loadingList ? (
+        </div>
+
+        {tab === "thyme" ? null : combined.length === 0 && !loadingList ? (
           <div className="stub-box empty-results">
             <p className="stub-label">Empty box</p>
             <p>
@@ -413,42 +389,11 @@ export function LibraryPage() {
               </div>
             </div>
 
-            <div
-              className="recipe-box-tabs"
-              role="tablist"
-              aria-label="Letter drawers"
-            >
-              {LETTERS.map((letter) => {
-                const count = letterCounts[letter] || 0;
-                const disabled = letter !== "All" && count === 0;
-                return (
-                  <button
-                    key={letter}
-                    type="button"
-                    role="tab"
-                    aria-selected={letterTab === letter}
-                    disabled={disabled}
-                    className={
-                      letterTab === letter
-                        ? "recipe-box-tab is-active"
-                        : "recipe-box-tab"
-                    }
-                    onClick={() => setLetterTab(letter)}
-                    title={
-                      disabled
-                        ? `No cards for ${letter}`
-                        : `${letter} (${count})`
-                    }
-                  >
-                    <span>{letter === "All" ? "∗" : letter}</span>
-                  </button>
-                );
-              })}
-            </div>
+            <LetterTabs counts={letters.counts} value={letters.letter} onChange={letters.setLetter} />
 
             <div className="recipe-box-drawer" role="tabpanel">
               <div className="recipe-box-drawer-rail">
-                <span className="recipe-box-drawer-tag">{drawerLabel}</span>
+                <span className="recipe-box-drawer-tag">{letters.label}</span>
                 <div className="library-rating-controls">
                   <label className="check-row">
                     Sort

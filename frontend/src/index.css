@@ -3973,8 +3973,7 @@ h1 {
 .library-tab { padding: 0.55rem 1rem; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--muted); font: inherit; font-weight: 600; cursor: pointer; }
 .library-tab.is-active { color: var(--ink); border-bottom-color: var(--leaf-deep); }
 .library-tab:focus-visible { outline: 2px solid var(--leaf-deep); outline-offset: -2px; }
-.thyme-library-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 0.75rem 0 0.25rem; }
-.thyme-library-filters .library-search { flex: 1 1 14rem; }
+.thyme-library-filters { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; min-width: 12rem; }
 .thyme-library-filters select { padding: 0.5rem 0.7rem; border: 1px solid var(--line); border-radius: 10px; background: var(--input-bg); color: var(--ink); font: inherit; }
 .community-rating { color: var(--muted); font-size: 0.84rem; }
 .starter-cleanup-list { margin: 0.5rem 0; padding-left: 1.2rem; }
