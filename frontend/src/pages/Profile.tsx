@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { apiFetch, PROFILE_UPDATED_EVENT } from "../lib/api";
 import { SettingsTabs } from "../components/SettingsTabs";
 import { errorDetail } from "../modules/rag/helpers";
-import { KrogerSettings } from "../modules/shop/KrogerSettings";
 import {
   applyTheme,
   type ThemePreference,
@@ -40,7 +39,20 @@ const empty: ProfileState = {
   always_exclude_ingredients: [],
 };
 
+/**
+ * Kroger sends sign-ins back to /profile (the URL registered with Kroger).
+ * Hand them to the Kroger Connection tab, which finishes the link.
+ */
 export function Profile() {
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  if (params.has("code") || params.has("error")) {
+    return <Navigate to={`/kroger-settings${location.search}`} replace />;
+  }
+  return <ProfileSettings />;
+}
+
+function ProfileSettings() {
   const { email } = useAuth();
   const [searchParams] = useSearchParams();
   const activeTab = searchParams.get("tab") === "preferences" ? "preferences" : "system";
@@ -323,7 +335,6 @@ export function Profile() {
         </div>
       ) : null}
 
-      <KrogerSettings />
     </section>
   );
 }

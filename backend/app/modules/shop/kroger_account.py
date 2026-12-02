@@ -28,7 +28,7 @@ def user_access_token(user_id: str) -> str:
         refresh = get_store().get(user_id).kroger_refresh_token
         if not refresh:
             _cache.pop(user_id, None)
-            raise KrogerAuthError("Connect your Kroger account on the Profile page.")
+            raise KrogerAuthError("Connect your Kroger account on the Kroger Connection tab of your Profile.")
 
         cached = _cache.get(user_id)
         if cached and cached[0] == refresh and time.monotonic() < cached[2]:

@@ -4,7 +4,8 @@ resolver for "is this just another word for something we already have?"
 
 from __future__ import annotations
 
-import httpx
+from urllib.parse import urlencode
+
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.modules.ingredients import service
@@ -25,7 +26,7 @@ from app.modules.recipes.ingredients import (
 from app.modules.settings.store import get_store
 from app.modules.shared.auth import get_current_user_id
 from app.modules.shared.llm import build_chat_model
-from app.modules.shop import kroger
+from app.modules.shop import kroger_client
 from app.modules.shop.schemas import IngredientPriceResponse, KrogerPriceMatch
 
 router = APIRouter(prefix="/api/ingredients", tags=["ingredients"])
@@ -131,29 +132,44 @@ def ingredient_price(
     ingredient_id: str,
     user_id: str = Depends(get_current_user_id),
 ) -> IngredientPriceResponse:
-    """Price this ingredient at the user's saved Kroger store."""
-    if not kroger.is_configured():
-        raise HTTPException(status_code=400, detail="Kroger API is not configured.")
+    """Price this ingredient at the user's preferred Kroger store, the same
+    store the shopping agent uses. Needs no Kroger sign-in."""
+    if not kroger_client.configured():
+        raise HTTPException(status_code=400, detail="Kroger isn’t set up for this app yet.")
     entry = service.get_ingredient(ingredient_id)
     if not entry:
         raise HTTPException(status_code=404, detail="Ingredient not found")
 
-    settings = get_store().get(user_id)
-    if not settings.kroger_location_id:
+    store = get_store().get(user_id).kroger_store
+    if not store:
         raise HTTPException(
             status_code=400,
-            detail="No Kroger store selected yet — set one in Settings.",
+            detail="No Kroger store selected yet. Choose one on the Kroger "
+            "Connection tab of your Profile.",
         )
 
     term = entry.aliases[0] if entry.aliases else entry.id.replace("_", " ")
     try:
-        matches = kroger.search_products(term, settings.kroger_location_id)
-    except httpx.HTTPStatusError as exc:
-        raise HTTPException(status_code=502, detail=f"Kroger API error: {exc}") from exc
+        products = kroger_client.search_products(term, store["location_id"], limit=5)
+    except kroger_client.KrogerError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
+    search_link = f"https://www.kroger.com/search?{urlencode({'query': term})}"
     return IngredientPriceResponse(
         ingredient_id=entry.id,
-        location_id=settings.kroger_location_id,
-        location_name=settings.kroger_location_name,
-        matches=[KrogerPriceMatch(**m) for m in matches],
+        location_id=store["location_id"],
+        location_name=store.get("name"),
+        matches=[
+            KrogerPriceMatch(
+                product_id=p.upc,
+                description=p.name,
+                size=p.size or None,
+                regular_price=p.regular_price,
+                # Shown as a sale only when it beats the regular price.
+                promo_price=p.price if p.price != p.regular_price else None,
+                image_url=p.image_url,
+                store_link=p.page_url or search_link,
+            )
+            for p in products
+        ],
     )

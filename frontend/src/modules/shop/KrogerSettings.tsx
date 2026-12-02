@@ -125,7 +125,7 @@ export function KrogerSettings() {
       });
       setStatus(next);
       setStores(null);
-      setNotice({ kind: "success", text: "Preferred store saved." });
+      setNotice({ kind: "success", text: "Store saved." });
     });
   }
 
@@ -143,7 +143,7 @@ export function KrogerSettings() {
         {status?.connected ? (
           <>
             <p className="settings-fieldset-lede">
-              Your Kroger account is connected.
+              Your Kroger account is verified and connected for shopping.
             </p>
             <div className="settings-actions">
               <button type="button" disabled={busy} onClick={disconnect}>
@@ -154,7 +154,8 @@ export function KrogerSettings() {
         ) : status?.configured ? (
           <>
             <p className="settings-fieldset-lede">
-              Connect your account so Thyme can add items to your Kroger cart.
+              Sign in to Kroger to verify your account, so Thyme can add
+              items to your Kroger cart. Price checks work without it.
             </p>
             <div className="settings-actions">
               <button type="button" disabled={busy} onClick={connect}>
@@ -167,8 +168,11 @@ export function KrogerSettings() {
         {status?.configured ? (
           <>
             <p className="settings-fieldset-lede">
-              <strong>Preferred store:</strong>{" "}
+              <strong>Your store:</strong>{" "}
               {status.store ? storeLabel(status.store) : "none selected"}
+            </p>
+            <p className="field-hint">
+              Used for recipe price checks and for shopping.
             </p>
             <label>
               Find a store by ZIP code
@@ -211,7 +215,7 @@ export function KrogerSettings() {
                 </label>
                 <div className="settings-actions">
                   <button type="button" disabled={busy} onClick={saveStore}>
-                    Save as preferred store
+                    Use this store
                   </button>
                 </div>
               </>

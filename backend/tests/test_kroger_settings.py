@@ -9,6 +9,12 @@ import pytest
 
 BASE = "/api/shop/kroger"
 ALICE = {"X-User-Id": "alice"}
+PRODUCT = {
+    "upc": "0001111041700",
+    "description": "Kroger Butter",
+    "productPageURI": "/p/kroger-butter/0001111041700",
+    "items": [{"size": "1 lb", "price": {"regular": 4.99, "promo": 3.99}}],
+}
 
 
 @pytest.fixture()
@@ -44,6 +50,8 @@ def kroger(client, monkeypatch):
             body = {"access_token": "a", "refresh_token": "r", "expires_in": 1800}
         elif url.endswith("/locations"):
             body = {"data": [location, {}]}
+        elif url.endswith("/products"):
+            body = {"data": [PRODUCT]}
         else:
             body = {"data": location}
         return httpx.Response(200, json=body, request=req)
@@ -175,3 +183,68 @@ def test_preference_roundtrip_preserves_store(kroger):
     bad = kroger.put("/api/settings", json={"shopping_preference": "x"})
     assert bad.status_code == 422
     assert kroger.get(f"{BASE}/status").json()["store"]["location_id"] == "01400390"
+
+
+@pytest.fixture()
+def butter(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.modules.ingredients import router as ingredients_router
+
+    entry = SimpleNamespace(id="butter", aliases=["butter"])
+    monkeypatch.setattr(
+        ingredients_router.service, "get_ingredient", lambda i: entry if i == "butter" else None
+    )
+
+
+def test_price_check_uses_the_same_store_as_shopping(kroger, butter):
+    assert kroger.get("/api/ingredients/butter/price").status_code == 400
+    kroger.put(f"{BASE}/store", json={"location_id": "01400390"})
+    res = kroger.get("/api/ingredients/butter/price")
+    assert res.status_code == 200
+    body = res.json()
+    assert (body["location_id"], body["location_name"]) == ("01400390", "Kroger - Test")
+    assert body["matches"] == [
+        {
+            "product_id": "0001111041700",
+            "description": "Kroger Butter",
+            "size": "1 lb",
+            "regular_price": 4.99,
+            "promo_price": 3.99,
+            "image_url": None,
+            "store_link": "https://www.kroger.com/p/kroger-butter/0001111041700",
+        }
+    ]
+    search = next(kw for _, url, kw in kroger.calls if url.endswith("/products"))
+    assert search["params"]["filter.locationId"] == "01400390"
+
+
+def test_price_check_needs_no_kroger_sign_in(kroger, butter):
+    kroger.put(f"{BASE}/store", json={"location_id": "01400390"})
+    assert kroger.get(f"{BASE}/status").json()["connected"] is False
+    assert kroger.get("/api/ingredients/butter/price").status_code == 200
+
+
+def test_price_check_error_is_not_leaked(kroger, butter):
+    kroger.put(f"{BASE}/store", json={"location_id": "01400390"})
+    kroger.fail_with = 500
+    res = kroger.get("/api/ingredients/butter/price")
+    assert res.status_code == 502
+    assert "top-secret" not in res.text
+
+
+def test_store_from_old_price_check_setting_is_kept():
+    from app.modules.settings.store import UserSettings
+
+    old = {"kroger_location_id": "01400390", "kroger_location_name": "Kroger — 1 Main St"}
+    settings = UserSettings.from_payload("alice", old)
+    assert settings.kroger_store == {
+        "location_id": "01400390",
+        "name": "Kroger",
+        "address": "1 Main St",
+    }
+    saved = settings.secret_payload()
+    assert "kroger_location_id" not in saved
+    assert UserSettings.from_payload("alice", saved).kroger_store == settings.kroger_store
+    new = {**old, "kroger_store": {"location_id": "02", "name": "New", "address": ""}}
+    assert UserSettings.from_payload("alice", new).kroger_store["location_id"] == "02"

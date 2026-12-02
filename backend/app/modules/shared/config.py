@@ -64,7 +64,8 @@ GOOGLE_REDIRECT_URI = os.getenv(
 ).strip()
 FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "http://localhost:5173").rstrip("/")
 
-# Kroger (Profile page). Redirects to the frontend, which finishes the link signed in.
+# Kroger (Kroger Connection tab). Redirects to the frontend's /profile, which
+# forwards to that tab to finish the link signed in.
 KROGER_CLIENT_ID = os.getenv("KROGER_CLIENT_ID", "").strip()
 KROGER_CLIENT_SECRET = os.getenv("KROGER_CLIENT_SECRET", "").strip()
 # Claude model for the shopping agent only; empty = the app's usual Claude model.

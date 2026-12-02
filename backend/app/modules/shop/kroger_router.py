@@ -1,4 +1,4 @@
-"""Kroger account link and preferred store (shown on the Profile page)."""
+"""Kroger account link and preferred store (the Kroger Connection settings tab)."""
 
 from __future__ import annotations
 

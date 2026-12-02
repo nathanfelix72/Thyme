@@ -7,16 +7,6 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 
-class KrogerLocation(BaseModel):
-    location_id: str
-    name: str | None = None
-    address: str | None = None
-
-
-class KrogerLocationListResponse(BaseModel):
-    locations: list[KrogerLocation] = Field(default_factory=list)
-
-
 class KrogerPriceMatch(BaseModel):
     product_id: str | None = None
     description: str | None = None
@@ -55,6 +45,7 @@ class KrogerProduct(BaseModel):
     pickup: bool = False
     delivery: bool = False
     image_url: str | None = None
+    page_url: str | None = None
 
 
 class CartItem(BaseModel):
