@@ -95,10 +95,30 @@ function today(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+function dayDate(day: number, start: string): Date {
+  const [y, m, n] = start.split("-").map(Number);
+  return new Date(y, m - 1, n + day - 1);
+}
+
+/** A calendar column head: "Mon" over "Dec 7", weekends marked. */
+function DayHead({ day, start }: { day: number; start: string }) {
+  const d = dayDate(day, start);
+  const weekend = d.getDay() === 0 || d.getDay() === 6;
+  return (
+    <th scope="col" className={weekend ? "cal-day cal-day--weekend" : "cal-day"}>
+      <span className="cal-day__name">
+        {d.toLocaleDateString(undefined, { weekday: "short" })}
+      </span>
+      <span className="cal-day__date">
+        {d.toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+      </span>
+    </th>
+  );
+}
+
 /** Day 1 is `start` ("2026-12-06"). */
 function dayLabel(day: number, start: string): string {
-  const [y, m, n] = start.split("-").map(Number);
-  const d = new Date(y, m - 1, n + day - 1);
+  const d = dayDate(day, start);
   return d.toLocaleDateString(undefined, {
     weekday: "short",
     month: "short",
@@ -328,16 +348,23 @@ export function ChooseRecipes() {
   return (
     <div className="choose">
       <form className="choose-form" onSubmit={(e) => void submit(e)}>
-        <fieldset className="choose-panel">
+        <fieldset className="choose-panel choose-panel--wide">
           <legend>Meals to plan</legend>
-          <label className="choose-field">
-            <span>Week starting</span>
-            <input
-              type="date"
-              value={start}
-              onChange={(e) => e.target.value && setStart(e.target.value)}
-            />
-          </label>
+          <div className="cal-bar">
+            <label className="choose-field cal-start">
+              <span>Week starting</span>
+              <input
+                type="date"
+                value={start}
+                onChange={(e) => e.target.value && setStart(e.target.value)}
+              />
+            </label>
+            <ul className="cal-key" aria-label="Key">
+              <li><span className="cal-swatch cal-swatch--plan" /> Plan a meal</li>
+              <li><span className="cal-swatch cal-swatch--making" /> I'm making it</li>
+              <li><span className="cal-swatch" /> Not needed</li>
+            </ul>
+          </div>
           <Calendar
             start={start}
             cells={cells}
@@ -345,11 +372,15 @@ export function ChooseRecipes() {
             onChange={setCells}
           />
           {unpicked ? (
-            <small role="alert">
+            <p className="cal-warning" role="alert">
               Pick a recipe from your list for each meal you're making.
-            </small>
+            </p>
           ) : null}
-          <div className="choose-row">
+        </fieldset>
+
+        <fieldset className="choose-panel">
+          <legend>Details</legend>
+          <div className="choose-row choose-row--first">
             <Stepper
               label="Servings per meal"
               value={servings}
@@ -607,8 +638,8 @@ function Stepper({
   );
 }
 
-/** The week as a grid of meals: each cell is not needed, a meal to plan,
- * or a recipe the person is already making. */
+/** The week as a grid of meals. Click a tile to plan a meal there (or
+ * not); the pencil marks a meal you're already making. */
 function Calendar({
   start,
   cells,
@@ -622,6 +653,7 @@ function Calendar({
 }) {
   const listId = useId();
   const days = Array.from({ length: DAYS }, (_, n) => n + 1);
+  const known = new Set(recipes.map((r) => r.title.toLowerCase()));
 
   function set(key: string, cell: Cell | null) {
     const next = { ...cells };
@@ -640,70 +672,95 @@ function Calendar({
   }
 
   return (
-    <>
-      <table className="choose-calendar">
+    <div className="cal-scroll">
+      <table className="cal">
         <thead>
           <tr>
-            <th />
+            <th className="cal-corner" />
             {days.map((d) => (
-              <th key={d} scope="col">
-                {dayLabel(d, start)}
-              </th>
+              <DayHead key={d} day={d} start={start} />
             ))}
           </tr>
         </thead>
         <tbody>
-          {MEALS.map((meal) => (
-            <tr key={meal}>
-              <th scope="row">
-                {mealName(meal)}{" "}
-                <button
-                  type="button"
-                  className="text-btn"
-                  onClick={() => toggleRow(meal)}
-                >
-                  all
-                </button>
-              </th>
-              {days.map((d) => {
-                const key = `${d}-${meal}`;
-                const cell = cells[key];
-                return (
-                  <td key={key}>
-                    <select
-                      aria-label={`${mealName(meal)}, ${dayLabel(d, start)}`}
-                      value={cell?.kind ?? ""}
-                      onChange={(e) =>
-                        set(
-                          key,
-                          e.target.value === "plan"
-                            ? { kind: "plan" }
-                            : e.target.value === "making"
-                              ? { kind: "making", title: "" }
-                              : null,
-                        )
-                      }
-                    >
-                      <option value="">Not needed</option>
-                      <option value="plan">Plan a meal</option>
-                      <option value="making">I'm making…</option>
-                    </select>
-                    {cell?.kind === "making" ? (
-                      <input
-                        list={listId}
-                        value={cell.title}
-                        placeholder="Recipe"
-                        aria-label={`Recipe for ${meal}, ${dayLabel(d, start)}`}
-                        onChange={(e) =>
-                          set(key, { kind: "making", title: e.target.value })
-                        }
-                      />
-                    ) : null}
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
+          {MEALS.map((meal) => {
+            const full = days.every((d) => cells[`${d}-${meal}`]);
+            return (
+              <tr key={meal}>
+                <th scope="row" className="cal-meal">
+                  <span>{mealName(meal)}</span>
+                  <button
+                    type="button"
+                    className="cal-all"
+                    onClick={() => toggleRow(meal)}
+                  >
+                    {full ? "Clear" : "Every day"}
+                  </button>
+                </th>
+                {days.map((d) => {
+                  const key = `${d}-${meal}`;
+                  const cell = cells[key];
+                  const where = `${mealName(meal)}, ${dayLabel(d, start)}`;
+                  if (cell?.kind === "making") {
+                    const ok = known.has(cell.title.trim().toLowerCase());
+                    return (
+                      <td key={key}>
+                        <div
+                          className={
+                            ok ? "cal-tile cal-tile--making" : "cal-tile cal-tile--making cal-tile--unpicked"
+                          }
+                        >
+                          <span className="cal-tile__label">Making</span>
+                          <input
+                            list={listId}
+                            value={cell.title}
+                            placeholder="Which recipe?"
+                            aria-label={`Recipe you're making for ${where}`}
+                            autoFocus={!cell.title}
+                            onChange={(e) =>
+                              set(key, { kind: "making", title: e.target.value })
+                            }
+                          />
+                          <button
+                            type="button"
+                            className="cal-tile__x"
+                            aria-label={`Clear ${where}`}
+                            onClick={() => set(key, null)}
+                          >
+                            ×
+                          </button>
+                        </div>
+                      </td>
+                    );
+                  }
+                  return (
+                    <td key={key}>
+                      <div className={cell ? "cal-tile cal-tile--plan" : "cal-tile"}>
+                        <button
+                          type="button"
+                          className="cal-tile__main"
+                          aria-pressed={!!cell}
+                          aria-label={`${cell ? "Planned" : "Not needed"}: ${where}`}
+                          onClick={() => set(key, cell ? null : { kind: "plan" })}
+                        >
+                          {cell ? "✓ Plan" : "+"}
+                        </button>
+                        <button
+                          type="button"
+                          className="cal-tile__pen"
+                          title="I'm already making something"
+                          aria-label={`I'm already making something for ${where}`}
+                          onClick={() => set(key, { kind: "making", title: "" })}
+                        >
+                          ✎
+                        </button>
+                      </div>
+                    </td>
+                  );
+                })}
+              </tr>
+            );
+          })}
         </tbody>
       </table>
       <datalist id={listId}>
@@ -711,7 +768,7 @@ function Calendar({
           <option key={r.recipe_id} value={r.title} />
         ))}
       </datalist>
-    </>
+    </div>
   );
 }
 
@@ -828,46 +885,66 @@ function DebateView({
       {debate.summary ? (
         <p className="choose-plan__summary">{debate.summary}</p>
       ) : null}
-      <table className="choose-calendar choose-calendar--plan">
-        <thead>
-          <tr>
-            <th />
-            {days.map((day) => (
-              <th key={day} scope="col">
-                {dayLabel(day, start)}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {MEALS.filter((m) => debate.plan.some((p) => p.meal === m)).map((meal) => (
-            <tr key={meal}>
-              <th scope="row">{mealName(meal)}</th>
-              {days.map((day) => {
-                const p = debate.plan.find((x) => x.day === day && x.meal === meal);
-                return (
-                  <td key={day}>
-                    {p ? (
-                      <>
-                        <strong>{p.title}</strong>
-                        {p.leftovers_from_day ? (
-                          <span className="choose-tag">
-                            Leftovers from {dayLabel(p.leftovers_from_day, start)}
-                          </span>
-                        ) : p.batches !== 1 ? (
-                          <span className="choose-tag choose-tag--batch">
-                            Make {p.batches}× the recipe
-                          </span>
-                        ) : null}
-                      </>
-                    ) : null}
-                  </td>
-                );
-              })}
+      <div className="cal-scroll">
+        <table className="cal cal--plan">
+          <thead>
+            <tr>
+              <th className="cal-corner" />
+              {days.map((day) => (
+                <DayHead key={day} day={day} start={start} />
+              ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {MEALS.filter((m) => debate.plan.some((p) => p.meal === m)).map(
+              (meal) => (
+                <tr key={meal}>
+                  <th scope="row" className="cal-meal">
+                    <span>{mealName(meal)}</span>
+                  </th>
+                  {days.map((day) => {
+                    const p = debate.plan.find(
+                      (x) => x.day === day && x.meal === meal,
+                    );
+                    return (
+                      <td key={day}>
+                        {p ? (
+                          <div
+                            className={
+                              p.leftovers_from_day
+                                ? "cal-dish cal-dish--leftovers"
+                                : "cal-dish"
+                            }
+                          >
+                            <strong>{p.title}</strong>
+                            {p.leftovers_from_day ? (
+                              <span className="choose-tag">
+                                Leftovers ·{" "}
+                                {dayDate(p.leftovers_from_day, start).toLocaleDateString(
+                                  undefined,
+                                  { weekday: "short" },
+                                )}
+                              </span>
+                            ) : p.batches !== 1 ? (
+                              <span className="choose-tag choose-tag--batch">
+                                Make {p.batches}×
+                              </span>
+                            ) : null}
+                          </div>
+                        ) : (
+                          <div className="cal-dish cal-dish--none" aria-label="No meal">
+                            –
+                          </div>
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ),
+            )}
+          </tbody>
+        </table>
+      </div>
 
       {debate.score ? (
         <ScoreCard final={debate.score} draft={debate.draft_score} />
