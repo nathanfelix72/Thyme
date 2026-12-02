@@ -37,6 +37,7 @@ from app.modules.shop.schemas import (
     MealPlanRequest,
     MealShortlist,
     PlannedMeal,
+    PlanScore,
 )
 
 logger = logging.getLogger(__name__)
@@ -310,6 +311,161 @@ def _fill_gaps(plan: list[PlannedMeal], facts: _Facts) -> list[PlannedMeal]:
             why="Filled in by the app: the planner left this meal empty.",
         )
     return [have[s] for s in facts.slots if s in have]
+
+
+# --- the planner agent's tools ---
+
+
+class set_plan(BaseModel):
+    """Start here: write the whole plan. Replaces the working plan. Returns
+    any rule problems and the plan's score on each priority."""
+
+    meals: list[_Meal]
+
+
+class swap_meal(BaseModel):
+    """Change one meal of the working plan. Returns the new scores, or why
+    the change wasn't made."""
+
+    day: int
+    meal: Literal["breakfast", "lunch", "dinner"]
+    recipe: str = Field(description="The candidate's id, such as d3.")
+    leftovers_from_day: int | None = Field(
+        default=None, description="Set to make this meal leftovers of that day's recipe."
+    )
+    why: str = Field(description="One short sentence on why.")
+
+
+class find_swaps(BaseModel):
+    """Changes to the working plan that raise one priority's score most,
+    worked out exactly by code, with what each does to the total."""
+
+    priority: str = Field(description="A priority's number in the person's order: 1, 2 or 3.")
+
+
+class recipe_details(BaseModel):
+    """Every fact about one candidate recipe."""
+
+    recipe: str = Field(description="The candidate's id, such as d3.")
+
+
+class finish(BaseModel):
+    """Finish: submit the working plan. Refused while it breaks a rule."""
+
+    summary: str = Field(description="2-3 sentences on how the plan balances the priorities.")
+    trade_offs: list[str] = Field(
+        default_factory=list, description="The main trade-offs, one line each."
+    )
+
+
+PLANNER_TOOLS: dict[str, type[BaseModel]] = {
+    tool.__name__: tool for tool in (set_plan, swap_meal, find_swaps, recipe_details, finish)
+}
+
+
+class _Bench:
+    """The planner agent's working plan. Every tool acts on it through
+    code, so the rules are always checked and every number is exact."""
+
+    def __init__(self, facts: _Facts) -> None:
+        self.facts = facts
+        self.plan: list[PlannedMeal] = []
+        self.problems: list[str] = ["There's no plan yet: call set_plan first."]
+        self.draft: PlanScore | None = None  # the score of the first plan
+        self.finished: finish | None = None
+
+    def score(self) -> PlanScore:
+        return meal_plan.score_plan(self.plan, self.facts.short, self.facts.req.priorities)
+
+    def _card(self) -> dict[str, Any]:
+        card = self.score()
+        return {
+            "total": card.total,
+            "priorities": [
+                {"rank": p.rank, "priority": p.label, "weight": p.weight,
+                 "score": p.score, "measure": p.detail}
+                for p in card.priorities
+            ],
+        }
+
+    def _as_meals(self, plan: list[PlannedMeal]) -> list[_Meal]:
+        return [
+            _Meal(day=p.day, meal=p.meal, recipe=self.facts.short_id(p.meal, p.recipe_id),
+                  leftovers_from_day=p.leftovers_from_day, why=p.why or "-")
+            for p in plan
+        ]
+
+    def run(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+        """One tool call; the result goes back to the model as JSON."""
+        tool = PLANNER_TOOLS.get(name)
+        if tool is None:
+            return {"error": f"There's no tool called {name!r}."}
+        call = tool.model_validate(args)  # ValidationError: the caller reports it
+        return getattr(self, f"_{name}")(call)
+
+    def _set_plan(self, call: set_plan) -> dict[str, Any]:
+        self.plan, self.problems = _check(call.meals, self.facts)
+        if self.draft is None:
+            self.draft = self.score()
+        return {"problems": self.problems, "score": self._card()}
+
+    def _swap_meal(self, call: swap_meal) -> dict[str, Any]:
+        new = _Meal(day=call.day, meal=call.meal, recipe=call.recipe,
+                    leftovers_from_day=call.leftovers_from_day, why=call.why)
+        meals = [m for m in self._as_meals(self.plan) if (m.day, m.meal) != (call.day, call.meal)]
+        plan, problems = _check([*meals, new], self.facts)
+        added = [p for p in problems if p not in self.problems]
+        if added:
+            return {"changed": False, "problems": added}
+        before = self.score().total
+        self.plan, self.problems = plan, problems
+        after = self.score()
+        change = None if before is None or after.total is None else round(after.total - before, 1)
+        return {"changed": True, "total_change": change, "problems": problems,
+                "score": self._card()}
+
+    def _find_swaps(self, call: find_swaps) -> dict[str, Any]:
+        ranked = self.facts.req.priorities
+        pid = call.priority.strip()
+        if pid.isdigit() and 1 <= int(pid) <= len(ranked):
+            pid = ranked[int(pid) - 1]
+        elif pid not in ranked:
+            pid = next((p for p in ranked if _label(p).casefold() == pid.casefold()), "")
+        if not pid:
+            return {"error": f"Give a priority's number, 1 to {len(ranked)}."}
+        if pid not in meal_plan.MEASURES:
+            return {"swaps": [], "note": f"Code can't measure \"{_label(pid)}\"; judge it yourself."}
+        if self.problems:
+            return {"error": "Fix the plan's problems first.", "problems": self.problems}
+        swaps = meal_plan.best_swaps(pid, self.plan, self.facts.short, ranked)
+        return {
+            "priority": _label(pid),
+            "swaps": [
+                {"day": w.day, "meal": w.meal,
+                 "recipe": self.facts.short_id(w.meal, w.recipe_id), "title": w.title,
+                 "replaces": w.replaces, "gain": w.gain, "total_change": w.total_change}
+                for w in swaps
+            ],
+        }
+
+    def _recipe_details(self, call: recipe_details) -> dict[str, Any]:
+        c = self.facts.ids.get(call.recipe.strip().casefold())
+        if c is None:
+            return {"error": f"{call.recipe!r} isn't a candidate id."}
+        recipe = self.facts.recipes.get(c.recipe_id)
+        return {
+            "recipe": call.recipe, "facts": _candidate_line(c),
+            "ingredients": [
+                " ".join(x for x in (i.quantity, i.unit, i.name) if x)
+                for i in (recipe.ingredients if recipe else [])
+            ][:40],
+        }
+
+    def _finish(self, call: finish) -> dict[str, Any]:
+        if self.problems:
+            return {"finished": False, "problems": self.problems}
+        self.finished = call
+        return {"finished": True}
 
 
 def batches(plan: list[PlannedMeal], facts: _Facts) -> list[PlannedMeal]:

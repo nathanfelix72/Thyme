@@ -356,3 +356,72 @@ def test_cost_is_kept_when_planning_fails(app, monkeypatch):
     assert debate["status"] == "failed"
     # Draft + the two checkers that answered + the failed attempt.
     assert debate["cost"] == pytest.approx(0.03 + 2 * 0.001 + 0.002)
+
+
+# --- the planner agent's tools (no model) ---
+
+
+def _bench(priorities=("quick", "variety", "pantry"), **kw):
+    from app.modules.shop.meal_debate import _Bench
+
+    return _Bench(_facts(priorities, **kw))
+
+
+def _plan_args(*meals):
+    return {"meals": [m.model_dump() for m in meals]}
+
+
+def test_set_plan_checks_the_rules_and_scores():
+    bench = _bench()
+    out = bench.run("set_plan", _plan_args(
+        _meal(1, "breakfast", "b1"), _meal(1, "dinner", "d1"), _meal(2, "dinner", "d2")))
+    assert out["problems"] == ["Not filled: Day 3 dinner."]
+    assert [p["priority"] for p in out["score"]["priorities"]] == [
+        "Quick to make", "Variety (no repeated protein or cuisine)",
+        "Use ingredients I already have"]
+    assert bench.run("finish", {"summary": "Done."}) == {
+        "finished": False, "problems": ["Not filled: Day 3 dinner."]}
+    assert bench.draft is not None  # the first plan is kept as the draft
+
+
+def test_swap_meal_changes_one_meal_or_explains_why_not():
+    bench = _bench()
+    bench.run("set_plan", _plan_args(
+        _meal(1, "breakfast", "b1"), _meal(1, "dinner", "d2"),
+        _meal(2, "dinner", "d3"), _meal(3, "dinner", "d1")))
+    assert bench.problems == []
+    out = bench.run("swap_meal", {"day": 3, "meal": "dinner", "recipe": "d2", "why": "x"})
+    assert out["changed"] is False and "already cooked" in out["problems"][0]
+    out = bench.run("swap_meal", {"day": 1, "meal": "dinner", "recipe": "d1",
+                                  "why": "Quicker."})
+    assert out["changed"] is False  # Taco Soup is cooked on day 3 already
+    out = bench.run("swap_meal", {"day": 3, "meal": "dinner", "recipe": "d3",
+                                  "leftovers_from_day": 2, "why": "Less cooking."})
+    assert out["changed"] is True and out["problems"] == []
+    assert out["total_change"] is not None
+    assert [p.title for p in bench.plan] == [
+        "Pancakes", "Shepherds Pie", "Chicken Picatta", "Chicken Picatta"]
+
+
+def test_find_swaps_by_number_with_exact_gains():
+    bench = _bench()
+    bench.run("set_plan", _plan_args(
+        _meal(1, "breakfast", "b1"), _meal(1, "dinner", "d2"), _meal(2, "dinner", "d3")))
+    assert "error" in bench.run("find_swaps", {"priority": "1"})  # plan has a gap
+    bench.run("set_plan", _plan_args(
+        _meal(1, "breakfast", "b1"), _meal(1, "dinner", "d2"),
+        _meal(2, "dinner", "d3"), _meal(3, "dinner", "d3", left=2)))
+    out = bench.run("find_swaps", {"priority": "1"})
+    assert out["priority"] == "Quick to make"
+    # Taco Soup (40 min) for Shepherds Pie (90 min), named by its id.
+    assert out["swaps"][0]["recipe"] == "d1" and out["swaps"][0]["replaces"] == "Shepherds Pie"
+    assert out["swaps"][0]["gain"] > 0
+    assert bench.run("find_swaps", {"priority": "7"})["error"].startswith("Give a priority")
+
+
+def test_recipe_details_and_unknown_tools():
+    bench = _bench()
+    out = bench.run("recipe_details", {"recipe": "d1"})
+    assert out["facts"].startswith("Taco Soup | 40 min") and "beans" in out["ingredients"]
+    assert "isn't a candidate id" in bench.run("recipe_details", {"recipe": "z9"})["error"]
+    assert "no tool" in bench.run("buy_groceries", {})["error"]
