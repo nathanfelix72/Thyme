@@ -46,12 +46,21 @@ def _clean(value: Any) -> str:
     return clean(value) if value is not None else ""
 
 
+_LINE_BREAKS = re.compile(r"(?i)<br\s*/?>|</p\s*>|</li\s*>|\r?\n")
+
+
+def _clean_step(text: Any) -> str:
+    """One step's text with HTML stripped but the words kept apart (a <br> inside a step becomes a space,
+    so "Mix.<br>Bake." doesn't turn into "Mix.Bake.")."""
+    return _clean(re.sub(r"(?i)<br\s*/?>", " ", str(text))) if text is not None else ""
+
+
 def _flatten_steps(value: Any) -> list[tuple[bool, str]]:
     """recipeInstructions -> [(is_heading, text)]. Handles a string (one step per line), a list of
     strings, HowToStep, and HowToSection (its name is a heading, then its steps)."""
     out: list[tuple[bool, str]] = []
     if isinstance(value, str):
-        out.extend((False, line) for line in (_clean(part) for part in value.splitlines()) if line)
+        out.extend((False, line) for line in (_clean_step(part) for part in _LINE_BREAKS.split(value)) if line)
     elif isinstance(value, list):
         for item in value:
             out.extend(_flatten_steps(item))
@@ -62,7 +71,7 @@ def _flatten_steps(value: Any) -> list[tuple[bool, str]]:
                 out.append((True, name))
             out.extend(_flatten_steps(value["itemListElement"]))
         else:
-            text = _clean(value.get("text")) or _clean(value.get("name"))
+            text = _clean_step(value.get("text")) or _clean_step(value.get("name"))
             if text:
                 out.append((False, text))
     return out

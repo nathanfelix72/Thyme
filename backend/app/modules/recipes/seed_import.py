@@ -22,6 +22,7 @@ from typing import Any, Callable
 
 from app.modules.ingredients.service import add_substitute_ids
 from app.modules.recipes.allergen_rules import find_allergens
+from app.modules.recipes import catalog_instructions
 from app.modules.recipes.ids import shared_recipe_id
 from app.modules.recipes.ingredients import (
     load_ingredient_table,
@@ -43,7 +44,9 @@ ProgressFn = Callable[[dict[str, Any]], None] | None
 # Ids are deterministic, so ratings, marks and "Make it my own" links survive a reseed.
 #   1 = original catalog (recipes stored before this field existed count as 0)
 #   2 = meal_type/category become tags; image_url is read from the CSV
-CATALOG_VERSION = 2
+#   3 = instructions are merged in from the local catalog_instructions.json when it exists
+#       (see catalog_instructions.py), so every library reseeds once to pick them up
+CATALOG_VERSION = 3
 
 
 def _split_lines(raw: str) -> list[str]:
@@ -170,6 +173,9 @@ def import_seed_catalog(
     """
     store = store or get_recipe_store()
     rows = list(csv.DictReader(CSV_PATH.read_text(encoding="utf-8").splitlines()))
+    # Instructions scraped from each recipe's own page live in a LOCAL, gitignored file (never in the
+    # CSV). Only the shared library uses them; recipes without an entry stay exactly as they are.
+    scraped_steps = catalog_instructions.load_steps() if shared else {}
 
     stamp = datetime.now(timezone.utc).isoformat()
     recipes: list[Recipe] = []
@@ -183,6 +189,9 @@ def import_seed_catalog(
         )
         title = (row.get("name") or "").strip() or "Untitled recipe"
         instructions = (row.get("instructions") or "").strip()
+        merged_steps = None if instructions else scraped_steps.get((row.get("recipe_id") or "").strip())
+        if merged_steps:
+            instructions = catalog_instructions.render_steps(merged_steps)
         tags = _catalog_tags(row)
 
         recipe = Recipe(
@@ -200,7 +209,7 @@ def import_seed_catalog(
             ingredient_ids=ingredient_ids,
             allergens=allergens,
             needs_check=needs_check,
-            steps=[instructions] if instructions else [],
+            steps=merged_steps or ([instructions] if instructions else []),
             source_doc="recipes_cleaned.csv",
             source_url=(row.get("source_url") or "").strip() or None,
             image_url=clean_image_url(row.get("image_url")),
