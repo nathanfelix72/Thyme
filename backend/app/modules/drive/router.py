@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
@@ -15,6 +17,7 @@ from app.modules.recipes import smart_import as si
 from app.modules.recipes.smart_import_router import StartResponse, _skipped
 from app.modules.shared.auth import get_current_user_id
 
+logger = logging.getLogger("thyme")
 router = APIRouter(prefix="/api/drive", tags=["drive"])
 
 
@@ -91,6 +94,14 @@ async def start_import(body: ImportIn, user_id: str = Depends(get_current_user_i
     try:
         return await run_in_threadpool(work)
     except DriveError as exc:
-        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+        # Always a 4xx with a friendly message (never a 500), whatever Google answered.
+        status = exc.status if 400 <= exc.status < 500 else 400
+        raise HTTPException(status_code=status, detail=str(exc)) from exc
     except si.SmartImportError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 — a Drive hiccup must not become a stack trace
+        logger.exception("Google Drive import failed unexpectedly")
+        raise HTTPException(
+            status_code=400,
+            detail="Something went wrong reading Google Drive. Try again, and check the server log if it keeps happening.",
+        ) from exc

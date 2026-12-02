@@ -5,7 +5,9 @@ includeItemsFromAllDrives), exactly as the real API requires."""
 
 from __future__ import annotations
 
+import gzip
 import json
+import logging
 import re
 import time
 from urllib.parse import parse_qs, urlparse
@@ -62,6 +64,7 @@ class FakeDrive:
         self.requests: list[tuple[str, str, dict]] = []
         self.failures: dict[str, list[tuple[int, dict | None, dict]]] = {}  # path regex -> queued error responses
         self.page_size = 1000
+        self.gzip = False  # real Google gzips responses when the client accepts it
 
     def add(self, id_: str, name: str, mime: str, parent: str | None = None, *, data: bytes | None = None, **extra) -> str:
         meta = {"id": id_, "name": name, "mimeType": mime, "parents": [parent] if parent else [], "trashed": False, **extra}
@@ -74,8 +77,16 @@ class FakeDrive:
     def folder(self, id_: str, name: str, parent: str | None = None, **extra) -> str:
         return self.add(id_, name, FOLDER, parent, **extra)
 
-    def fail(self, path_regex: str, status: int, reason: str | None = None, headers: dict | None = None, times: int = 1) -> None:
-        body = {"error": {"errors": [{"reason": reason}], "status": reason}} if reason else None
+    def fail(
+        self,
+        path_regex: str,
+        status: int,
+        reason: str | None = None,
+        headers: dict | None = None,
+        times: int = 1,
+        message: str | None = None,
+    ) -> None:
+        body = {"error": {"errors": [{"reason": reason}], "status": reason, "message": message or ""}} if reason else None
         self.failures.setdefault(path_regex, []).extend([(status, body, headers or {})] * times)
 
     def _visible(self, item: dict, params: dict) -> bool:
@@ -90,6 +101,13 @@ class FakeDrive:
         return {k: v for k, v in item.items() if k in keep}
 
     def handler(self, request: httpx.Request) -> httpx.Response:
+        resp = self._route(request)
+        if not self.gzip or not resp.content:
+            return resp
+        headers = {k: v for k, v in resp.headers.items() if k.lower() not in ("content-length", "content-encoding")}
+        return httpx.Response(resp.status_code, content=gzip.compress(resp.content), headers={**headers, "Content-Encoding": "gzip"})
+
+    def _route(self, request: httpx.Request) -> httpx.Response:
         params = dict(request.url.params)
         path = request.url.path
         self.requests.append((request.method, path, params))
@@ -657,3 +675,144 @@ def test_import_requires_a_connection_and_a_valid_link(client, gstate, fake):
 def test_import_reports_a_folder_that_is_not_shared_with_you(client, drive_app, fake):
     r = client.post("/api/drive/import", json={"link": f"https://drive.google.com/drive/folders/{ID}"})
     assert r.status_code == 404 and "doesn't have access" in r.json()["detail"]
+
+
+# ---- regression: gzip-compressed Google responses -------------------------
+# Google gzips replies (Content-Encoding: gzip). The client used to rebuild an httpx.Response
+# from the already-decompressed bytes while keeping that header, so httpx gunzipped them a
+# second time: "DecodingError: Error -3 ... incorrect header check".
+
+
+def gz_response(status: int, payload: bytes, content_type: str = "application/json") -> httpx.Response:
+    return httpx.Response(
+        status,
+        content=gzip.compress(payload),
+        headers={"Content-Encoding": "gzip", "Content-Type": content_type},
+    )
+
+
+def use_transport(monkeypatch, handler):
+    monkeypatch.setattr(drive_client, "_TRANSPORT", httpx.MockTransport(handler))
+    monkeypatch.setattr(drive_client, "sleep", lambda _s: None)
+
+
+def test_gzip_json_200_is_decoded_once(monkeypatch):
+    body = json.dumps({"id": "abc", "name": "Family Recipes", "mimeType": FOLDER}).encode()
+    use_transport(monkeypatch, lambda request: gz_response(200, body))
+    assert DriveClient(lambda: "t").get_json("/files/abc") == {"id": "abc", "name": "Family Recipes", "mimeType": FOLDER}
+
+
+def test_gzip_403_error_is_parsed_into_a_drivererror(monkeypatch):
+    error = {"error": {"code": 403, "message": "The user does not have sufficient permissions for this file.", "errors": [{"reason": "forbidden", "message": "x"}], "status": "PERMISSION_DENIED"}}
+    use_transport(monkeypatch, lambda request: gz_response(403, json.dumps(error).encode()))
+    with pytest.raises(DriveError) as exc:
+        DriveClient(lambda: "t").get_json("/files/abc")
+    err = exc.value
+    assert err.status == 403 and err.google_status == 403 and err.reason == "forbidden"
+    assert "does not have sufficient permissions" in err.google_message
+    assert "Google denied access" in str(err)
+
+
+def test_gzip_file_download_returns_the_original_bytes(monkeypatch):
+    original = make_docx("Soup", ["1 onion"], ["Cook."]) * 3  # binary, compressible
+    use_transport(monkeypatch, lambda request: gz_response(200, original, "application/octet-stream"))
+    assert DriveClient(lambda: "t").get_bytes("/files/abc", {"alt": "media"}, max_bytes=10_000_000) == original
+
+
+def test_gzip_download_size_cap_applies_to_the_decompressed_size(monkeypatch):
+    use_transport(monkeypatch, lambda request: gz_response(200, b"x" * 5000, "application/octet-stream"))
+    with pytest.raises(DriveError) as exc:  # tiny on the wire, big once unpacked
+        DriveClient(lambda: "t").get_bytes("/files/abc", {"alt": "media"}, max_bytes=1000)
+    assert exc.value.code == "too_large"
+
+
+def test_gzip_rate_limit_is_retried_and_then_decoded(monkeypatch):
+    replies = [gz_response(429, json.dumps({"error": {"errors": [{"reason": "rateLimitExceeded"}]}}).encode()), gz_response(200, b'{"id": "ok"}')]
+    use_transport(monkeypatch, lambda request: replies.pop(0))
+    assert DriveClient(lambda: "t").get_json("/files/abc") == {"id": "ok"}
+
+
+def test_error_bodies_that_are_not_json_still_give_a_friendly_error(monkeypatch):
+    use_transport(monkeypatch, lambda request: gz_response(403, b"<html>Forbidden</html>", "text/html"))
+    with pytest.raises(DriveError, match="Google denied access"):
+        DriveClient(lambda: "t").get_json("/files/abc")
+    use_transport(monkeypatch, lambda request: httpx.Response(200, content=b"not json"))
+    with pytest.raises(DriveError, match="couldn't read"):
+        DriveClient(lambda: "t").get_json("/files/abc")
+
+
+def test_network_failure_is_a_clean_drive_error(monkeypatch):
+    def boom(request):
+        raise httpx.ConnectError("down", request=request)
+
+    use_transport(monkeypatch, boom)
+    with pytest.raises(DriveError, match="Couldn't reach Google Drive") as exc:
+        DriveClient(lambda: "t").get_json("/files/abc")
+    assert exc.value.code == "unreachable"
+
+
+def test_google_errors_are_logged_at_warning_without_tokens(monkeypatch, caplog):
+    error = {"error": {"message": "Drive API has not been used in project 123 before.", "errors": [{"reason": "accessNotConfigured"}]}}
+    use_transport(monkeypatch, lambda request: gz_response(403, json.dumps(error).encode()))
+    with caplog.at_level(logging.WARNING, logger="thyme"):
+        with pytest.raises(DriveError):
+            DriveClient(lambda: "super-secret-access-token").get_json("/files/abc")
+    logged = " ".join(r.getMessage() for r in caplog.records if r.levelno == logging.WARNING)
+    assert "accessNotConfigured" in logged and "has not been used in project" in logged and "403" in logged
+    assert "super-secret-access-token" not in logged and "Bearer" not in logged
+
+
+def test_walk_and_downloads_work_when_google_gzips_everything(fake):
+    fake.gzip = True
+    build_family_folder(fake)
+    sources, skipped, _ = collect(fake, "root")
+    assert len(sources) == 7
+    for source in sources:  # Docs export, Sheets export and plain downloads, all gzipped
+        assert source.load()
+
+
+def test_import_a_gzipped_shared_with_me_folder_end_to_end(client, drive_app, fake):
+    store, indexed = drive_app
+    fake.gzip = True
+    root_id = "1FamilyRecipesFolderIdAbc12345"
+    fake.items[root_id] = {**fake.items.pop("root"), "id": root_id}
+    for item in fake.items.values():
+        item["parents"] = [root_id if p == "root" else p for p in item["parents"]]
+    start = client.post("/api/drive/import", json={"link": f"https://drive.google.com/drive/folders/{root_id}"})
+    assert start.status_code == 200, start.text
+    done = _wait(client, start.json()["job_id"])
+    assert done["status"] == "done" and done["failed"] == [] and len(done["items"]) == 7
+
+
+# ---- /api/drive/import never answers 500 -----------------------------------
+
+
+@pytest.mark.parametrize(
+    "setup, expected_status, expected_text",
+    [
+        (lambda f: f.fail(r"/files/1FolderIdThatIsLongEnough$", 403, "accessNotConfigured", message="Google Drive API has not been used in project 1 before."), 403, "isn't enabled"),
+        (lambda f: f.fail(r"/files/1FolderIdThatIsLongEnough$", 403, "forbidden", message="No."), 403, "Google denied access"),
+        (lambda f: f.fail(r"/files/1FolderIdThatIsLongEnough$", 404, "notFound"), 404, "doesn't have access"),
+        (lambda f: f.fail(r"/files/1FolderIdThatIsLongEnough$", 401, "authError"), 401, "Reconnect Google Drive"),
+        (lambda f: f.fail(r"/files/1FolderIdThatIsLongEnough$", 429, "rateLimitExceeded", times=20), 429, "limiting requests"),
+        (lambda f: f.fail(r"/files/1FolderIdThatIsLongEnough$", 500, "backendError", times=20), 400, "had a problem"),
+        (lambda f: f.fail(r"/files/1FolderIdThatIsLongEnough$", 400, "badRequest", message="Bad."), 400, "couldn't read that request"),
+    ],
+)
+def test_import_returns_a_friendly_4xx_json_error_never_a_500(client, drive_app, fake, setup, expected_status, expected_text):
+    fake.gzip = True
+    setup(fake)
+    res = client.post("/api/drive/import", json={"link": "https://drive.google.com/drive/folders/1FolderIdThatIsLongEnough"})
+    assert res.status_code == expected_status, res.text
+    assert expected_text in res.json()["detail"]
+
+
+def test_an_unexpected_crash_is_a_friendly_400_and_is_logged(client, drive_app, monkeypatch, caplog):
+    def explode(*args, **kwargs):
+        raise RuntimeError("something internal")
+
+    monkeypatch.setattr(walker, "get_item", explode)
+    with caplog.at_level(logging.ERROR, logger="thyme"):
+        res = client.post("/api/drive/import", json={"link": f"https://drive.google.com/drive/folders/{ID}"})
+    assert res.status_code == 400 and "Something went wrong reading Google Drive" in res.json()["detail"]
+    assert any("failed unexpectedly" in r.getMessage() for r in caplog.records)
