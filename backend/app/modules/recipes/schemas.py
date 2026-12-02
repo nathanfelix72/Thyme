@@ -37,6 +37,30 @@ class Ingredient(BaseModel):
     category: str | None = None
 
 
+# The placeholder illustrations ("stickers"), one per kind of dish. Keep in step with
+# frontend/src/modules/rag/illustrations/thyme-sticker-illustrations.json.
+DISH_TYPES = (
+    "soup", "salad", "bread", "dessert", "cookies", "breakfast", "pasta", "rice",
+    "poultry", "meat", "seafood", "veg", "sauce", "drink", "default",
+)
+DishType = Literal[
+    "soup", "salad", "bread", "dessert", "cookies", "breakfast", "pasta", "rice",
+    "poultry", "meat", "seafood", "veg", "sauce", "drink", "default",
+]
+
+
+def clean_dish_type(value: object, *, keep_default: bool = False) -> str | None:
+    """A value from the 15 sticker kinds, or None. The AI answering "default" means "no idea",
+    so it is dropped (None) and tags / title keywords get to decide; a person explicitly choosing
+    the generic sticker is kept (keep_default=True)."""
+    if not isinstance(value, str):
+        return None
+    kind = value.strip().lower()
+    if kind not in DISH_TYPES or (kind == "default" and not keep_default):
+        return None
+    return kind
+
+
 IMAGE_URL_MAX_CHARS = 2048
 # Derived at read time from image_key / image_url; never written to a recipe store.
 DERIVED_FIELDS = {"image", "thumb"}
@@ -97,6 +121,10 @@ class Recipe(BaseModel):
     # upload ("<user>/<recipe>/<version>"). `image` / `thumb` below pick the right one.
     image_url: str | None = None
     image_key: str | None = None
+    # Which sticker the recipe gets when it has no photo. dish_type is the AI's judgment at import;
+    # dish_type_user is the person's own choice and always wins (clearing it returns to automatic).
+    dish_type: str | None = None
+    dish_type_user: str | None = None
     # Set only on Thyme-library recipes: which catalog version wrote them (see seed_import).
     catalog_version: int | None = None
     created_at: str = Field(
@@ -105,6 +133,16 @@ class Recipe(BaseModel):
     updated_at: str = Field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat()
     )
+
+    @field_validator("dish_type", mode="before")
+    @classmethod
+    def _check_dish_type(cls, value: object) -> str | None:
+        return clean_dish_type(value)
+
+    @field_validator("dish_type_user", mode="before")
+    @classmethod
+    def _check_dish_type_user(cls, value: object) -> str | None:
+        return clean_dish_type(value, keep_default=True)
 
     @field_validator("image_url", mode="before")
     @classmethod
@@ -166,6 +204,8 @@ class Recipe(BaseModel):
             source_page_end=self.source_page_end,
             derived_from=self.derived_from.recipe_id if self.derived_from else None,
             tags=list(self.tags),
+            dish_type=self.dish_type,
+            dish_type_user=self.dish_type_user,
             image_url=self.image_url,
             image_key=self.image_key,
             image=self.image,
@@ -190,6 +230,8 @@ class RecipeSummary(BaseModel):
     # Thyme-library recipe id this personal copy was made from, if any.
     derived_from: str | None = None
     tags: list[str] = Field(default_factory=list)  # includes the catalog meal types (placeholder pictures)
+    dish_type: str | None = None
+    dish_type_user: str | None = None
     image_url: str | None = None
     image_key: str | None = None
     image: str | None = None  # effective display URL
@@ -268,6 +310,7 @@ class RecipeMetadata(BaseModel):
     total_time_minutes: int | None = None
     servings: int | None = None
     cuisine: str | None = None
+    dish_type: str | None = None
     ingredient_keywords: list[str] = Field(default_factory=list)
     tags: list[str] = Field(default_factory=list)
     ingredients: list[Ingredient] = Field(default_factory=list)
@@ -300,6 +343,9 @@ class RecipeUpdate(BaseModel):
     ingredients: list[Ingredient] | None = None
     steps: list[str] | None = None
     source_url: str | None = None
+    # My own choice of illustration; send null to go back to automatic. (The AI's dish_type is
+    # never settable from here.)
+    dish_type_user: DishType | None = None
 
 
 class RecipeAssistInput(BaseModel):

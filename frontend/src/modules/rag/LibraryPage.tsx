@@ -565,6 +565,8 @@ export function LibraryPage() {
                     source_url: next.source_url,
                     source_doc: next.source_doc,
                     tags: next.tags,
+                    dish_type: next.dish_type,
+                    dish_type_user: next.dish_type_user,
                     image_url: next.image_url,
                     image_key: next.image_key,
                     image: next.image,

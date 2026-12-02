@@ -122,6 +122,7 @@ def _from_segment(
         source_doc=source_doc,
         source_page_start=segment.source_page_start,
         source_page_end=segment.source_page_end,
+        dish_type=meta.dish_type,
         image_url=image_url,
         created_at=stamp,
         updated_at=stamp,

@@ -15,6 +15,9 @@ export type RecipeSummary = {
   /** Thyme-library recipe id this personal copy was made from. */
   derived_from?: string | null;
   tags?: string[];
+  /** Placeholder illustration: the AI's pick at import, and the person's own choice (wins). */
+  dish_type?: string | null;
+  dish_type_user?: string | null;
   image_url?: string | null;
   image_key?: string | null;
   /** Effective picture URLs (uploaded photo, else external link). null = show a placeholder. */
@@ -67,6 +70,8 @@ export type Recipe = {
   source_page_start?: number | null;
   source_page_end?: number | null;
   updated_at?: string;
+  dish_type?: string | null;
+  dish_type_user?: string | null;
   image_url?: string | null;
   image_key?: string | null;
   image?: string | null;

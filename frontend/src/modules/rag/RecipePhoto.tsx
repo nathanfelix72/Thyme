@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import type { DragEvent } from "react";
 import { apiFetch } from "../../lib/api";
 import { errorDetail } from "./helpers";
+import { IllustrationPicker } from "./IllustrationPicker";
 import { RecipeImage } from "./RecipeImage";
 import type { Recipe } from "./types";
 
@@ -107,6 +108,8 @@ export function RecipeHero({
           )}
         </div>
       ) : null}
+      {/* The illustration only shows while there is no photo, so offer the choice then. */}
+      {editable && !hasPhoto ? <IllustrationPicker recipe={recipe} onChanged={onChanged} /> : null}
       {error ? (
         <p className="assist-error" role="alert">
           {error}

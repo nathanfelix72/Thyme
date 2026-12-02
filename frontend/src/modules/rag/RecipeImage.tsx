@@ -6,6 +6,8 @@ import { placeholderKind, RecipePlaceholder } from "./Placeholders";
 export type ImageSource = {
   title: string;
   tags?: string[] | null;
+  dish_type?: string | null;
+  dish_type_user?: string | null;
   image?: string | null;
   thumb?: string | null;
 };
