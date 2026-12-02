@@ -71,7 +71,7 @@ _NOT_NAME = frozenset(
 )
 
 
-def _name_words(text: str) -> set[str]:
+def name_words(text: str) -> set[str]:
     """Words for comparing product names, roughly singular. Numbers and
     size words count ("80" in "80% lean" and "80/20"; "medium")."""
     out = set()
@@ -176,7 +176,7 @@ def choose(
     # A tile like "Kroger or Private Selection Bacon" keeps its size in the
     # details, not in the part of the name the term picked.
     wanted = sizes(text) or sizes(item.details)
-    ad_words = _name_words(f"{text} {term}")
+    ad_words = name_words(f"{text} {term}")
     kept = [
         p for p in found
         if p.in_stock is not False
@@ -191,7 +191,7 @@ def choose(
         )
         on_promo = bool(p.price and p.regular_price and p.price < p.regular_price)
         return (
-            len(_name_words(p.name) & ad_words),
+            len(name_words(p.name) & ad_words),
             not is_multipack(item, p),
             at_ad_price,
             on_promo,
@@ -353,10 +353,10 @@ def _for_term(item: SaleItem, found: _Found, term: str) -> list[KrogerProduct] |
     # A single brand says nothing about which product ("tillamook cheese"
     # is any Tillamook cheese); on a tile of several brands it does.
     brand = "" if "|" in item.brand else item.brand
-    want = _name_words(term) - _name_words(brand)
+    want = name_words(term) - name_words(brand)
     if not want:
         return fits  # the term is just the brand: any of the deal's products
-    named = [p for p in fits if _name_words(p.name) & want]
+    named = [p for p in fits if name_words(p.name) & want]
     if named:
         return _unique(named + fits)
     if term in found.extra:

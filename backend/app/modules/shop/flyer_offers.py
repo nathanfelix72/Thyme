@@ -254,10 +254,10 @@ def _write_cache(flyer_id: int, valid_to: str, reads: list[_Read]) -> None:
 
 def _item_boxes(flyer_id: int) -> list[Box]:
     """Where each item tile is on the flyer. Tests replace this."""
-    raw = flipp._get(f"{flipp.FLYERS_API}/flyers/{flyer_id}/flyer_items", {"locale": "en-us"})
+    raw = flipp.get_json(f"{flipp.FLYERS_API}/flyers/{flyer_id}/flyer_items", {"locale": "en-us"})
     boxes = []
     for item in raw if isinstance(raw, list) else []:
-        if not isinstance(item, dict) or item.get("display_type") != flipp._PRODUCT:
+        if not isinstance(item, dict) or item.get("display_type") != flipp.PRODUCT_TYPE:
             continue
         try:
             # Flipp's y grows upward from 0 at the top edge, so negate it.

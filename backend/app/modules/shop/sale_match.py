@@ -97,13 +97,13 @@ def _words(text: str) -> set[str]:
     return out
 
 
-def _recipes(user_id: str) -> list[Any]:
+def user_recipes(user_id: str) -> list[Any]:
     from app.modules.recipes.store import get_recipe_store
 
     return get_recipe_store().list_for_user(user_id)
 
 
-def _group_key(name: str) -> str | None:
+def group_key(name: str) -> str | None:
     """Wordings of one ingredient share a key ("chopped onion" and "onion
     diced small" are both "onion"). None for water and ice."""
     from app.modules.recipes.normalize import strip_modifiers
@@ -115,7 +115,7 @@ def _group_key(name: str) -> str | None:
     return strip_modifiers(name).casefold() or name.casefold()
 
 
-def _optional(ingredient: Any) -> bool:
+def is_optional(ingredient: Any) -> bool:
     """Lines like "cilantro (optional)": not needed, so not shopped for."""
     text = f"{ingredient.name} {getattr(ingredient, 'preparation', None) or ''}"
     return re.search(r"\boptional\b", text, re.I) is not None
@@ -127,9 +127,9 @@ def _ingredient_groups(recipes: list[Any]) -> dict[str, str]:
     names: dict[str, str] = {}
     for recipe in recipes:
         for ingredient in recipe.ingredients:
-            if _optional(ingredient):
+            if is_optional(ingredient):
                 continue
-            key = _group_key(ingredient.name)
+            key = group_key(ingredient.name)
             if key is None:
                 continue
             name = " ".join(ingredient.name.split())
@@ -147,7 +147,7 @@ def recipe_ingredient_names(user_id: str) -> list[str]:
     stays small. Water, ice and optional lines are left out: nobody needs
     to shop for them.
     """
-    return sorted(_ingredient_groups(_recipes(user_id)).values(), key=str.casefold)
+    return sorted(_ingredient_groups(user_recipes(user_id)).values(), key=str.casefold)
 
 
 def recipes_on_sale(recipes: list[Any], matches: list[SaleMatch]) -> list[RecipeOnSale]:
@@ -165,9 +165,9 @@ def recipes_on_sale(recipes: list[Any], matches: list[SaleMatch]) -> list[Recipe
     out = []
     for recipe in recipes:
         on_sale: dict[str, IngredientOnSale] = {}  # a repeated line once
-        needed = [i for i in recipe.ingredients if not _optional(i)]
+        needed = [i for i in recipe.ingredients if not is_optional(i)]
         for ingredient in needed:
-            key = _group_key(ingredient.name)
+            key = group_key(ingredient.name)
             ids = deals.get(_folded([groups[key]])[0]) if key in groups else None
             if ids:
                 on_sale.setdefault(
@@ -259,12 +259,12 @@ def _invoke(user_id: str, prompt: str) -> _BatchAnswer:
     default) at the configured effort; other providers use the user's
     usual model.
     """
-    from app.modules.recipes.normalize import _invoke_structured
+    from app.modules.recipes.normalize import invoke_structured
     from app.modules.settings.store import get_store
     from app.modules.shop import model_call
 
     if get_store().get(user_id).provider_for("shop_agent") != "anthropic":
-        result = _invoke_structured(user_id, prompt, _BatchAnswer, task="shop_agent")
+        result = invoke_structured(user_id, prompt, _BatchAnswer, task="shop_agent")
         assert isinstance(result, _BatchAnswer)
         return result
 
@@ -609,5 +609,5 @@ def sale_matches(user_id: str, ad: WeeklyAd) -> SaleMatches:
     if start:
         _spawn(lambda: _match_all(run, key, user_id, ad.valid_to))
     result.matches = matches
-    result.recipes = recipes_on_sale(_recipes(user_id), matches)
+    result.recipes = recipes_on_sale(user_recipes(user_id), matches)
     return result

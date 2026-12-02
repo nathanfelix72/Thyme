@@ -122,9 +122,9 @@ def _meal_types(recipe: Recipe) -> tuple[list[str], bool]:
 
 
 def _ingredient_keys(recipe: Recipe) -> list[str]:
-    from app.modules.shop.sale_match import _group_key, _optional
+    from app.modules.shop.sale_match import group_key, is_optional
 
-    keys = (_group_key(i.name) for i in recipe.ingredients if not _optional(i))
+    keys = (group_key(i.name) for i in recipe.ingredients if not is_optional(i))
     return list(dict.fromkeys(k for k in keys if k))
 
 
@@ -149,13 +149,13 @@ def unique_recipes(recipes: list[Recipe]) -> list[tuple[Recipe, int]]:
 
 
 def _amounts(recipe: Recipe) -> dict[str, str]:
-    from app.modules.shop.sale_match import _group_key, _optional
+    from app.modules.shop.sale_match import group_key, is_optional
 
     out: dict[str, str] = {}
     for i in recipe.ingredients:
-        key = _group_key(i.name)
+        key = group_key(i.name)
         amount = " ".join(p for p in (i.quantity, i.unit) if p)
-        if key and amount and not _optional(i) and key not in out:
+        if key and amount and not is_optional(i) and key not in out:
             out[key] = amount
     return out
 
@@ -247,12 +247,12 @@ def shortlist(
     """The recipes that fit each planned meal, with their facts. `savings`
     (recipe id -> dollars) is None while the ad is still being matched."""
     from app.modules import pantry as pantry_store
-    from app.modules.rag.service import _merge_excludes, _pantry_coverage, _reject_reason
+    from app.modules.rag.service import merge_excludes, pantry_coverage, reject_reason
     from app.modules.recipes.ingredients import load_ingredient_table, resolve_ingredient_id
     from app.modules.settings.store import get_store
 
     settings = get_store().get(user_id)
-    excludes = _merge_excludes(settings.always_exclude_ingredients, [])
+    excludes = merge_excludes(settings.always_exclude_ingredients, [])
     pantry_items = pantry_store.list_items(user_id)
     table = load_ingredient_table() if pantry_items else {}
     pantry_ids = {
@@ -275,7 +275,7 @@ def shortlist(
         wanted = [m for m in types if m in out.slots]
         if not wanted:
             continue
-        if _reject_reason(
+        if reject_reason(
             recipe, [], excludes, req.max_minutes, allergies=settings.allergies or []
         ):
             left_out += 1
@@ -290,7 +290,7 @@ def shortlist(
             servings=recipe.servings,
             cuisine=recipe.cuisine,
             ingredients=keys,
-            pantry=_pantry_coverage(recipe, pantry_items, pantry_ids),
+            pantry=pantry_coverage(recipe, pantry_items, pantry_ids),
             sale_savings=None if savings is None else savings.get(recipe.recipe_id, 0.0),
             perishables=_perishables(keys),
             amounts=_amounts(recipe),

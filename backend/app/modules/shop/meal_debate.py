@@ -118,8 +118,6 @@ class _Check(BaseModel):
     swaps: list[_Swap] = Field(description=f"At most {_SWAPS}; none if the draft does well.")
 
 
-
-
 # --- the shared facts ---
 
 
@@ -373,12 +371,12 @@ def _ask(
     user's usual model. Tests replace this."""
     from langchain_core.messages import HumanMessage
 
-    from app.modules.recipes.normalize import _invoke_structured
+    from app.modules.recipes.normalize import invoke_structured
     from app.modules.settings.store import get_store
     from app.modules.shop import model_call
 
     if get_store().get(user_id).provider_for("shop_agent") != "anthropic":
-        return _invoke_structured(user_id, prefix + "\n\n" + task, schema, task="shop_agent"), 0.0
+        return invoke_structured(user_id, prefix + "\n\n" + task, schema, task="shop_agent"), 0.0
 
     name = config.MEAL_PLANNER_CLAUDE_MODEL if planner else config.MEAL_CHECKER_CLAUDE_MODEL
     effort = config.MEAL_PLANNER_CLAUDE_EFFORT if planner else ""

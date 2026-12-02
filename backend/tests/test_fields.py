@@ -190,7 +190,7 @@ def test_document_pipeline_fills_fields(monkeypatch):
             recipes=[RecipeFields(recipe=1, ingredients=GOOD, difficulty="easy")]
         )
 
-    monkeypatch.setattr(normalize, "_invoke_structured", fake)
+    monkeypatch.setattr(normalize, "invoke_structured", fake)
     [(seg, meta)] = normalize.normalize_document("u1", SEG.raw_text)
     assert seg.raw_text == SEG.raw_text
     assert [(i.quantity, i.unit, i.name) for i in meta.ingredients] == [
@@ -208,6 +208,6 @@ def test_no_field_calls_when_model_is_down(monkeypatch):
         calls["n"] += 1
         raise ConnectionError("offline")
 
-    monkeypatch.setattr(normalize, "_invoke_structured", down)
+    monkeypatch.setattr(normalize, "invoke_structured", down)
     assert normalize.normalize_document("u1", SEG.raw_text)
     assert calls["n"] == 1

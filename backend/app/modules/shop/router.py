@@ -91,7 +91,7 @@ def plan_debate(
         )
     req, shortlist = found
     try:
-        return meal_debate.start(user_id, req, shortlist, sale_match._recipes(user_id))
+        return meal_debate.start(user_id, req, shortlist, sale_match.user_recipes(user_id))
     except meal_debate.AlreadyPlanning as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
@@ -111,7 +111,7 @@ def _shortlist(user_id: str, body: MealPlanRequest) -> tuple[MealShortlist, list
     if problem:
         raise HTTPException(status_code=400, detail=problem)
     savings = _plan_savings(user_id) if "sale" in body.priorities else {}
-    recipes = sale_match._recipes(user_id)
+    recipes = sale_match.user_recipes(user_id)
     return meal_plan.shortlist(user_id, body, recipes, savings=savings), recipes
 
 

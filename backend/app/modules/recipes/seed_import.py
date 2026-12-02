@@ -33,6 +33,7 @@ from app.modules.recipes.service import _index_many
 from app.modules.recipes.store import RecipeStore, get_recipe_store
 
 CSV_PATH = Path(__file__).resolve().parent / "data" / "recipes_cleaned.csv"
+OVERRIDES_PATH = Path(__file__).resolve().parent / "data" / "recipe_ingredient_overrides.json"
 
 # The seed's meal_type words -> the meal tags Choose recipes reads.
 _SEED_MEALS: dict[str, tuple[str, ...]] = {
@@ -76,7 +77,7 @@ def seed_meal_types_by_title() -> dict[str, list[str]]:
         if tags:
             out[" ".join((row.get("name") or "").casefold().split())] = tags
     return out
-OVERRIDES_PATH = Path(__file__).resolve().parent / "data" / "recipe_ingredient_overrides.json"
+
 
 ProgressFn = Callable[[dict[str, Any]], None] | None
 

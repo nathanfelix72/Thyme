@@ -79,7 +79,7 @@ def sale_label(product: KrogerProduct, deals: list[dict[str, Any]]) -> str | Non
         except (KeyError, TypeError, ValueError):
             continue
         listed = product.upc in (deal.get("upcs") or [])
-        named = bool(term) and sale_products._name_words(term) <= sale_products._name_words(
+        named = bool(term) and sale_products.name_words(term) <= sale_products.name_words(
             product.name
         )
         if listed or (named and sale_products.choose(item, term, [product], limit=None)):
@@ -126,13 +126,13 @@ def for_order(user_id: str, ingredients: list[Ingredient]) -> OrderSales:
     by_group: dict[str, list[SaleMatch]] = {}
     for match in matches:
         for name in match.ingredients:
-            key = sale_match._group_key(name)
+            key = sale_match.group_key(name)
             if key and match not in by_group.setdefault(key, []):
                 by_group[key].append(match)
 
     out = {}
     for pos, ingredient in enumerate(ingredients):
-        key = sale_match._group_key(ingredient.name)
+        key = sale_match.group_key(ingredient.name)
         deals = by_group.get(key or "")
         if deals:
             pairs = [(m, products.get(m.item.id, [])) for m in deals]

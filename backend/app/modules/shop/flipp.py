@@ -33,7 +33,7 @@ _TIMEOUT = 20.0
 _DETAIL_WORKERS = 6
 _DEFAULT_CHAIN = "kroger"
 # display_type 1 is a product; 5 is a section banner like "BAKERY".
-_PRODUCT = 1
+PRODUCT_TYPE = 1
 _NUMBER_RE = re.compile(r"[0-9]+(\.[0-9]+)?")
 # "2/" in "2/$10", or "5 for" in "5 for $5".
 _MULTI_RE = re.compile(r"^\s*([0-9]{1,2})\s*(/|for\b)", re.IGNORECASE)
@@ -60,7 +60,7 @@ def _sid() -> str:
     return "".join(random.choices("0123456789", k=16))
 
 
-def _get(
+def get_json(
     url: str,
     params: dict[str, str] | None = None,
     *,
@@ -138,7 +138,7 @@ def _parse_item(item: Any, detail: dict[str, Any] | None) -> SaleItem | None:
     The flyer list only has a bare number ("10.0" for "2/$10"), so a price
     is only shown as a single-item price when the detail confirms it.
     """
-    if not isinstance(item, dict) or item.get("display_type") != _PRODUCT:
+    if not isinstance(item, dict) or item.get("display_type") != PRODUCT_TYPE:
         return None
     name = _text(item.get("name"))
     if not name:
@@ -227,7 +227,7 @@ def deal_terms(item: SaleItem) -> SaleItem:
 
 def _detail(item_id: int, client: httpx.Client) -> dict[str, Any] | None:
     try:
-        data = _get(f"{ITEMS_API}/{item_id}", client=client)
+        data = get_json(f"{ITEMS_API}/{item_id}", client=client)
     except FlippError:
         return None
     detail = data.get("item") if isinstance(data, dict) else None
@@ -339,13 +339,13 @@ def _flyer_items(
             if saved is not None:
                 state = _Flyer(items=saved, complete=True)
             else:
-                raw = _get(
+                raw = get_json(
                     f"{FLYERS_API}/flyers/{flyer_id}/flyer_items", {"locale": "en-us"}
                 )
                 products = [
                     i for i in (raw if isinstance(raw, list) else [])
                     if isinstance(i, dict)
-                    and i.get("display_type") == _PRODUCT
+                    and i.get("display_type") == PRODUCT_TYPE
                     and _text(i.get("name"))
                 ]
                 state = _Flyer(
@@ -386,7 +386,7 @@ def _current_flyer(zip_code: str, store_name: str) -> dict[str, Any]:
         elif (now - fetched).total_seconds() < _FLYER_LIST_SECONDS:
             return flyer
     try:
-        data = _get(f"{FLYERS_API}/data", {"locale": "en-us", "postal_code": zip_code})
+        data = get_json(f"{FLYERS_API}/data", {"locale": "en-us", "postal_code": zip_code})
     except FlippError:
         if saved is not None:
             return saved[0]

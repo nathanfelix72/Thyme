@@ -1,4 +1,3 @@
-
 """Deterministic keyword -> allergen rules, independent of the ingredient table.
 
 A table match can be wrong or missing; these rules exist as a second,

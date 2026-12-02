@@ -35,18 +35,6 @@ export function priceLabel(item: SaleItem): string | null {
     : money(item.price);
 }
 
-/** The deal text plus the conditions read from the ad. */
-export function dealLabel(item: SaleItem): string {
-  const parts = [item.deal];
-  if (item.min_quantity && item.price === null) {
-    parts.push(`buy ${item.min_quantity}`);
-  }
-  if (item.coupon) parts.push("needs digital coupon");
-  if (item.limit) parts.push(`limit ${item.limit}`);
-  if (item.may_have_conditions) parts.push("may require buying several");
-  return parts.filter(Boolean).join(" · ");
-}
-
 export type KrogerProduct = {
   upc: string;
   name: string;
@@ -58,19 +46,6 @@ export type KrogerProduct = {
   image_url: string | null;
   page_url: string | null;
 };
-
-/** "Kroger 80/20 Ground Beef 1 lb, usually $6.99 (save $2.00)". */
-export function productLabel(product: KrogerProduct, item: SaleItem): string {
-  const parts = [`${product.name}${product.size ? ` ${product.size}` : ""}`];
-  if (product.regular_price !== null) {
-    let usual = `usually ${money(product.regular_price)}`;
-    if (item.price !== null && product.regular_price > item.price) {
-      usual += ` (save ${money(product.regular_price - item.price)})`;
-    }
-    parts.push(usual);
-  }
-  return parts.join(", ");
-}
 
 /** Whether the ad price is per pound ("/LB With Digital Coupon"). */
 export function perPound(item: SaleItem): boolean {

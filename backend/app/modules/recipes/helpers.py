@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.modules.recipes.normalize import _invoke_structured
+from app.modules.recipes.normalize import invoke_structured
 from app.modules.recipes.schemas import (
     Ingredient,
     RecipeAssistInput,
@@ -49,7 +49,7 @@ def summarize_recipe(user_id: str, recipe: RecipeAssistInput) -> SummarizeRespon
         "Focus on what the dish is and the main method. No preamble.\n\n"
         f"{_context(recipe)}"
     )
-    out = _invoke_structured(user_id, prompt, SummarizeOut, task="summarize")
+    out = invoke_structured(user_id, prompt, SummarizeOut, task="summarize")
     assert isinstance(out, SummarizeOut)
     text = out.summary.strip()
     if not text:
@@ -63,7 +63,7 @@ def suggest_side(user_id: str, recipe: RecipeAssistInput) -> SuggestSideResponse
         "Keep each side short (name + one brief why). Stay practical for a home cook.\n\n"
         f"{_context(recipe)}"
     )
-    out = _invoke_structured(user_id, prompt, SuggestSideOut, task="suggest_side")
+    out = invoke_structured(user_id, prompt, SuggestSideOut, task="suggest_side")
     assert isinstance(out, SuggestSideOut)
     sides = [s.strip() for s in out.sides if s and str(s).strip()][:5]
     if not sides:
@@ -87,7 +87,7 @@ def scale_servings(
         "Add a short notes string about any timing/pan-size caveats.\n\n"
         f"{_context(recipe)}"
     )
-    out = _invoke_structured(user_id, prompt, ScaleServingsOut, task="scale")
+    out = invoke_structured(user_id, prompt, ScaleServingsOut, task="scale")
     assert isinstance(out, ScaleServingsOut)
     ingredients = [
         Ingredient(
