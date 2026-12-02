@@ -208,11 +208,12 @@ def test_the_agent_plans_with_its_tools(app, monkeypatch):
     assert debate["status"] == "done", debate
     assert [s["tool"] for s in debate["steps"]] == [
         "optimize", "set_plan", "find_swaps", "recipe_details", "set_plan", "finish"]
-    assert debate["steps"][0]["text"].startswith("The app found the plan that scores best (score ")
+    assert debate["steps"][0]["text"] == "The app made a first plan from your recipes and pantry."
     assert debate["steps"][1]["thought"] == "Let me see."
     assert debate["steps"][3]["text"] == "Looked at Chicken Picatta"
     # Each change says how much it moved the total.
-    assert re.match(r"Changed the plan \(score [\d.]+, [+-][\d.]+\)", debate["steps"][1]["text"])
+    assert debate["steps"][1]["text"] == "Changed the plan."
+    assert "score" not in " ".join(s["text"] for s in debate["steps"])
     assert debate["steps"][5]["text"] == "Finished: A good week."
     plan = {(p["day"], p["meal"]): p for p in debate["plan"]}
     assert plan[(3, "dinner")]["leftovers_from_day"] == 1

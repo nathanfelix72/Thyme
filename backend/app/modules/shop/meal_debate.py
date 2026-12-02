@@ -807,23 +807,15 @@ def _step_text(name: str, args: dict[str, Any], result: dict[str, Any], facts: _
         if problems:
             return f"Changed the plan, but it has {len(problems)} problem" + (
                 "s" if len(problems) != 1 else "") + " to fix: " + " ".join(problems)
-        total = (result.get("score") or {}).get("total")
-        change = result.get("total_change")
-        if total is None:
-            return "Changed the plan."
-        return f"Changed the plan (score {total}" + (
-            f", {change:+.1f}" if change is not None else "") + ")"
+        return "Changed the plan."
     if name == "find_swaps":
         if result.get("note"):
             return result["note"]
         swaps = result.get("swaps") or []
-        return f"Asked code for swaps on {result.get('priority')}: " + (
-            "; ".join(
-                f"{s['title']} for {s['replaces']} (+{s['gain']}"
-                + (f", total {s['total_change']:+.1f}" if s.get("total_change") is not None else "")
-                + ")"
-                for s in swaps
-            ) or "none would help")
+        goal = str(result.get("priority", "")).lower()  # already its label
+        return f"Looked for recipes that would help {goal}: " + (
+            "; ".join(f"{s['title']} for {s['replaces']}" for s in swaps)
+            or "none would help")
     if name == "recipe_details":
         return "Looked at " + str(result.get("facts", "")).split(" | ")[0]
     if name == "finish":
@@ -869,8 +861,7 @@ def _run(job: _Job, facts: _Facts, request: str) -> None:
                                        fixed=facts.fixed))
         steps.append(AgentStep(
             tool="optimize",
-            text="The app found the plan that scores best"
-            + (f" (score {bench.total})." if bench.total is not None else "."),
+            text="The app made a first plan from your recipes and pantry.",
         ))
         if request:
             steps.append(AgentStep(tool="request", text=f"You asked: {request}"))

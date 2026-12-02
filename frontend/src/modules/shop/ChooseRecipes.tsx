@@ -460,49 +460,47 @@ export function ChooseRecipes() {
       {result ? (
         <section className="choose-shortlist">
           <div className="choose-go">
-            <div>
-              <h2>
-                {shortlisted} recipe{shortlisted === 1 ? "" : "s"} in the
-                running
-              </h2>
-              <p>
-                The app finds the plan that scores best on these goals,
-                then an AI planner agent reviews it for what scores can't
-                see (meals that suit the time of day, too much of one meat,
-                good leftovers) and explains it. Takes about a minute.
-              </p>
-            </div>
-            <button
-              type="button"
-              className="choose-btn"
-              disabled={starting || debate?.status === "running" || stale}
-              onClick={() => void startDebate()}
-            >
-              {starting || debate?.status === "running"
-                ? "Planning…"
-                : debate
-                  ? "Plan again"
-                  : "Choose my meals"}
-            </button>
-          </div>
-
-          <label className="choose-field choose-request">
-            <span>Anything else this week? (optional)</span>
-            <textarea
-              value={request}
-              maxLength={500}
-              rows={2}
-              placeholder="Something light on Tuesday. No fish. Use up the spinach."
-              onChange={(e) => setRequest(e.target.value)}
-            />
-          </label>
-
-          {stale ? (
-            <p className="choose-error" role="status">
-              You changed your choices since finding these recipes. Find
-              recipes again to plan with them.
+            <h2>
+              {shortlisted} recipe{shortlisted === 1 ? "" : "s"} in the
+              running
+            </h2>
+            <p>
+              Tell the planner anything else about this week before it
+              plans: busy nights, cravings, what to skip or use up. The app
+              makes a first plan, then the AI planner reworks it around what
+              you said. Takes about a minute.
             </p>
-          ) : null}
+            <label className="choose-field choose-request">
+              <span>Anything else this week? (optional)</span>
+              <textarea
+                value={request}
+                maxLength={500}
+                rows={3}
+                placeholder="Something light on Tuesday. No fish. Use up the spinach."
+                onChange={(e) => setRequest(e.target.value)}
+              />
+            </label>
+            {stale ? (
+              <p className="choose-error" role="status">
+                You changed your choices since finding these recipes. Find
+                recipes again to plan with them.
+              </p>
+            ) : null}
+            <div className="choose-go__actions">
+              <button
+                type="button"
+                className="choose-btn"
+                disabled={starting || debate?.status === "running" || stale}
+                onClick={() => void startDebate()}
+              >
+                {starting || debate?.status === "running"
+                  ? "Planning…"
+                  : debate
+                    ? "Plan again"
+                    : "Plan my meals"}
+              </button>
+            </div>
+          </div>
 
           {result.notes.length ? (
             <ul className="choose-notes">
@@ -651,7 +649,6 @@ function Calendar({
   recipes: RecipeName[];
   onChange: (next: Record<string, Cell>) => void;
 }) {
-  const listId = useId();
   const days = Array.from({ length: DAYS }, (_, n) => n + 1);
   const known = new Set(recipes.map((r) => r.title.toLowerCase()));
 
@@ -711,15 +708,11 @@ function Calendar({
                           }
                         >
                           <span className="cal-tile__label">Making</span>
-                          <input
-                            list={listId}
+                          <RecipePicker
+                            recipes={recipes}
                             value={cell.title}
-                            placeholder="Which recipe?"
-                            aria-label={`Recipe you're making for ${where}`}
-                            autoFocus={!cell.title}
-                            onChange={(e) =>
-                              set(key, { kind: "making", title: e.target.value })
-                            }
+                            label={`Recipe you're making for ${where}`}
+                            onChange={(title) => set(key, { kind: "making", title })}
                           />
                           <button
                             type="button"
@@ -763,62 +756,138 @@ function Calendar({
           })}
         </tbody>
       </table>
-      <datalist id={listId}>
-        {recipes.map((r) => (
-          <option key={r.recipe_id} value={r.title} />
-        ))}
-      </datalist>
     </div>
   );
 }
 
-/** Code's score for each priority, for the app's plan and after the
- * agent's review, and the total weighted by the person's order. */
-function ScoreCard({
-  final,
-  draft,
+/** Recipe titles matching what's typed: those starting with it first. */
+function matching(recipes: RecipeName[], typed: string): RecipeName[] {
+  const q = typed.trim().toLowerCase();
+  if (!q) return recipes.slice(0, 8);
+  const starts: RecipeName[] = [];
+  const contains: RecipeName[] = [];
+  for (const r of recipes) {
+    const title = r.title.toLowerCase();
+    if (title.startsWith(q)) starts.push(r);
+    else if (title.includes(q) || title.split(/\s+/).some((w) => w.startsWith(q)))
+      contains.push(r);
+  }
+  return [...starts, ...contains].slice(0, 8);
+}
+
+/** A text box that suggests the person's recipes as they type. Arrows
+ * move, Enter or Tab picks, Escape closes. The list is fixed to the page
+ * so the calendar's scrolling box doesn't cut it off. */
+function RecipePicker({
+  recipes,
+  value,
+  label,
+  onChange,
 }: {
-  final: PlanScore;
-  draft: PlanScore | null;
+  recipes: RecipeName[];
+  value: string;
+  label: string;
+  onChange: (title: string) => void;
 }) {
-  const show = (n: number | null | undefined) => (n == null ? "–" : `${n}`);
+  const listId = useId();
+  const [open, setOpen] = useState(!value);
+  const [active, setActive] = useState(0);
+  const [at, setAt] = useState<{ top: number; left: number } | null>(null);
+  const found = matching(recipes, value);
+  const exact = found.some((r) => r.title.toLowerCase() === value.trim().toLowerCase());
+  const showing = open && found.length > 0 && !(exact && found.length === 1);
+
+  function place(input: HTMLInputElement) {
+    const box = input.getBoundingClientRect();
+    setAt({ top: box.bottom + 4, left: box.left });
+  }
+
+  function pick(r: RecipeName) {
+    onChange(r.title);
+    setOpen(false);
+  }
+
+  useEffect(() => {
+    if (!showing) return;
+    const close = () => setOpen(false);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => {
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+    };
+  }, [showing]);
+
   return (
-    <table className="choose-scores">
-      <caption>How the plan scores (0–100)</caption>
-      <thead>
-        <tr>
-          <th scope="col">Priority</th>
-          <th scope="col">Counts</th>
-          <th scope="col">App's plan</th>
-          <th scope="col">After review</th>
-          <th scope="col">Measure</th>
-        </tr>
-      </thead>
-      <tbody>
-        {final.priorities.map((p) => (
-          <tr key={p.id}>
-            <th scope="row">
-              {p.rank}. {p.label}
-            </th>
-            <td>×{p.weight}</td>
-            <td>
-              {show(draft?.priorities.find((d) => d.id === p.id)?.score)}
-            </td>
-            <td>{show(p.score)}</td>
-            <td>{p.detail}</td>
-          </tr>
-        ))}
-      </tbody>
-      <tfoot>
-        <tr>
-          <th scope="row">Total</th>
-          <td />
-          <td>{show(draft?.total)}</td>
-          <td>{show(final.total)}</td>
-          <td />
-        </tr>
-      </tfoot>
-    </table>
+    <>
+      <input
+        role="combobox"
+        aria-label={label}
+        aria-expanded={showing}
+        aria-controls={listId}
+        aria-autocomplete="list"
+        aria-activedescendant={showing ? `${listId}-${active}` : undefined}
+        value={value}
+        placeholder="Start typing…"
+        autoComplete="off"
+        autoFocus={!value}
+        onFocus={(e) => {
+          place(e.currentTarget);
+          setOpen(true);
+        }}
+        onBlur={() => setOpen(false)}
+        onChange={(e) => {
+          place(e.currentTarget);
+          onChange(e.target.value);
+          setOpen(true);
+          setActive(0);
+        }}
+        onKeyDown={(e) => {
+          if (!showing) {
+            if (e.key === "ArrowDown") setOpen(true);
+            return;
+          }
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            setActive((active + 1) % found.length);
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            setActive((active - 1 + found.length) % found.length);
+          } else if (e.key === "Enter" || (e.key === "Tab" && value.trim())) {
+            if (e.key === "Enter") e.preventDefault();
+            pick(found[Math.min(active, found.length - 1)]);
+          } else if (e.key === "Escape") {
+            setOpen(false);
+          }
+        }}
+      />
+      {showing && at ? (
+        <ul
+          id={listId}
+          role="listbox"
+          className="recipe-picker"
+          style={{ top: at.top, left: at.left }}
+        >
+          {found.map((r, n) => (
+            <li
+              key={r.recipe_id}
+              id={`${listId}-${n}`}
+              role="option"
+              aria-selected={n === active}
+              className={n === active ? "is-active" : ""}
+              // Before the input's blur, so the click lands.
+              onMouseDown={(e) => {
+                e.preventDefault();
+                pick(r);
+              }}
+              onMouseEnter={() => setActive(n)}
+            >
+              {r.title}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </>
   );
 }
 
@@ -849,9 +918,6 @@ function DebateView({
         </ol>
         <p>
           {debate.stage || "Starting…"}
-          {debate.score?.total != null
-            ? ` Score so far: ${debate.score.total}.`
-            : ""}
         </p>
         {debate.steps.length ? (
           <ol className="choose-steps">
@@ -916,7 +982,7 @@ function DebateView({
                                 : "cal-dish"
                             }
                           >
-                            <strong>{p.title}</strong>
+                            <strong title={p.title}>{p.title}</strong>
                             {p.leftovers_from_day ? (
                               <span className="choose-tag">
                                 Leftovers ·{" "}
@@ -946,9 +1012,6 @@ function DebateView({
         </table>
       </div>
 
-      {debate.score ? (
-        <ScoreCard final={debate.score} draft={debate.draft_score} />
-      ) : null}
       {debate.trade_offs.length ? (
         <div className="choose-tradeoffs">
           <h3>Trade-offs</h3>
