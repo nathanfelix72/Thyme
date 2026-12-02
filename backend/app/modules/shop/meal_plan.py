@@ -622,3 +622,64 @@ def best_swaps(
         recipes.add(w.recipe_id)
         out.append(w)
     return out[:limit]
+
+
+def optimize(
+    slots: list[tuple[int, str]],
+    short: MealShortlist,
+    priorities: list[str],
+    rounds: int = 12,
+) -> list[PlannedMeal]:
+    """The plan that scores best by code's measures, cooked fresh
+    (leftovers are left to the planner agent's judgment).
+
+    Fills each slot in turn with the recipe that raises the weighted total
+    most, then improves it: each round makes the single best change, either
+    another recipe in one meal or two meals trading places, until no change
+    helps. A recipe is cooked twice only when a meal has fewer recipes than
+    slots.
+    """
+
+    def total(plan: list[PlannedMeal]) -> float:
+        found = score_plan(plan, short, priorities).total
+        return found if found is not None else 0.0
+
+    def meal(day: int, kind: str, c: MealCandidate) -> PlannedMeal:
+        return PlannedMeal(day=day, meal=kind, recipe_id=c.recipe_id, title=c.title)
+
+    plan: list[PlannedMeal] = []
+    for day, kind in slots:
+        found = short.candidates.get(kind, [])
+        if not found:
+            continue
+        used = {p.recipe_id for p in plan}
+        fresh = [c for c in found if c.recipe_id not in used] or found
+        # Ties keep the first: the shortlist's order.
+        best = max(fresh, key=lambda c: total([*plan, meal(day, kind, c)]))
+        plan.append(meal(day, kind, best))
+
+    now = total(plan)
+    for _round in range(rounds):
+        best_plan, best_total = None, now + 0.05  # a real gain, not rounding
+        used = {p.recipe_id for p in plan}
+        for n, p in enumerate(plan):
+            room = len(short.candidates.get(p.meal, [])) >= sum(1 for q in plan if q.meal == p.meal)
+            for c in short.candidates.get(p.meal, []):
+                if c.recipe_id == p.recipe_id or (room and c.recipe_id in used):
+                    continue
+                tried = [*plan[:n], meal(p.day, p.meal, c), *plan[n + 1:]]
+                if (t := total(tried)) > best_total:
+                    best_plan, best_total = tried, t
+            for m in range(n + 1, len(plan)):
+                q = plan[m]
+                if q.meal != p.meal or q.recipe_id == p.recipe_id:
+                    continue
+                tried = list(plan)
+                tried[n] = p.model_copy(update={"recipe_id": q.recipe_id, "title": q.title})
+                tried[m] = q.model_copy(update={"recipe_id": p.recipe_id, "title": p.title})
+                if (t := total(tried)) > best_total:
+                    best_plan, best_total = tried, t
+        if best_plan is None:
+            break
+        plan, now = best_plan, best_total
+    return plan

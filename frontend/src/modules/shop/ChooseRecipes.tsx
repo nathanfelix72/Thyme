@@ -58,7 +58,7 @@ type Debate = {
   stage: string;
   error: string | null;
   steps: AgentStep[];
-  // Code's scores for the agent's first plan and its final one.
+  // Code's scores for the app's optimized plan and the reviewed one.
   draft_score: PlanScore | null;
   score: PlanScore | null;
   plan: PlannedMeal[];
@@ -87,7 +87,7 @@ function dayLabel(day: number): string {
   });
 }
 const RANKS = ["Most important", "Second", "Third"];
-const STAGES = ["Draft", "Improve", "Finish"];
+const STAGES = ["Optimize", "Review", "Finish"];
 
 function mealName(meal: string): string {
   return meal[0].toUpperCase() + meal.slice(1);
@@ -386,9 +386,10 @@ export function ChooseRecipes() {
                 running
               </h2>
               <p>
-                An AI planner agent drafts the meals, then improves them:
-                it asks the app for swaps that score better on your
-                priorities and decides which to take. Takes about a minute.
+                The app finds the plan that scores best on your priorities,
+                then an AI planner agent reviews it for what scores can't
+                see (meals that suit the time of day, too much of one meat,
+                good leftovers) and explains it. Takes about a minute.
               </p>
             </div>
             <button
@@ -542,8 +543,8 @@ function Stepper({
   );
 }
 
-/** Code's score for each priority, first plan and final, and the total
- * weighted by the person's order. */
+/** Code's score for each priority, for the app's plan and after the
+ * agent's review, and the total weighted by the person's order. */
 function ScoreCard({
   final,
   draft,
@@ -559,8 +560,8 @@ function ScoreCard({
         <tr>
           <th scope="col">Priority</th>
           <th scope="col">Counts</th>
-          <th scope="col">First plan</th>
-          <th scope="col">Final</th>
+          <th scope="col">App's plan</th>
+          <th scope="col">After review</th>
           <th scope="col">Measure</th>
         </tr>
       </thead>
@@ -594,7 +595,7 @@ function ScoreCard({
 
 function DebateView({ debate }: { debate: Debate }) {
   if (debate.status === "running") {
-    const step = debate.steps.some((s) => s.tool === "set_plan") ? 1 : 0;
+    const step = debate.steps.some((s) => s.tool === "optimize") ? 1 : 0;
     return (
       <div className="choose-progress" role="status">
         <ol>

@@ -207,17 +207,18 @@ def test_the_agent_plans_with_its_tools(app, monkeypatch):
     debate = _run(app, fake, monkeypatch)
     assert debate["status"] == "done", debate
     assert [s["tool"] for s in debate["steps"]] == [
-        "set_plan", "find_swaps", "recipe_details", "set_plan", "finish"]
-    assert debate["steps"][0]["thought"] == "Let me see."
-    assert debate["steps"][2]["text"] == "Looked at Chicken Picatta"
-    assert debate["steps"][0]["text"].startswith("Wrote a plan (score ")
-    # A revision says how much it moved the total.
-    assert re.match(r"Wrote a plan \(score [\d.]+, [+-][\d.]+\)", debate["steps"][3]["text"])
+        "optimize", "set_plan", "find_swaps", "recipe_details", "set_plan", "finish"]
+    assert debate["steps"][0]["text"].startswith("The app found the plan that scores best (score ")
+    assert debate["steps"][1]["thought"] == "Let me see."
+    assert debate["steps"][3]["text"] == "Looked at Chicken Picatta"
+    # Each change says how much it moved the total.
+    assert re.match(r"Changed the plan \(score [\d.]+, [+-][\d.]+\)", debate["steps"][1]["text"])
+    assert debate["steps"][5]["text"] == "Finished: A good week."
     plan = {(p["day"], p["meal"]): p for p in debate["plan"]}
     assert plan[(3, "dinner")]["leftovers_from_day"] == 1
     assert plan[(1, "dinner")]["batches"] == 1.0  # 4 eaters of a 6-serving recipe
     assert debate["summary"] == "A good week." and debate["trade_offs"] == ["Less variety."]
-    # The first plan and the final one are both scored by code.
+    # The app's plan and the final one are both scored by code.
     assert debate["draft_score"]["total"] is not None
     assert [p["id"] for p in debate["score"]["priorities"]] == ["variety", "quick", "pantry"]
     assert [p["weight"] for p in debate["score"]["priorities"]] == [3, 2, 1]
@@ -226,7 +227,10 @@ def test_the_agent_plans_with_its_tools(app, monkeypatch):
     first = fake.seen[0][0].content
     assert "1. Variety (no repeated protein or cuisine):" in first[0]["text"]
     assert "r2 | Chicken Picatta" in first[0]["text"]
-    assert "set_plan" in first[1]["text"]
+    # The agent is handed the app's plan, its scores, and the job of reviewing it.
+    assert "The app has already found the plan that scores best" in first[1]["text"]
+    assert "Day 1 breakfast: r1 Pancakes" in first[1]["text"]
+    assert "Your job is what the scores can't see" in first[1]["text"]
     assert "cache_control" not in first[0]  # not Claude: nothing to cache
     last = fake.seen[-1]
     assert [m.type for m in last[-2:]] == ["ai", "tool"]
@@ -244,7 +248,7 @@ def test_finish_waits_for_a_valid_plan_and_steps_run_out(app, monkeypatch):
                       [("finish", {"summary": "Done."})]])
     debate = _run(app, fake, monkeypatch)
     assert debate["status"] == "done"
-    assert [s["text"] for s in debate["steps"]][1] == (
+    assert [s["text"] for s in debate["steps"]][2] == (
         "Tried to finish, but the plan has problems.")
     # Text alone gets a nudge to use the tools.
     assert fake.seen[3][-1].content == meal_debate._NUDGE
@@ -259,8 +263,17 @@ def test_bad_tool_arguments_are_sent_back(app, monkeypatch):
                       [("finish", {"summary": "Done."})]])
     debate = _run(app, fake, monkeypatch)
     assert debate["status"] == "done"
-    assert "don't fit the tool" in debate["steps"][0]["text"]
+    assert "don't fit the tool" in debate["steps"][1]["text"]
     assert "don't fit the tool" in fake.seen[1][-1].content
+
+
+def test_keeping_the_apps_plan_is_fine(app, monkeypatch):
+    fake = FakeAgent([[("finish", {"summary": "The app's plan works as a week."})]])
+    debate = _run(app, fake, monkeypatch)
+    assert debate["status"] == "done"
+    assert [s["tool"] for s in debate["steps"]] == ["optimize", "finish"]
+    assert debate["score"] == debate["draft_score"]
+    assert len(debate["plan"]) == 4 and debate["summary"].startswith("The app's plan")
 
 
 def test_failures_are_reported(app, monkeypatch):

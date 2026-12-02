@@ -138,3 +138,28 @@ def test_no_swaps_for_an_unmeasured_priority():
 
     short = _short(_c("soup"), _c("pie"))
     assert best_swaps("calendar", [_p(1, "soup")], short, ["calendar"]) == []
+
+
+def test_optimize_finds_the_best_scoring_plan():
+    from app.modules.shop.meal_plan import optimize, score_plan
+
+    short = _short(_c("soup", sale_savings=1.0), _c("pie", sale_savings=0.0),
+                   _c("chili", sale_savings=6.0), _c("tacos", sale_savings=3.0), dinners=2)
+    plan = optimize([(1, "dinner"), (2, "dinner")], short, ["sale"])
+    assert {p.recipe_id for p in plan} == {"chili", "tacos"}
+    assert score_plan(plan, short, ["sale"]).total == 100.0
+    assert all(p.leftovers_from_day is None for p in plan)  # leftovers: the agent's call
+
+
+def test_optimize_moves_perishables_early_and_reuses_only_when_short():
+    from app.modules.shop.meal_plan import optimize
+
+    short = _short(_c("fish", ingredients=["fish"], perishables=["fish"]),
+                   _c("beans", ingredients=["beans"]), _c("rice", ingredients=["rice"]))
+    plan = optimize([(1, "dinner"), (2, "dinner"), (3, "dinner")], short, ["perishables_early"])
+    assert plan[0].recipe_id == "fish"
+    assert len({p.recipe_id for p in plan}) == 3
+    # One recipe for two dinners: it's cooked twice rather than leaving a gap.
+    few = _short(_c("soup"), dinners=2)
+    assert [p.recipe_id for p in optimize([(1, "dinner"), (2, "dinner")], few, ["quick"])] == [
+        "soup", "soup"]
