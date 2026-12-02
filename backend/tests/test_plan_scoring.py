@@ -81,7 +81,6 @@ def test_quick_share_use_up_and_specialty():
     assert s["quick"].score == 0.0
     assert s["share"].detail == "2 of 4 ingredients used by more than one meal"
     assert s["share"].score == 50.0
-    assert s["use_up"].score == pytest.approx(66.7)  # beef x2 of beef, beef, potato
     assert s["avoid_specialty"].detail == "2 ingredients used by only one meal"
 
 
@@ -176,3 +175,55 @@ def test_optimize_and_swaps_keep_the_meals_being_made():
     # Without the fixed soup, chili and tacos would be best; soup stays.
     swaps = best_swaps("sale", plan, short, ["sale"], fixed={(1, "dinner")})
     assert all(w.day != 1 for w in swaps)
+
+
+def test_use_up_buys_the_sizes_that_waste_least():
+    from app.modules.shop.meal_plan import shopping
+
+    # Serves 2: each makes one batch for the two of us.
+    short = _short(
+        _c("picatta", servings=2, packages={"chicken breast": 24.0, "heavy cream": 4.0}),
+        _c("alfredo", servings=2, packages={"chicken breast": 32.0, "heavy cream": 4.0}),
+        _c("stir fry", servings=2, packages={"chicken breast": 16.0}),
+    )
+    short.servings = 2
+    # 1.5 + 2 lb = 3.5 lb of chicken: a 2 lb and a 1.5 lb pack, none left.
+    # 8 fl oz of cream: the half pint, none left.
+    _, s = _scores([_p(1, "picatta"), _p(2, "alfredo")], short, ["use_up"])
+    assert s["use_up"].score == 100.0
+    assert s["use_up"].detail == "every perishable package used up"
+    buys = {b.item: b for b in shopping([_p(1, "picatta"), _p(2, "alfredo")], short)}
+    assert buys["chicken breast"].buy == "2 lb + 1.5 lb"
+    assert (buys["heavy cream"].buy, buys["heavy cream"].left) == ("1 cup", "0 fl oz")
+
+    # Cream once: 4 of 8 fl oz left, half the cream wasted.
+    _, s = _scores([_p(1, "picatta"), _p(2, "stir fry")], short, ["use_up"])
+    assert s["use_up"].detail == "left over: 4 fl oz heavy cream"
+    assert s["use_up"].score == pytest.approx(75.0)  # chicken 0, cream 0.5 wasted
+
+    # Four people: twice the recipe, so twice the amounts.
+    short.servings = 4
+    buys = {b.item: b for b in shopping([_p(1, "picatta")], short)}
+    assert buys["chicken breast"].need == "3 lb" and buys["chicken breast"].buy == "3 lb"
+
+
+def test_the_package_table():
+    from types import SimpleNamespace as Line
+
+    from app.modules.shop import packages
+
+    assert packages.find("boneless skinless chicken thighs").name == "chicken thigh"
+    assert packages.find("fresh cilantro, chopped").name == "cilantro"
+    assert packages.find("saffron") is None
+    uses = packages.uses([
+        Line(name="chicken breasts", quantity="2", unit=""),  # two breasts, ~8 oz each
+        Line(name="heavy cream", quantity="1/2", unit="cup"),
+        Line(name="black beans", quantity="1", unit="can"),
+        Line(name="garlic", quantity="3", unit="cloves"),
+    ])
+    assert uses == {"chicken breast": 16.0, "heavy cream": 4.0, "black bean": 15.0}
+    # 7 eggs: a dozen leaves 5, the fewest any mix of cartons can.
+    assert packages.buy("egg", 7).packages == (12.0,)
+    assert packages.buy("egg", 13).packages == (18.0,)
+    # 3.5 lb of chicken: 2 + 1.5 lb, nothing left; not a 5 lb pack.
+    assert packages.buy("chicken breast", 56).packages == (32.0, 24.0)

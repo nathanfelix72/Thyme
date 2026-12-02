@@ -284,6 +284,9 @@ class MealCandidate(BaseModel):
     amounts: dict[str, str] = Field(default_factory=dict)
     # Ingredient -> how many other shortlisted recipes also use it.
     shared: dict[str, int] = Field(default_factory=dict)
+    # Package-table item -> amount one batch uses, in the item's base unit
+    # (oz, fl oz or a count); see shop/packages.py.
+    packages: dict[str, float] = Field(default_factory=dict)
     copies: int = 1  # times this recipe is saved in the library
     # Why it's on the shortlist: the priority id that nominated it, "random"
     # (a few for variety), or "fits" (few enough recipes that all are in).
@@ -294,6 +297,7 @@ class MealShortlist(BaseModel):
     # Saved on the server; Choose my meals plans from exactly this list.
     shortlist_id: str = ""
     slots: dict[str, int]
+    servings: int = 4  # people each meal feeds
     candidates: dict[str, list[MealCandidate]] = Field(default_factory=dict)
     notes: list[str] = Field(default_factory=list)
 
@@ -308,6 +312,17 @@ class PriorityScore(BaseModel):
     # cook times, sale not matched yet).
     score: float | None = None
     detail: str = ""  # the measure in its own units: "$8.50 saved"
+
+
+class PackageBuy(BaseModel):
+    """What to buy of one ingredient so the plan wastes least."""
+
+    item: str
+    need: str  # "3.5 lb"
+    buy: str  # "2 lb + 1.5 lb"
+    left: str  # "0 oz"
+    left_share: float  # left / bought, 0-1
+    perishable: bool
 
 
 class PlanScore(BaseModel):
@@ -378,5 +393,7 @@ class MealDebate(BaseModel):
     score: PlanScore | None = None
     # What the person asked for and what the planner answered, in order.
     chat: list[ChatTurn] = Field(default_factory=list)
+    # Whole packages to buy for the plan, and what's left of each.
+    packages: list[PackageBuy] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
     cost: float = 0.0  # dollars, estimated from the tokens used

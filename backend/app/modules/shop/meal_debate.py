@@ -660,7 +660,12 @@ def _situation(bench: _Bench) -> str:
                     + (f"{w.total_change:+.1f}" if w.total_change is not None else "?")
                 )
     problems = "\n".join(f"- {x}" for x in bench.problems)
-    kept = "\n".join(
+    left = "\n".join(
+        f"- {b.item}: needs {b.need}, buy {b.buy}, {b.left} left over"
+        for b in meal_plan.shopping(bench.plan, facts.short)
+        if b.perishable and b.left_share >= 0.1
+    )
+    kept ="\n".join(
         f"- {facts.day_label(d)} {m}: {facts.short_id(r)} {facts.ids[facts.short_id(r)].title}"
         for (d, m), r in sorted(facts.fixed.items()) if r in facts.sid
     )
@@ -670,6 +675,9 @@ def _situation(bench: _Bench) -> str:
            f"(plan the rest around them):\n{kept}\n\n" if kept else "")
         + (f"It breaks these rules; fix them first:\n{problems}\n\n" if bench.problems else
            f"Its scores (total {card.total}):\n{scores}\n\n")
+        + (f"Perishables this plan leaves over after buying whole packages "
+           f"(people often can't use a whole package in one meal):\n{left}\n\n"
+           if left and not bench.problems else "")
         + ("Changes that would raise one priority (each lowers the total or "
            "barely moves it):\n" + "\n".join(nearby) + "\n\n" if nearby else "")
     )
@@ -701,7 +709,9 @@ def _review_task(bench: _Bench, request: str = "") -> str:
         + "Then review the plan for what the scores can't see, as a real "
         "week of meals: does each recipe suit its meal (no soup for "
         "breakfast)? Is the same main ingredient or cuisine served too often "
-        "in a row? Would a dish make poor leftovers, or could a big batch "
+        "in a row? Is a perishable package (cream, herbs, a big pack of "
+        "chicken) bought for one meal and mostly wasted, where another "
+        "recipe could finish it? Would a dish make poor leftovers, or could a big batch "
         "feed a later meal (only if leftovers are allowed)? Is a long recipe "
         "on a day that's likely busy?\n\n"
         + _HOW + " Apart from the person's request, change the plan only where "
@@ -949,5 +959,6 @@ def _agent(job: _Job, bench: _Bench, steps: list[AgentStep], task: str, *,
         trade_offs=[x.strip() for x in (bench.finished.trade_offs if bench.finished else [])
                     if x.strip()],
         draft_score=draft, score=meal_plan.score_plan(plan, facts.short, facts.req.priorities),
+        packages=meal_plan.shopping(plan, facts.short),
         notes=notes, chat=chat, cost=job.cost(),
     )

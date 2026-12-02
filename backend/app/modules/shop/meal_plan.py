@@ -9,6 +9,7 @@ perishables), so no model has to guess them.
 
 from __future__ import annotations
 
+import math
 import random
 import re
 import threading
@@ -19,6 +20,7 @@ from typing import Callable
 
 from app.modules.recipes.schemas import Recipe
 from app.modules.shop.schemas import (
+    PackageBuy,
     MealCandidate,
     MealPlanRequest,
     MealShortlist,
@@ -165,6 +167,13 @@ def _amounts(recipe: Recipe) -> dict[str, str]:
     return out
 
 
+def _package_uses(recipe: Recipe) -> dict[str, float]:
+    from app.modules.shop import packages
+    from app.modules.shop.sale_match import is_optional
+
+    return packages.uses([i for i in recipe.ingredients if not is_optional(i)])
+
+
 def _perishables(keys: list[str]) -> list[str]:
     return [k for k in keys if set(re.findall(r"[a-z]+", k)) & _PERISHABLE]
 
@@ -182,9 +191,9 @@ _SCORES: dict[str, Callable[[MealCandidate], float | None]] = {
     "sale": lambda c: c.sale_savings or None,
     "quick": lambda c: -c.total_time_minutes if c.total_time_minutes else None,
     "share": lambda c: len(c.shared) or None,
-    # Shared ingredients the recipe gives an amount for: the planner adds
-    # those up to whole packages, so a shared line without one can't help.
-    "use_up": lambda c: sum(1 for k in c.shared if k in c.amounts) or None,
+    # Perishables the recipe measures: the ones a plan can finish whole
+    # packages of, or waste.
+    "use_up": lambda c: _perishable_packages(c) or None,
     # Fewest ingredients no other recipe uses.
     "avoid_specialty": lambda c: (
         -sum(1 for k in c.ingredients if k not in c.shared) if c.ingredients else None
@@ -283,10 +292,12 @@ def shortlist(
             sale_savings=None if savings is None else savings.get(recipe.recipe_id, 0.0),
             perishables=_perishables(keys),
             amounts=_amounts(recipe),
+            packages=_package_uses(recipe),
             copies=copies,
         )
 
-    out = MealShortlist(slots={m: n for m, n in req.meals.items() if n > 0})
+    out = MealShortlist(slots={m: n for m, n in req.meals.items() if n > 0},
+                        servings=req.servings)
     notes: list[str] = []
     duplicates = 0
     no_servings = 0
@@ -449,6 +460,34 @@ class _Scoring:
         # Each recipe cooked counts once, however many meals it's eaten at.
         self.cooked = list({p.recipe_id: self.by_id[p.recipe_id] for p in self.cooked_meals}.values())
         self.days = max(short.slots.values(), default=1)
+        self.servings = short.servings
+        self._buys: list | None = None
+
+    def batches(self) -> dict[tuple[int, str], float]:
+        """(day, recipe) -> times each cooked recipe is made: enough for its
+        meal and its leftovers, to a half batch (as the plan shows it)."""
+        eaters: Counter[tuple[int, str]] = Counter()
+        for p in self.meals:
+            eaters[(p.leftovers_from_day or p.day, p.recipe_id)] += self.servings
+        out = {}
+        for p in self.cooked_meals:
+            serves = self.by_id[p.recipe_id].servings
+            need = eaters[(p.day, p.recipe_id)]
+            out[(p.day, p.recipe_id)] = (max(0.5, math.ceil(need / serves * 2) / 2)
+                                         if serves else 1.0)
+        return out
+
+    def buys(self) -> list:
+        """The packages.Buy for each table item the plan uses."""
+        if self._buys is None:
+            from app.modules.shop import packages
+
+            need: dict[str, float] = {}
+            for (_day, rid), times in self.batches().items():
+                for name, amount in self.by_id[rid].packages.items():
+                    need[name] = need.get(name, 0.0) + amount * times
+            self._buys = [packages.buy(n, v) for n, v in sorted(need.items()) if v > 0]
+        return self._buys
 
     def best_sum(self, value: Callable[[MealCandidate], float]) -> float:
         """The most `value` this many cooked recipes could add up to."""
@@ -494,13 +533,31 @@ def _share(s: _Scoring) -> _Measure:
     return 100 * shared / lines, f"{shared} of {lines} ingredients used by more than one meal"
 
 
+def _perishable_packages(c: MealCandidate) -> int:
+    from app.modules.shop.packages import ITEM
+
+    return sum(1 for k in c.packages if ITEM[k].perishable)
+
+
+# How much leftovers of an ingredient that keeps (rice, cans) count
+# against the plan, next to a perishable's.
+_KEEPS = 0.2
+
+
 def _use_up(s: _Scoring) -> _Measure:
-    counts = Counter(k for c in s.cooked for k in c.ingredients if k in c.amounts)
-    lines = sum(counts.values())
-    if not lines:
-        return None, "the recipes don't give amounts"
-    shared = sum(n for n in counts.values() if n > 1)
-    return 100 * shared / lines, f"{shared} of {lines} measured ingredients bought for more than one meal"
+    buys = s.buys()
+    if not buys:
+        return None, "the recipes don't measure ingredients the app knows package sizes for"
+    weight = {b.item.name: 1.0 if b.item.perishable else _KEEPS for b in buys}
+    wasted = sum(weight[b.item.name] * b.left / b.bought for b in buys)
+    score = 100 * (1 - wasted / sum(weight.values()))
+    from app.modules.shop.packages import show
+
+    worst = sorted((b for b in buys if b.item.perishable and b.left / b.bought >= 0.1),
+                   key=lambda b: -b.left / b.bought)[:3]
+    detail = ("left over: " + ", ".join(f"{show(b.item, b.left)} {b.item.name}" for b in worst)
+              if worst else "every perishable package used up")
+    return score, detail
 
 
 def _avoid_specialty(s: _Scoring) -> _Measure:
@@ -585,6 +642,22 @@ def score_plan(
     if scored:
         total = round(sum(p.score * p.weight for p in scored) / sum(p.weight for p in scored), 1)
     return PlanScore(total=total, priorities=out)
+
+
+def shopping(meals: list[PlannedMeal], short: MealShortlist) -> list[PackageBuy]:
+    """Whole packages to buy for the plan, perishables first, most left
+    over first."""
+    from app.modules.shop.packages import show
+
+    out = []
+    for b in _Scoring(meals, short).buys():
+        out.append(PackageBuy(
+            item=b.item.name, need=show(b.item, b.need),
+            buy=" + ".join(show(b.item, x) for x in b.packages) or "?",
+            left=show(b.item, b.left), left_share=round(b.left / b.bought, 2) if b.bought else 0,
+            perishable=b.item.perishable,
+        ))
+    return sorted(out, key=lambda p: (not p.perishable, -p.left_share, p.item))
 
 
 def best_swaps(

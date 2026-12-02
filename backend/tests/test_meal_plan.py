@@ -226,17 +226,17 @@ def test_fits_my_calendar_is_coming_soon(library):
     assert res.status_code == 400 and "coming soon" in res.json()["detail"]
 
 
-def test_use_up_favors_shared_ingredients_with_amounts():
+def test_use_up_favors_measured_perishables():
     import random
 
     from app.modules.shop.meal_plan import nominate
 
     found = _candidates()
     for c in found:
-        c.shared = {"chicken": 3}
-        # Only these say how much chicken they use, so only they can be
-        # added up to whole packages.
-        c.amounts = {"chicken": "1.5 lb"} if c.recipe_id in {"r05", "r06", "r07"} else {}
+        # Only these measure a perishable with known package sizes, so only
+        # they can be added up to whole packages. Rice keeps.
+        c.packages = ({"heavy cream": 4.0, "rice": 6.0} if c.recipe_id in {"r05", "r06", "r07"}
+                      else {"rice": 6.0})
     picked = nominate(found, ["use_up"], random.Random(5))
     assert {c.recipe_id for c in picked if c.picked_for == "use_up"} == {"r05", "r06", "r07"}
 

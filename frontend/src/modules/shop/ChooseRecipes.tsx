@@ -63,6 +63,15 @@ type Debate = {
   score: PlanScore | null;
   // What the person asked for and what the planner answered, in order.
   chat: { role: "person" | "planner"; text: string }[];
+  // Whole packages to buy, and what's left of each.
+  packages: {
+    item: string;
+    need: string;
+    buy: string;
+    left: string;
+    left_share: number;
+    perishable: boolean;
+  }[];
   plan: PlannedMeal[];
   summary: string;
   trade_offs: string[];
@@ -886,6 +895,38 @@ function DebateView({
             <li key={n}>{n}</li>
           ))}
         </ul>
+      ) : null}
+
+      {debate.packages.length ? (
+        <section className="choose-buy">
+          <h3>What to buy</h3>
+          <p className="choose-hint">
+            Package sizes are typical, not your store's.
+          </p>
+          <table>
+            <thead>
+              <tr>
+                <th>Ingredient</th>
+                <th>The plan uses</th>
+                <th>Buy</th>
+                <th>Left over</th>
+              </tr>
+            </thead>
+            <tbody>
+              {debate.packages.map((b) => (
+                <tr key={b.item}>
+                  <td>
+                    {b.item}
+                    {b.perishable ? "" : " (keeps)"}
+                  </td>
+                  <td>{b.need}</td>
+                  <td>{b.buy}</td>
+                  <td>{b.left_share > 0 ? b.left : "none"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
       ) : null}
 
       <section className="choose-chat">
