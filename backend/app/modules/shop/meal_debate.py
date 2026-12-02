@@ -661,7 +661,10 @@ def _situation(bench: _Bench) -> str:
                 )
     problems = "\n".join(f"- {x}" for x in bench.problems)
     left = "\n".join(
-        f"- {b.item}: needs {b.need}, buy {b.buy}, {b.left} left over"
+        f"- {b.item}: needs {b.need}"
+        + (f", have {b.have}" if b.have else "")
+        + (f", buy {b.buy}" if b.buy else "")
+        + f", {b.left} left over"
         for b in meal_plan.shopping(bench.plan, facts.short)
         if b.perishable and b.left_share >= 0.1
     )
@@ -703,7 +706,7 @@ def _review_task(bench: _Bench, request: str = "") -> str:
     )
     return (
         "You are the planner. The app has already found the plan that scores "
-        "best on the person's priorities (total weighted 3, 2, 1):\n"
+        "best on the person's priorities (total weighted 3, 3, 2, 1):\n"
         + _situation(bench)
         + asked
         + "Then review the plan for what the scores can't see, as a real "

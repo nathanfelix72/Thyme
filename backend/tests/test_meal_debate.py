@@ -221,7 +221,7 @@ def test_the_agent_plans_with_its_tools(app, monkeypatch):
     # The app's plan and the final one are both scored by code.
     assert debate["draft_score"]["total"] is not None
     assert [p["id"] for p in debate["score"]["priorities"]] == ["variety", "quick", "pantry"]
-    assert [p["weight"] for p in debate["score"]["priorities"]] == [3, 2, 1]
+    assert [p["weight"] for p in debate["score"]["priorities"]] == [3, 3, 2]
 
     # The facts and the task open every turn; every tool call got a reply.
     first = fake.seen[0][0].content

@@ -211,6 +211,21 @@ def amount(item: Item, quantity: str | None, unit: str | None) -> float | None:
     return None
 
 
+_PANTRY_RE = re.compile(r"^\s*([\d.\s/½⅓⅔¼¾⅛-]+?)\s*([a-zA-Z][a-zA-Z .]*)?\s*$")
+
+
+def on_hand(name: str, quantity: str | None) -> tuple[Item, float | None] | None:
+    """A pantry item's table entry and how much of it there is (None when
+    the pantry doesn't say, or says it in a way that can't be converted)."""
+    item = find(name)
+    if item is None:
+        return None
+    match = _PANTRY_RE.match(quantity or "")
+    if not match:
+        return item, None
+    return item, amount(item, match.group(1), match.group(2))
+
+
 def uses(ingredients: list[Any]) -> dict[str, float]:
     """Table item -> amount one batch of a recipe uses, for the lines that
     name a table item and say how much."""
@@ -247,7 +262,8 @@ _STEP = 4  # quarter units: fine enough for oz and counts
 def _best(sizes: tuple[float, ...], need_steps: int) -> tuple[float, ...]:
     """The packages whose total covers `need_steps` with the least left
     over, then the fewest packages. Counted in quarter units."""
-    steps = sorted({max(1, round(s * _STEP)) for s in sizes})
+    real = {max(1, round(s * _STEP)): s for s in sizes}  # steps -> the size it stands for
+    steps = sorted(real)
     limit = need_steps + steps[-1]
     # fewest[t]: the fewest packages totaling exactly t steps (and one way).
     fewest: list[tuple[int, int] | None] = [None] * (limit + 1)
@@ -262,7 +278,7 @@ def _best(sizes: tuple[float, ...], need_steps: int) -> tuple[float, ...]:
             out = []
             while t:
                 s = fewest[t][1]
-                out.append(s / _STEP)
+                out.append(real[s])
                 t -= s
             return tuple(sorted(out, reverse=True))
     return ()

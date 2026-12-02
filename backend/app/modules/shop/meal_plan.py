@@ -40,6 +40,7 @@ QUICK_LUNCH = 30  # minutes: a dinner this quick is a lunch too
 PRIORITIES: list[Priority] = [
     Priority(id=i, label=label, group=group, available=ok)
     for i, label, group, ok in [
+        ("fridge", "Use the perishables I have", "Money", True),
         ("pantry", "Use ingredients I already have", "Money", True),
         ("sale", "Use sale ingredients", "Money", True),
         ("use_up", "Use up what I buy (whole packages)", "Money", True),
@@ -174,6 +175,16 @@ def _package_uses(recipe: Recipe) -> dict[str, float]:
     return packages.uses([i for i in recipe.ingredients if not is_optional(i)])
 
 
+def is_perishable(name: str) -> bool:
+    """Spoils within days: the package table says so, or the name does."""
+    from app.modules.shop import packages
+
+    item = packages.find(name)
+    if item is not None:
+        return item.perishable
+    return bool(set(re.findall(r"[a-z]+", name.casefold())) & _PERISHABLE)
+
+
 def _perishables(keys: list[str]) -> list[str]:
     return [k for k in keys if set(re.findall(r"[a-z]+", k)) & _PERISHABLE]
 
@@ -181,13 +192,14 @@ def _perishables(keys: list[str]) -> list[str]:
 # --- nominations: each priority picks recipes for the shortlist ---
 
 # Picks per priority, by its place in the person's order; then random ones.
-NOMINATIONS = (12, 8, 5)
+NOMINATIONS = (10, 10, 6, 4)
 RANDOM_PICKS = 5
 
 # How each priority scores a recipe (higher is better). None: the recipe
 # doesn't show the priority at all, so it isn't nominated for it.
 _SCORES: dict[str, Callable[[MealCandidate], float | None]] = {
-    "pantry": lambda c: len(c.pantry) or None,
+    "fridge": lambda c: len(c.fridge) or None,
+    "pantry": lambda c: sum(1 for x in c.pantry if x not in c.fridge) or None,
     "sale": lambda c: c.sale_savings or None,
     "quick": lambda c: -c.total_time_minutes if c.total_time_minutes else None,
     "share": lambda c: len(c.shared) or None,
@@ -277,8 +289,12 @@ def shortlist(
         if str(item.get("name", "")).strip()
     }
 
+    fridge = [str(i.get("name", "")).strip() for i in pantry_items
+              if str(i.get("name", "")).strip() and is_perishable(str(i.get("name", "")))]
+
     def make(recipe: Recipe, copies: int, types: list[str], was_guessed: bool) -> MealCandidate:
         keys = _ingredient_keys(recipe)
+        have = pantry_coverage(recipe, pantry_items, pantry_ids)
         return MealCandidate(
             recipe_id=recipe.recipe_id,
             title=recipe.title,
@@ -288,7 +304,8 @@ def shortlist(
             servings=recipe.servings,
             cuisine=recipe.cuisine,
             ingredients=keys,
-            pantry=pantry_coverage(recipe, pantry_items, pantry_ids),
+            pantry=have,
+            fridge=[x for x in have if x in fridge],
             sale_savings=None if savings is None else savings.get(recipe.recipe_id, 0.0),
             perishables=_perishables(keys),
             amounts=_amounts(recipe),
@@ -297,7 +314,7 @@ def shortlist(
         )
 
     out = MealShortlist(slots={m: n for m, n in req.meals.items() if n > 0},
-                        servings=req.servings)
+                        servings=req.servings, fridge=fridge, on_hand=_on_hand(pantry_items))
     notes: list[str] = []
     duplicates = 0
     no_servings = 0
@@ -400,6 +417,18 @@ def recall(user_id: str, shortlist_id: str) -> tuple[MealPlanRequest, MealShortl
     return found[1], found[2]
 
 
+def _on_hand(pantry_items: list[dict]) -> dict[str, float]:
+    """Package-table item -> how much of it the pantry has."""
+    from app.modules.shop import packages
+
+    out: dict[str, float] = {}
+    for i in pantry_items:
+        found = packages.on_hand(str(i.get("name", "")), i.get("quantity"))
+        if found and found[1]:
+            out[found[0].name] = out.get(found[0].name, 0.0) + found[1]
+    return out
+
+
 def _count_shared(candidates: dict[str, list[MealCandidate]]) -> None:
     """Set each candidate's `shared`: how many other recipes in
     `candidates` (any meal) use each of its ingredients."""
@@ -436,7 +465,7 @@ def check(req: MealPlanRequest) -> str | None:
 # --- scoring a plan: how well it does on each priority, 0-100 ---
 
 # How much the person's 1st, 2nd and 3rd priority count in the total.
-WEIGHTS = (3, 2, 1)
+WEIGHTS = (3, 3, 2, 1)
 SWAPS = 3  # swaps offered per priority, at most
 
 # Main proteins, for "no repeated protein on nearby days".
@@ -461,6 +490,8 @@ class _Scoring:
         self.cooked = list({p.recipe_id: self.by_id[p.recipe_id] for p in self.cooked_meals}.values())
         self.days = max(short.slots.values(), default=1)
         self.servings = short.servings
+        self.on_hand = short.on_hand
+        self.fridge = short.fridge
         self._buys: list | None = None
 
     def batches(self) -> dict[tuple[int, str], float]:
@@ -477,16 +508,25 @@ class _Scoring:
                                          if serves else 1.0)
         return out
 
+    def needs(self) -> tuple[dict[str, float], dict[str, int]]:
+        """Table item -> how much the plan uses, and the first day it does."""
+        need: dict[str, float] = {}
+        first: dict[str, int] = {}
+        for (day, rid), times in sorted(self.batches().items()):
+            for name, amount in self.by_id[rid].packages.items():
+                need[name] = need.get(name, 0.0) + amount * times
+                first.setdefault(name, day)
+        return need, first
+
     def buys(self) -> list:
-        """The packages.Buy for each table item the plan uses."""
+        """The packages.Buy for each table item the plan uses more of than
+        the pantry has."""
         if self._buys is None:
             from app.modules.shop import packages
 
-            need: dict[str, float] = {}
-            for (_day, rid), times in self.batches().items():
-                for name, amount in self.by_id[rid].packages.items():
-                    need[name] = need.get(name, 0.0) + amount * times
-            self._buys = [packages.buy(n, v) for n, v in sorted(need.items()) if v > 0]
+            need, _ = self.needs()
+            self._buys = [packages.buy(n, v - self.on_hand.get(n, 0.0))
+                          for n, v in sorted(need.items()) if v > self.on_hand.get(n, 0.0)]
         return self._buys
 
     def best_sum(self, value: Callable[[MealCandidate], float]) -> float:
@@ -516,9 +556,42 @@ def _quick(s: _Scoring) -> _Measure:
     return score, f"{avg:.0f} min on average"
 
 
+def _fridge(s: _Scoring) -> _Measure:
+    """How much of each perishable in the pantry the plan uses (by amount
+    when the pantry gives one), a little less the later in the week."""
+    from app.modules.shop import packages
+
+    if not s.fridge:
+        return None, "nothing perishable in your pantry"
+    need, first = s.needs()
+    credits = []
+    unused = []
+    for name in s.fridge:
+        item = packages.find(name)
+        have = s.on_hand.get(item.name) if item else None
+        if item and have:
+            used = min(1.0, need.get(item.name, 0.0) / have)
+            day = first.get(item.name)
+        else:
+            days = [p.day for p in s.cooked_meals if name in s.by_id[p.recipe_id].fridge]
+            used, day = (1.0, min(days)) if days else (0.0, None)
+        if day is not None and s.days > 1:
+            used *= 1 - 0.25 * (day - 1) / (s.days - 1)  # sooner is fresher
+        credits.append(used)
+        if used < 0.5:
+            unused.append(name)
+    detail = ("not used up: " + ", ".join(unused[:3]) if unused
+              else "uses up what's in your fridge")
+    return 100 * sum(credits) / len(credits), detail
+
+
+def _staples(c: MealCandidate) -> int:
+    return sum(1 for x in c.pantry if x not in c.fridge)
+
+
 def _pantry(s: _Scoring) -> _Measure:
-    used = sum(len(c.pantry) for c in s.cooked)
-    best = s.best_sum(lambda c: len(c.pantry))
+    used = sum(_staples(c) for c in s.cooked)
+    best = s.best_sum(_staples)
     if best <= 0:
         return None, "none of these recipes use pantry items"
     return 100 * used / best, f"{used} pantry item{'s' if used != 1 else ''} used"
@@ -606,6 +679,7 @@ def _variety(s: _Scoring) -> _Measure:
 MEASURES: dict[str, Callable[[_Scoring], _Measure]] = {
     "sale": _sale,
     "quick": _quick,
+    "fridge": _fridge,
     "pantry": _pantry,
     "share": _share,
     "use_up": _use_up,
@@ -649,13 +723,22 @@ def shopping(meals: list[PlannedMeal], short: MealShortlist) -> list[PackageBuy]
     over first."""
     from app.modules.shop.packages import show
 
+    from app.modules.shop.packages import ITEM
+
+    s = _Scoring(meals, short)
+    bought = {b.item.name: b for b in s.buys()}
     out = []
-    for b in _Scoring(meals, short).buys():
+    for name, need in s.needs()[0].items():
+        item, b = ITEM[name], bought.get(name)
+        have = s.on_hand.get(name, 0.0)
+        # Left over: what's left of new packages, or of the pantry's.
+        left = b.left if b else have - need
+        total = (b.bought if b else 0.0) + have
         out.append(PackageBuy(
-            item=b.item.name, need=show(b.item, b.need),
-            buy=" + ".join(show(b.item, x) for x in b.packages) or "?",
-            left=show(b.item, b.left), left_share=round(b.left / b.bought, 2) if b.bought else 0,
-            perishable=b.item.perishable,
+            item=name, need=show(item, need), have=show(item, have) if have else "",
+            buy=" + ".join(show(item, x) for x in b.packages) if b else "",
+            left=show(item, left), left_share=round(left / total, 2) if total else 0,
+            perishable=item.perishable,
         ))
     return sorted(out, key=lambda p: (not p.perishable, -p.left_share, p.item))
 

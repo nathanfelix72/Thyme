@@ -67,6 +67,7 @@ type Debate = {
   packages: {
     item: string;
     need: string;
+    have: string;
     buy: string;
     left: string;
     left_share: number;
@@ -101,7 +102,6 @@ function dayLabel(day: number): string {
     day: "numeric",
   });
 }
-const RANKS = ["Most important", "Second", "Third"];
 const STAGES = ["Optimize", "Review", "Finish"];
 
 function mealName(meal: string): string {
@@ -120,7 +120,6 @@ export function ChooseRecipes() {
   const [servings, setServings] = useState(4);
   const [maxMinutes, setMaxMinutes] = useState("");
   const [leftovers, setLeftovers] = useState(0);
-  const [priorities, setPriorities] = useState<string[]>(["", "", ""]);
   const [fixed, setFixed] = useState<FixedMeal[]>([]);
   // "Anything else this week?", sent to the planner with the plan.
   const [request, setRequest] = useState("");
@@ -167,14 +166,11 @@ export function ChooseRecipes() {
     };
   }, [ready, signedIn]);
 
-  const groups = [...new Set(options.map((p) => p.group))];
-  const chosen = priorities.filter(Boolean);
   const form = {
     meals: counts,
     servings,
     max_minutes: maxMinutes ? Number(maxMinutes) : null,
     leftovers,
-    priorities: chosen,
     start_date: today(),
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     fixed: fixed.map(({ day, meal, recipe_id }) => ({ day, meal, recipe_id })),
@@ -374,54 +370,19 @@ export function ChooseRecipes() {
           onChange={setFixed}
         />
 
-        <fieldset className="choose-panel">
-          <legend>What matters most</legend>
-          <ol className="choose-priorities">
-            {RANKS.map((rank, n) => (
-              <li key={rank}>
-                <span className={`choose-rank choose-rank--${n + 1}`}>
-                  {n + 1}
-                </span>
-                <label className="choose-field">
-                  <span>{rank}</span>
-                  <select
-                    value={priorities[n]}
-                    onChange={(e) =>
-                      setPriorities(
-                        priorities.map((p, i) =>
-                          i === n ? e.target.value : p,
-                        ),
-                      )
-                    }
-                  >
-                    <option value="">Choose…</option>
-                    {groups.map((group) => (
-                      <optgroup key={group} label={group}>
-                        {options
-                          .filter((p) => p.group === group)
-                          .map((p) => (
-                            <option
-                              key={p.id}
-                              value={p.id}
-                              disabled={
-                                !p.available ||
-                                (priorities.includes(p.id) &&
-                                  priorities[n] !== p.id)
-                              }
-                            >
-                              {p.available
-                                ? p.label
-                                : `${p.label} (coming soon)`}
-                            </option>
-                          ))}
-                      </optgroup>
-                    ))}
-                  </select>
-                </label>
-              </li>
-            ))}
+        <section className="choose-panel">
+          <h3>What every plan aims for</h3>
+          <ol className="choose-goals">
+            <li>Use up the perishables in your pantry, sooner rather than later</li>
+            <li>Use up what you buy, picking package sizes that leave least over</li>
+            <li>Use what's on sale this week</li>
+            <li>Use the staples you already have</li>
           </ol>
-        </fieldset>
+          <p className="choose-hint">
+            Anything else (quick on weeknights, no fish) goes in the box
+            under the shortlist.
+          </p>
+        </section>
 
         <div className="choose-submit">
           <p>
@@ -430,7 +391,7 @@ export function ChooseRecipes() {
           <button
             type="submit"
             className="choose-btn choose-btn--quiet"
-            disabled={busy || chosen.length === 0 || total === 0}
+            disabled={busy || total === 0}
           >
             {busy ? "Finding recipes…" : "Find recipes"}
           </button>
@@ -452,7 +413,7 @@ export function ChooseRecipes() {
                 running
               </h2>
               <p>
-                The app finds the plan that scores best on your priorities,
+                The app finds the plan that scores best on these goals,
                 then an AI planner agent reviews it for what scores can't
                 see (meals that suit the time of day, too much of one meat,
                 good leftovers) and explains it. Takes about a minute.
@@ -528,6 +489,8 @@ export function ChooseRecipes() {
                       <span className="choose-chips">
                         {c.picked_for === "random" ? (
                           <span className="choose-chip--pick">random pick</span>
+                        ) : c.picked_for === "fixed" ? (
+                          <span className="choose-chip--pick">you're making it</span>
                         ) : c.picked_for !== "fits" ? (
                           <span className="choose-chip--pick">
                             picked for{" "}
@@ -908,6 +871,7 @@ function DebateView({
               <tr>
                 <th>Ingredient</th>
                 <th>The plan uses</th>
+                <th>You have</th>
                 <th>Buy</th>
                 <th>Left over</th>
               </tr>
@@ -920,7 +884,8 @@ function DebateView({
                     {b.perishable ? "" : " (keeps)"}
                   </td>
                   <td>{b.need}</td>
-                  <td>{b.buy}</td>
+                  <td>{b.have || "none"}</td>
+                  <td>{b.buy || "nothing"}</td>
                   <td>{b.left_share > 0 ? b.left : "none"}</td>
                 </tr>
               ))}

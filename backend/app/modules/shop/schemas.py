@@ -246,12 +246,19 @@ class FixedMeal(BaseModel):
     recipe_id: str = Field(min_length=1, max_length=200)
 
 
+# What every plan aims for, most important first (weighted 3, 3, 2, 1):
+# use what's in the fridge, waste nothing bought, buy on sale, use staples.
+PLAN_PRIORITIES = ["fridge", "use_up", "sale", "pantry"]
+
+
 class MealPlanRequest(BaseModel):
     # "breakfast" / "lunch" / "dinner" -> how many of each to plan.
     meals: dict[Literal["breakfast", "lunch", "dinner"], int]
     servings: int = Field(default=4, ge=1, le=24)
     max_minutes: int | None = Field(default=None, ge=5, le=24 * 60)
-    priorities: list[str] = Field(min_length=1, max_length=3)
+    priorities: list[str] = Field(
+        default_factory=lambda: list(PLAN_PRIORITIES), min_length=1, max_length=4
+    )
     # How many times one cooked dish may be eaten again as leftovers; 0 = none.
     leftovers: int = Field(default=0, ge=0, le=4)
     # For "Fits my calendar": the plan's first day and the person's time zone.
@@ -278,6 +285,7 @@ class MealCandidate(BaseModel):
     cuisine: str | None = None
     ingredients: list[str] = Field(default_factory=list)  # needed, not optional
     pantry: list[str] = Field(default_factory=list)  # pantry items it uses
+    fridge: list[str] = Field(default_factory=list)  # of those, the perishable ones
     sale_savings: float | None = None  # None: the ad isn't matched yet
     perishables: list[str] = Field(default_factory=list)
     # Ingredient -> amount the recipe uses ("2 lb"), when the recipe says.
@@ -298,6 +306,10 @@ class MealShortlist(BaseModel):
     shortlist_id: str = ""
     slots: dict[str, int]
     servings: int = 4  # people each meal feeds
+    # Package-table item -> how much the pantry has (base units), when the
+    # pantry gives an amount; and the pantry's perishables by name.
+    on_hand: dict[str, float] = Field(default_factory=dict)
+    fridge: list[str] = Field(default_factory=list)
     candidates: dict[str, list[MealCandidate]] = Field(default_factory=dict)
     notes: list[str] = Field(default_factory=list)
 
@@ -319,7 +331,8 @@ class PackageBuy(BaseModel):
 
     item: str
     need: str  # "3.5 lb"
-    buy: str  # "2 lb + 1.5 lb"
+    have: str = ""  # in the pantry already: "1 lb"
+    buy: str  # "2 lb + 1.5 lb", or "" when the pantry covers it
     left: str  # "0 oz"
     left_share: float  # left / bought, 0-1
     perishable: bool

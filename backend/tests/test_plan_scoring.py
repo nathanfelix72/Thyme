@@ -57,13 +57,13 @@ def test_unmeasurable_priorities_are_left_out_of_the_total():
     assert card.total == 100.0  # quick alone
 
 
-def test_total_weighs_priorities_3_2_1():
+def test_total_weighs_priorities_3_3_2_1():
     short = _short(_c("soup", total_time_minutes=30, sale_savings=0.0, pantry=["salt"]),
                    _c("pie", total_time_minutes=90, sale_savings=5.0, pantry=[]))
     # Quickest (quick 100), saves nothing (sale 0), uses the only pantry item (100).
     card, s = _scores([_p(1, "soup")], short, ["quick", "sale", "pantry"])
-    assert [(p.weight, p.score) for p in card.priorities] == [(3, 100.0), (2, 0.0), (1, 100.0)]
-    assert card.total == pytest.approx((3 * 100 + 0 + 100) / 6, abs=0.1)
+    assert [(p.weight, p.score) for p in card.priorities] == [(3, 100.0), (3, 0.0), (2, 100.0)]
+    assert card.total == pytest.approx((3 * 100 + 0 + 2 * 100) / 8, abs=0.1)
 
 
 def test_quick_share_use_up_and_specialty():
@@ -126,10 +126,11 @@ def test_swaps_leave_leftovers_alone_and_report_the_cost_to_the_total():
         _c("roast", sale_savings=8.0, total_time_minutes=180),
     )
     plan = [_p(1, "soup"), _p(2, "soup", leftovers=1), _p(3, "pie")]
-    swaps = best_swaps("sale", plan, short, ["quick", "sale"])
+    # use_up and pantry can't be measured here, so quick (3) and sale (1) count.
+    swaps = best_swaps("sale", plan, short, ["quick", "use_up", "pantry", "sale"])
     assert [(w.day, w.recipe_id) for w in swaps] == [(3, "roast")]
     assert swaps[0].gain == 100.0
-    assert swaps[0].total_change < 0  # quick (weight 3) loses more than sale gains
+    assert swaps[0].total_change < 0  # quick (weight 3) loses more than sale (1) gains
 
 
 def test_no_swaps_for_an_unmeasured_priority():
@@ -227,3 +228,45 @@ def test_the_package_table():
     assert packages.buy("egg", 13).packages == (18.0,)
     # 3.5 lb of chicken: 2 + 1.5 lb, nothing left; not a 5 lb pack.
     assert packages.buy("chicken breast", 56).packages == (32.0, 24.0)
+
+
+def test_the_pantry_is_used_before_buying():
+    from types import SimpleNamespace as Line
+
+    from app.modules.shop import packages
+    from app.modules.shop.meal_plan import shopping
+
+    assert packages.on_hand("Greek yogurt", "16 oz")[1] == 16.0
+    assert packages.on_hand("cucumber", "2")[1] == 2.0
+    assert packages.on_hand("chicken breasts", "1 1/2 lb")[1] == 24.0
+    assert packages.on_hand("heavy cream", "some")[1] is None
+    assert packages.on_hand("pumpkin", "16 oz") is None  # not in the table
+    assert packages.uses([Line(name="greek yogurt", quantity="1", unit="cup")]) == {
+        "greek yogurt": 8.0}
+
+    short = _short(
+        _c("bowls", servings=2, packages={"greek yogurt": 8.0, "chicken breast": 16.0},
+           pantry=["greek yogurt"], fridge=["greek yogurt"]),
+        _c("parfait", servings=2, packages={"greek yogurt": 12.0}, pantry=["greek yogurt"],
+           fridge=["greek yogurt"]),
+        _c("tacos", servings=2, packages={"chicken breast": 16.0}),
+    )
+    short.servings = 2
+    short.fridge = ["greek yogurt"]
+    short.on_hand = {"greek yogurt": 16.0}
+    # 20 oz of yogurt, 16 in the fridge: buy one 5.3 oz cup, not a tub.
+    buys = {b.item: b for b in shopping([_p(1, "bowls"), _p(2, "parfait")], short)}
+    assert (buys["greek yogurt"].have, buys["greek yogurt"].buy) == ("1 lb", "5.3 oz")
+    _, s = _scores([_p(1, "bowls"), _p(2, "parfait")], short, ["fridge"])
+    assert s["fridge"].score == 100.0  # all 16 oz used, starting day 1
+    assert s["fridge"].detail == "uses up what's in your fridge"
+    # Only half the yogurt, on the last day: less credit.
+    _, s = _scores([_p(1, "tacos"), _p(2, "tacos"), _p(3, "bowls")], short, ["fridge"])
+    assert s["fridge"].score == pytest.approx(37.5)  # 0.5 used x 0.75 for day 3
+    assert s["fridge"].detail == "not used up: greek yogurt"
+    # The pantry covers it all: nothing to buy, the rest left over.
+    buys = {b.item: b for b in shopping([_p(1, "bowls")], short)}
+    assert (buys["greek yogurt"].buy, buys["greek yogurt"].left) == ("", "8 oz")
+
+    _, s = _scores([_p(1, "tacos")], _short(_c("tacos")), ["fridge"])
+    assert s["fridge"].score is None

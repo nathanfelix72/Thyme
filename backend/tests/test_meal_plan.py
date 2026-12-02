@@ -176,10 +176,10 @@ def test_priorities_nominate_the_shortlist_by_rank():
     assert len(picked) == SHORTLIST
     assert len({c.recipe_id for c in picked}) == SHORTLIST
     counts = Counter(c.picked_for for c in picked)
-    assert counts == {"sale": 12, "quick": 8, "pantry": 5, "random": 5}
+    assert counts == {"sale": 10, "quick": 10, "pantry": 6, "random": 4}
     # Sale picks the biggest savings; quick the shortest times left over.
     sale = sorted((c.sale_savings for c in picked if c.picked_for == "sale"), reverse=True)
-    assert sale == [57.0 - 3 * n for n in range(12)]
+    assert sale == [57.0 - 3 * n for n in range(10)]
     quick = [c.total_time_minutes for c in picked if c.picked_for == "quick"]
     assert quick == sorted(quick) and max(quick) < 25
     assert all(c.pantry for c in picked if c.picked_for == "pantry")
@@ -196,7 +196,7 @@ def test_no_sale_priority_no_longer_means_alphabetical():
     assert titles != [f"Recipe {i:02}" for i in range(30)]
     # Quick picks the shortest; variety spreads across cuisines.
     quick = [c.total_time_minutes for c in picked if c.picked_for == "quick"]
-    assert quick == list(range(10, 22))
+    assert quick == list(range(10, 20))
     variety = [c.cuisine for c in picked if c.picked_for == "variety"]
     assert len(set(variety)) == 4
 
