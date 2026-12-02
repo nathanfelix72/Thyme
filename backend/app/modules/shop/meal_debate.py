@@ -409,8 +409,10 @@ def _ask(
         except Exception as exc:
             last = exc
             if isinstance(exc, ValueError) and "key" in str(exc).lower():
-                raise
+                break
     assert last is not None
+    # Tokens already paid for still count toward the plan's cost.
+    last.spent = cost  # type: ignore[attr-defined]
     raise last
 
 
@@ -533,6 +535,23 @@ class _Job:
     def __init__(self, user_id: str, debate: MealDebate) -> None:
         self.user_id = user_id
         self.debate = debate
+        self.spent = 0.0  # dollars so far, failed calls included (lock held)
+
+    def ask(self, prefix: str, task: str, schema: type[BaseModel], *, planner: bool) -> Any:
+        """_ask, adding what it cost to the plan's total, even if it fails."""
+        try:
+            answer, cost = _ask(self.user_id, prefix, task, schema, planner=planner)
+        except Exception as exc:
+            with _lock:
+                self.spent += getattr(exc, "spent", 0.0)
+            raise
+        with _lock:
+            self.spent += cost
+        return answer
+
+    def cost(self) -> float:
+        with _lock:
+            return round(self.spent, 4)
 
 
 _jobs: dict[str, _Job] = {}
@@ -577,46 +596,44 @@ def get(user_id: str, debate_id: str) -> MealDebate | None:
 
 def _plan_until_valid(
     job: _Job, prefix: str, task: str, facts: _Facts
-) -> tuple[_PlannerAnswer, list[PlannedMeal], float]:
+) -> tuple[_PlannerAnswer, list[PlannedMeal]]:
     """Ask the planner; one retry with the problems listed; then fill gaps."""
-    answer, cost = _ask(job.user_id, prefix, task, _PlannerAnswer, planner=True)
+    answer = job.ask(prefix, task, _PlannerAnswer, planner=True)
     meals, problems = _check(answer.meals, facts)
     if problems:
-        answer, more = _ask(
-            job.user_id, prefix,
+        answer = job.ask(
+            prefix,
             task + "\n\nYour last plan had problems:\n- " + "\n- ".join(problems)
             + "\nFix them.",
             _PlannerAnswer, planner=True,
         )
-        cost += more
         meals, problems = _check(answer.meals, facts)
         if problems:
             meals = _fill_gaps(meals, facts)
-    return answer, meals, cost
+    return answer, meals
 
 
-def _checks(job: _Job, prefix: str, draft: DebateTurn, facts: _Facts) -> tuple[list[DebateTurn], float]:
+def _checks(job: _Job, prefix: str, draft: DebateTurn, facts: _Facts) -> list[DebateTurn]:
     """Every priority's checker, at the same time."""
 
-    def check(rank_pid: tuple[int, str]) -> tuple[DebateTurn, float]:
+    def check(rank_pid: tuple[int, str]) -> DebateTurn:
         rank, pid = rank_pid
-        found, cost = _ask(
-            job.user_id, prefix, _check_task(pid, rank, draft, facts), _Check, planner=False
-        )
+        found = job.ask(prefix, _check_task(pid, rank, draft, facts), _Check, planner=False)
         swaps = [_swap_text(s, draft.meals, facts) for s in found.swaps[:_SWAPS]]
         return DebateTurn(
             role="checker", priority=_label(pid), rank=rank,
             argument=found.verdict.strip(), swaps=[s for s in swaps if s],
-        ), cost
+        )
 
     ranked = list(enumerate(facts.req.priorities, 1))
     with ThreadPoolExecutor(max_workers=len(ranked)) as pool:
-        results = list(pool.map(check, ranked))
-    return [t for t, _ in results], sum(c for _, c in results)
+        # Every checker finishes (and its cost is counted) before a failure
+        # is raised.
+        futures = [pool.submit(check, r) for r in ranked]
+    return [f.result() for f in futures]
 
 
 def _run(job: _Job, facts: _Facts) -> None:
-    cost = 0.0
     try:
         if not facts.slots or not any(facts.short.candidates.values()):
             raise ValueError("There are no recipes to plan with. Check the shortlist's notes.")
@@ -626,29 +643,25 @@ def _run(job: _Job, facts: _Facts) -> None:
         prefix = _prefix(facts)
 
         _update(job, stage="The planner is drafting the meals…")
-        answer, meals, cost = _plan_until_valid(job, prefix, _DRAFT_TASK, facts)
+        answer, meals = _plan_until_valid(job, prefix, _DRAFT_TASK, facts)
         draft = DebateTurn(role="planner", argument=answer.reasoning.strip(), meals=meals)
-        _update(job, turns=[draft], cost=cost,
+        _update(job, turns=[draft], cost=job.cost(),
                 stage="Checking the draft against each priority…")
 
-        checks, spent = _checks(job, prefix, draft, facts)
-        cost += spent
-        _update(job, turns=[draft, *checks], cost=cost,
+        checks = _checks(job, prefix, draft, facts)
+        _update(job, turns=[draft, *checks], cost=job.cost(),
                 stage="The planner is weighing the suggestions…")
 
-        final, plan, spent = _plan_until_valid(
-            job, prefix, _final_task(draft, checks, facts), facts
-        )
-        cost += spent
+        final, plan = _plan_until_valid(job, prefix, _final_task(draft, checks, facts), facts)
         _update(
             job, status="done", stage="", plan=batches(plan, facts),
             summary=final.reasoning.strip(),
             trade_offs=[t.strip() for t in final.trade_offs if t.strip()],
             decisions=[d.strip() for d in final.decisions if d.strip()],
-            notes=facts.notes, cost=round(cost, 4),
+            notes=facts.notes, cost=job.cost(),
         )
     except Exception as exc:
         logger.warning("meal plan failed", exc_info=True)
         message = str(exc) if isinstance(exc, ValueError) else "Planning stopped unexpectedly."
         _update(job, status="failed", stage="", error=message, notes=facts.notes,
-                cost=round(cost, 4))
+                cost=job.cost())

@@ -334,3 +334,25 @@ def test_one_plan_at_a_time_per_person(app, monkeypatch):
     held[0]()
     assert app.post("/api/shop/plan/debate", json={"shortlist_id": shown},
                     headers=ME).status_code == 200
+
+
+def test_cost_is_kept_when_planning_fails(app, monkeypatch):
+    from app.modules.shop.meal_debate import _Check, _PlannerAnswer
+
+    draft = [_meal(1, "breakfast", "b1"), _meal(1, "dinner", "d1"),
+             _meal(2, "dinner", "d2"), _meal(3, "dinner", "d3")]
+
+    def flaky(_uid, _prefix, task, schema, *, planner):
+        if schema is _PlannerAnswer:
+            return _PlannerAnswer(meals=draft, reasoning="Draft."), 0.03
+        assert schema is _Check
+        if "Quick to make" in task:
+            err = RuntimeError("model down")
+            err.spent = 0.002  # a failed attempt that was still billed
+            raise err
+        return _Check(verdict="Fine.", swaps=[]), 0.001
+
+    debate = _run(app, flaky, monkeypatch)
+    assert debate["status"] == "failed"
+    # Draft + the two checkers that answered + the failed attempt.
+    assert debate["cost"] == pytest.approx(0.03 + 2 * 0.001 + 0.002)

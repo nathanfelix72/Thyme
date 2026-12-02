@@ -216,3 +216,41 @@ def test_unused_picks_go_to_random_and_small_lists_keep_everything():
 
     few = nominate(_candidates(10), ["sale", "quick", "pantry"], random.Random(4))
     assert [c.title for c in few] == [f"Recipe {i:02}" for i in range(10)]
+
+
+def test_fits_my_calendar_is_coming_soon(library):
+    by_id = {p["id"]: p for p in
+             library.get("/api/shop/plan/options", headers=ME).json()["priorities"]}
+    assert not by_id["calendar"]["available"]
+    res = _shortlist(library, priorities=["calendar"])
+    assert res.status_code == 400 and "coming soon" in res.json()["detail"]
+
+
+def test_use_up_favors_shared_ingredients_with_amounts():
+    import random
+
+    from app.modules.shop.meal_plan import nominate
+
+    found = _candidates()
+    for c in found:
+        c.shared = {"chicken": 3}
+        # Only these say how much chicken they use, so only they can be
+        # added up to whole packages.
+        c.amounts = {"chicken": "1.5 lb"} if c.recipe_id in {"r05", "r06", "r07"} else {}
+    picked = nominate(found, ["use_up"], random.Random(5))
+    assert {c.recipe_id for c in picked if c.picked_for == "use_up"} == {"r05", "r06", "r07"}
+
+
+def test_shared_counts_only_shortlisted_recipes(client):
+    from app.modules.recipes.store import get_recipe_store
+    from app.modules.shop.meal_plan import SHORTLIST
+
+    store = get_recipe_store()
+    for i in range(SHORTLIST + 10):
+        store.put(_recipe(f"Rice Bowl {i:02}", ("rice", f"topping {i}"),
+                          total_time_minutes=20 + i, tags=["dinner"]))
+    body = _shortlist(client, meals={"dinner": 3}, priorities=["quick"]).json()
+    dinners = body["candidates"]["dinner"]
+    assert len(dinners) == SHORTLIST
+    # Shared with the other shortlisted recipes, not all 40.
+    assert {c["shared"]["rice"] for c in dinners} == {SHORTLIST - 1}

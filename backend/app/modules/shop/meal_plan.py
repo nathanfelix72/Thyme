@@ -40,7 +40,8 @@ PRIORITIES: list[Priority] = [
         ("avoid_specialty", "Avoid single-use specialty items", "Money", True),
         ("cost_per_serving", "Lowest cost per serving", "Money", False),
         ("quick", "Quick to make", "Time", True),
-        ("calendar", "Fits my calendar", "Time", True),
+        # Coming soon: to be merged with the calendar agent.
+        ("calendar", "Fits my calendar", "Time", False),
         ("make_ahead", "Make ahead, batch cook or freeze", "Time", False),
         ("cleanup", "Little cleanup", "Time", False),
         ("protein", "High protein", "Health", False),
@@ -175,9 +176,10 @@ _SCORES: dict[str, Callable[[MealCandidate], float | None]] = {
     "pantry": lambda c: len(c.pantry) or None,
     "sale": lambda c: c.sale_savings or None,
     "quick": lambda c: -c.total_time_minutes if c.total_time_minutes else None,
-    "calendar": lambda c: -c.total_time_minutes if c.total_time_minutes else None,
     "share": lambda c: len(c.shared) or None,
-    "use_up": lambda c: len(c.shared) or None,
+    # Shared ingredients the recipe gives an amount for: the planner adds
+    # those up to whole packages, so a shared line without one can't help.
+    "use_up": lambda c: sum(1 for k in c.shared if k in c.amounts) or None,
     # Fewest ingredients no other recipe uses.
     "avoid_specialty": lambda c: (
         -sum(1 for k in c.ingredients if k not in c.shared) if c.ingredients else None
@@ -299,18 +301,16 @@ def shortlist(
         for meal in wanted:
             out.candidates.setdefault(meal, []).append(candidate)
 
-    # Shared ingredients: how many other shortlisted recipes use each one.
-    users: dict[str, set[str]] = {}
-    for found in out.candidates.values():
-        for c in found:
-            for key in c.ingredients:
-                users.setdefault(key, set()).add(c.recipe_id)
+    # Shared ingredients, counted over every fitting recipe so the "share"
+    # and "use up" priorities can nominate by them.
+    _count_shared(out.candidates)
     for meal, found in out.candidates.items():
-        for c in found:
-            c.shared = {k: len(users[k]) - 1 for k in c.ingredients if len(users[k]) > 1}
         # The person's priorities pick which recipes the planner sees; the
         # cap keeps its input (and cost) small.
         out.candidates[meal] = nominate(found, req.priorities, rng or random.Random())
+    # Counted again over the shortlist alone: the planner is told how many
+    # *shortlisted* recipes share each ingredient, not ones it never sees.
+    _count_shared(out.candidates)
 
     for meal, count in out.slots.items():
         have = len(out.candidates.get(meal, []))
@@ -367,12 +367,25 @@ def recall(user_id: str, shortlist_id: str) -> tuple[MealPlanRequest, MealShortl
     return found[1], found[2]
 
 
+def _count_shared(candidates: dict[str, list[MealCandidate]]) -> None:
+    """Set each candidate's `shared`: how many other recipes in
+    `candidates` (any meal) use each of its ingredients."""
+    users: dict[str, set[str]] = {}
+    for found in candidates.values():
+        for c in found:
+            for key in c.ingredients:
+                users.setdefault(key, set()).add(c.recipe_id)
+    for found in candidates.values():
+        for c in found:
+            c.shared = {k: len(users[k]) - 1 for k in c.ingredients if len(users[k]) > 1}
+
+
 def check(req: MealPlanRequest) -> str | None:
     """Why the form can't be used, or None."""
     if not any(req.meals.get(m, 0) for m in PLANNED_MEALS):
         return "Plan at least one meal."
     if len(set(req.priorities)) != len(req.priorities):
-        return "Pick three different priorities."
+        return "Pick different priorities."
     unknown = [p for p in req.priorities if p not in AVAILABLE]
     if unknown:
         return "That priority is coming soon."
