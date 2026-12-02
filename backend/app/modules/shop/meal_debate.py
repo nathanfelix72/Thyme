@@ -1,37 +1,39 @@
-"""Choose recipes, step 2: a planner and three checkers.
+"""Choose recipes, step 2: a planner agent that plans with tools.
 
-1. The planner (a stronger model) drafts the meals, weighing the person's
-   priorities in their order.
-2. Three checkers (a small model each, at the same time) look at the draft
-   through one priority each, and suggest a few swaps with the gain in
-   numbers.
-3. The planner takes or turns down each swap, weighing them by the
-   priorities' order, and writes the final plan.
+The planner (the user's model) works on a plan held by code, through
+tools: set_plan writes a plan, find_swaps asks code for the changes that
+raise one priority's score most, swap_meal changes one meal,
+recipe_details reads a recipe's facts, and finish submits the plan. It
+decides what to look at and which changes to take, until it finishes or
+runs out of steps.
 
-Code works out the facts (meal_plan.shortlist) and checks every plan: only
-shortlisted recipes, every slot filled once, no recipe cooked twice,
-leftovers only when allowed, from an earlier day's cooking, at most 3
-days old and no more often than the person allows. It
-also works out how much of each recipe to make, so no model does arithmetic.
+Code does all the measuring: it works out the facts (meal_plan.shortlist),
+scores every plan on each priority with a total weighted 3/2/1
+(meal_plan.score_plan), and checks every plan: only shortlisted recipes,
+every slot filled once, no recipe cooked twice, leftovers only when
+allowed, from an earlier day's cooking, at most 3 days old and no more
+often than the person allows. It also works out how much of each recipe
+to make, so no model does arithmetic.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 import threading
+import time
 import uuid
-from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from typing import Any, Callable, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from app.modules.recipes.schemas import Recipe
 from app.modules.shared import config
 from app.modules.shop import meal_plan
 from app.modules.shop.schemas import (
-    DebateTurn,
+    AgentStep,
     MealCandidate,
     MealDebate,
     MealPlanRequest,
@@ -51,7 +53,8 @@ PRICES = {
 }
 _KEEP = 20  # finished plans kept in memory
 LEFTOVER_DAYS = 3  # cooked food keeps 3-4 days in the fridge
-_SWAPS = 3  # suggestions per checker, at most
+MAX_TURNS = 16  # planner replies per plan
+MAX_SECONDS = 180.0
 
 # What each priority means, and the facts that show it.
 GUIDES = {
@@ -86,37 +89,6 @@ class _Meal(BaseModel):
         description="Set when this meal is leftovers of that earlier day's recipe.",
     )
     why: str = Field(description="One short sentence on why it works.")
-
-
-class _PlannerAnswer(BaseModel):
-    """The planner's answer, for the draft and the final plan alike: one
-    schema, because a different one would miss the cached facts."""
-
-    # Meals first, so the rest is written about the plan as decided.
-    meals: list[_Meal]
-    reasoning: str = Field(description="2-3 sentences on how the plan balances the priorities.")
-    decisions: list[str] = Field(
-        default_factory=list,
-        description="Final plan only: one line per suggested swap, taken or not, and why.",
-    )
-    trade_offs: list[str] = Field(
-        default_factory=list, description="Final plan only: the main trade-offs, one line each."
-    )
-
-
-class _Swap(BaseModel):
-    day: int
-    meal: Literal["breakfast", "lunch", "dinner"]
-    recipe: str = Field(description="The candidate id to put in this slot.")
-    leftovers_from_day: int | None = Field(
-        default=None, description="Set to make this slot leftovers of that day's recipe."
-    )
-    reason: str = Field(description="What it gains, in numbers, and what it costs.")
-
-
-class _Check(BaseModel):
-    verdict: str = Field(description="1-2 sentences: how well the draft does on your priority.")
-    swaps: list[_Swap] = Field(description=f"At most {_SWAPS}; none if the draft does well.")
 
 
 # --- the shared facts ---
@@ -495,68 +467,7 @@ def batches(plan: list[PlannedMeal], facts: _Facts) -> list[PlannedMeal]:
     return out
 
 
-def _swap_text(swap: _Swap, plan: list[PlannedMeal], facts: _Facts) -> str | None:
-    """"Day 2 dinner: Taco Soup → Chili. Saves $4." or None when the swap
-    names a slot or recipe that can't be used there."""
-    candidate = facts.ids.get(swap.recipe.strip().casefold())
-    if (swap.day, swap.meal) not in set(facts.slots) or candidate is None:
-        return None
-    if swap.leftovers_from_day is None and candidate.recipe_id not in facts.by_meal.get(
-        swap.meal, set()
-    ):
-        return None
-    now = next((p for p in plan if (p.day, p.meal) == (swap.day, swap.meal)), None)
-    new = candidate.title + (
-        f" (leftovers from day {swap.leftovers_from_day})" if swap.leftovers_from_day else ""
-    )
-    before = f"{now.title} → " if now else ""
-    return f"{facts.day_label(swap.day)} {swap.meal}: {before}{new}. {swap.reason.strip()}"
-
-
-# --- the models ---
-
-
-def _ask(
-    user_id: str, prefix: str, task: str, schema: type[BaseModel], *, planner: bool
-) -> tuple[Any, float]:
-    """One answer from the user's own model, and its cost in dollars.
-
-    `prefix` (the priorities and facts) is the same for every call, so the
-    planner's second call reads it from Claude's cache. With Claude: a
-    stronger model plans, a small one checks. Other providers use the
-    user's usual model. Tests replace this."""
-    from langchain_core.messages import HumanMessage
-
-    from app.modules.recipes.normalize import invoke_structured
-    from app.modules.settings.store import get_store
-    from app.modules.shop import model_call
-
-    if get_store().get(user_id).provider_for("shop_agent") != "anthropic":
-        return invoke_structured(user_id, prefix + "\n\n" + task, schema, task="shop_agent"), 0.0
-
-    name = config.MEAL_PLANNER_CLAUDE_MODEL if planner else config.MEAL_CHECKER_CLAUDE_MODEL
-    effort = config.MEAL_PLANNER_CLAUDE_EFFORT if planner else ""
-    # Only the planner reads the facts twice; the checkers run at the same
-    # time, so caching for them would only cost the write.
-    first: dict[str, Any] = {"type": "text", "text": prefix}
-    if planner:
-        first["cache_control"] = {"type": "ephemeral"}
-    message = HumanMessage(content=[first, {"type": "text", "text": task}])
-    cost = 0.0
-
-    def price(raw: Any) -> None:
-        nonlocal cost
-        usage = (getattr(raw, "response_metadata", None) or {}).get("usage") or {}
-        cost += _cost(name, usage)
-
-    try:
-        answer = model_call.ask(model_call.claude(user_id, name, effort), schema, [message],
-                                on_raw=price)
-    except Exception as exc:
-        # Tokens already paid for still count toward the plan's cost.
-        exc.spent = cost  # type: ignore[attr-defined]
-        raise
-    return answer, cost
+# --- the model ---
 
 
 def _cost(name: str, usage: dict[str, Any]) -> float:
@@ -625,52 +536,6 @@ def _plan_text(meals: list[PlannedMeal], facts: _Facts) -> str:
     )
 
 
-_DRAFT_TASK = (
-    "You are the planner. Choose the meals: the plan that does best across "
-    "all the priorities, weighted by their order (the first matters most). "
-    "For each meal, one sentence on why it works. Then 2-3 sentences of "
-    "reasoning on how the plan balances the priorities. Leave decisions and "
-    "trade_offs empty for now."
-)
-
-
-def _check_task(pid: str, rank: int, draft: DebateTurn, facts: _Facts) -> str:
-    return (
-        "A planner has drafted the plan below. You check it for one "
-        f"priority: \"{_label(pid)}\" (their number {rank}).\n\n"
-        f"The draft:\n{_plan_text(draft.meals, facts)}\n\n"
-        f"The planner's reasoning: {draft.argument}\n\n"
-        "Look at the draft only through your priority: where does it do worse "
-        f"on it than it could? Suggest at most {_SWAPS} swaps that would "
-        "clearly help, each naming a slot and the candidate id to put there. "
-        "Use the facts and put numbers on the gain (dollars, minutes, "
-        "ingredients shared, pantry items used). Don't suggest a swap that "
-        "costs a higher-ranked priority more than it gains. If the draft "
-        "already does well on your priority, say so and suggest no swaps."
-    )
-
-
-def _final_task(draft: DebateTurn, checks: list[DebateTurn], facts: _Facts) -> str:
-    notes = "\n\n".join(
-        f"Checker for \"{c.priority}\" (their number {c.rank}): {c.argument}\n"
-        + ("\n".join(f"- {s}" for s in c.swaps) if c.swaps else "- No swaps.")
-        for c in checks
-    )
-    return (
-        f"You are the planner. Your draft:\n{_plan_text(draft.meals, facts)}\n\n"
-        f"Your reasoning: {draft.argument}\n\n"
-        "Checkers each looked at the draft through one priority:\n\n"
-        f"{notes}\n\n"
-        "Decide on each suggested swap: take it when it makes the plan better "
-        "overall, weighing the priorities by their order; otherwise keep your "
-        "meal. You may make other changes the checks point to. Write the "
-        "final plan, one sentence per meal on why it works. Then the "
-        "decisions: one line per suggested swap saying whether you took it "
-        "and why. Then reasoning: a 2-3 sentence summary of the final plan. "
-        "Then its main trade-offs."
-    )
-
-
 # --- running it ---
 
 
@@ -678,19 +543,11 @@ class _Job:
     def __init__(self, user_id: str, debate: MealDebate) -> None:
         self.user_id = user_id
         self.debate = debate
-        self.spent = 0.0  # dollars so far, failed calls included (lock held)
+        self.spent = 0.0  # dollars so far (lock held)
 
-    def ask(self, prefix: str, task: str, schema: type[BaseModel], *, planner: bool) -> Any:
-        """_ask, adding what it cost to the plan's total, even if it fails."""
-        try:
-            answer, cost = _ask(self.user_id, prefix, task, schema, planner=planner)
-        except Exception as exc:
-            with _lock:
-                self.spent += getattr(exc, "spent", 0.0)
-            raise
+    def add_cost(self, dollars: float) -> None:
         with _lock:
-            self.spent += cost
-        return answer
+            self.spent += dollars
 
     def cost(self) -> float:
         with _lock:
@@ -737,74 +594,196 @@ def get(user_id: str, debate_id: str) -> MealDebate | None:
         return job.debate if job and job.user_id == user_id else None
 
 
-def _plan_until_valid(
-    job: _Job, prefix: str, task: str, facts: _Facts
-) -> tuple[_PlannerAnswer, list[PlannedMeal]]:
-    """Ask the planner; one retry with the problems listed; then fill gaps."""
-    answer = job.ask(prefix, task, _PlannerAnswer, planner=True)
-    meals, problems = _check(answer.meals, facts)
-    if problems:
-        answer = job.ask(
-            prefix,
-            task + "\n\nYour last plan had problems:\n- " + "\n- ".join(problems)
-            + "\nFix them.",
-            _PlannerAnswer, planner=True,
-        )
-        meals, problems = _check(answer.meals, facts)
-        if problems:
-            meals = _fill_gaps(meals, facts)
-    return answer, meals
+# --- the planner agent ---
+
+_TASK = (
+    "You are the planner. Plan the meals with your tools:\n"
+    "1. set_plan with your best first plan, weighing the priorities by "
+    "their order (the total weighs them 3, 2 and 1).\n"
+    "2. Improve it: find_swaps on the priorities where it scores lowest, "
+    "then swap_meal for the changes worth making. A change that lowers "
+    "the total is worth it only for something the scores can't see (a "
+    "dish that won't reheat, the same meat twice in a row). Use "
+    "recipe_details when a recipe's facts matter.\n"
+    "3. finish when no change would clearly help, with a short summary "
+    "and the main trade-offs.\n"
+    "Every result shows the plan's scores: trust them rather than working "
+    f"numbers out yourself. You have at most {MAX_TURNS} replies, so "
+    "don't check what you already know."
+)
+_NUDGE = "Use your tools. Call finish when the plan is ready."
 
 
-def _checks(job: _Job, prefix: str, draft: DebateTurn, facts: _Facts) -> list[DebateTurn]:
-    """Every priority's checker, at the same time."""
+def _planner_model(user_id: str) -> tuple[Any, str | None]:
+    """The user's own model with the planner's tools, and the Claude model's
+    name (for its price), or None for other providers. Tests replace this."""
+    from app.modules.settings.store import get_store
+    from app.modules.shared.llm import build_chat_model
+    from app.modules.shop import model_call
 
-    def check(rank_pid: tuple[int, str]) -> DebateTurn:
-        rank, pid = rank_pid
-        found = job.ask(prefix, _check_task(pid, rank, draft, facts), _Check, planner=False)
-        swaps = [_swap_text(s, draft.meals, facts) for s in found.swaps[:_SWAPS]]
-        return DebateTurn(
-            role="checker", priority=_label(pid), rank=rank,
-            argument=found.verdict.strip(), swaps=[s for s in swaps if s],
-        )
+    settings = get_store().get(user_id)
+    provider = settings.provider_for("shop_agent")
+    tools = list(PLANNER_TOOLS.values())
+    if provider == "anthropic":
+        name = config.MEAL_PLANNER_CLAUDE_MODEL
+        model = model_call.claude(user_id, name, config.MEAL_PLANNER_CLAUDE_EFFORT)
+        return model.bind_tools(tools), name
+    model = build_chat_model(
+        provider,
+        openai_api_key=settings.openai_api_key,
+        ollama_model=settings.ollama_model,
+        temperature=0,
+    )
+    return model.bind_tools(tools), None
 
-    ranked = list(enumerate(facts.req.priorities, 1))
-    with ThreadPoolExecutor(max_workers=len(ranked)) as pool:
-        # Every checker finishes (and its cost is counted) before a failure
-        # is raised.
-        futures = [pool.submit(check, r) for r in ranked]
-    return [f.result() for f in futures]
+
+def _said(reply: Any) -> str:
+    """The text the model wrote alongside its tool calls."""
+    content = reply.content
+    if isinstance(content, str):
+        return content.strip()
+    return " ".join(
+        b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text"
+    ).strip()
+
+
+def _step_text(name: str, args: dict[str, Any], result: dict[str, Any], facts: _Facts) -> str:
+    """What one tool call did, for the page."""
+    if "error" in result:
+        return f"{name}: {result['error']}"
+    if name == "set_plan":
+        total = (result.get("score") or {}).get("total")
+        problems = result.get("problems") or []
+        return "Wrote a plan" + (f" (score {total})" if total is not None else "") + (
+            f" with {len(problems)} problem{'s' if len(problems) != 1 else ''} to fix"
+            if problems else "")
+    if name == "swap_meal":
+        where = f"{facts.day_label(args.get('day', 0))} {args.get('meal', '')}"
+        c = facts.ids.get(str(args.get("recipe", "")).casefold())
+        what = c.title if c else str(args.get("recipe"))
+        if args.get("leftovers_from_day"):
+            what += f" (leftovers from day {args['leftovers_from_day']})"
+        if not result.get("changed"):
+            return f"Tried {what} for {where}, but: " + "; ".join(result.get("problems", []))
+        change = result.get("total_change")
+        sign = f" (total {change:+.1f})" if isinstance(change, (int, float)) else ""
+        return f"{where}: {what}{sign}. {args.get('why', '')}".strip()
+    if name == "find_swaps":
+        if result.get("note"):
+            return result["note"]
+        swaps = result.get("swaps") or []
+        return f"Asked code for swaps on {result.get('priority')}: " + (
+            "; ".join(
+                f"{s['title']} for {s['replaces']} (+{s['gain']}"
+                + (f", total {s['total_change']:+.1f}" if s.get("total_change") is not None else "")
+                + ")"
+                for s in swaps
+            ) or "none would help")
+    if name == "recipe_details":
+        return "Looked at " + str(result.get("facts", "")).split(" | ")[0]
+    if name == "finish":
+        return "Finished." if result.get("finished") else "Tried to finish, but the plan has problems."
+    return name
+
+
+def _ask_model(job: _Job, model: Any, name: str | None, messages: list[Any], seconds: float) -> Any:
+    """One reply, with one retry; a missing key isn't retried."""
+    from app.modules.shop.agent import invoke_within
+
+    last: Exception | None = None
+    for _attempt in range(2):
+        try:
+            reply = invoke_within(model, messages, seconds)
+        except Exception as exc:
+            last = exc
+            if isinstance(exc, (ValueError, TimeoutError)):
+                raise
+            continue
+        if name:
+            usage = (getattr(reply, "response_metadata", None) or {}).get("usage") or {}
+            job.add_cost(_cost(name, usage))
+        return reply
+    assert last is not None
+    raise last
 
 
 def _run(job: _Job, facts: _Facts) -> None:
+    from langchain_core.messages import HumanMessage, ToolMessage
+
+    bench = _Bench(facts)
+    steps: list[AgentStep] = []
     try:
         if not facts.slots or not any(facts.short.candidates.values()):
             raise ValueError("There are no recipes to plan with. Check the shortlist's notes.")
         if "calendar" in facts.req.priorities:
             _update(job, stage="Reading your calendar…")
             _calendar(job.user_id, facts)
-        prefix = _prefix(facts)
-
+        model, name = _planner_model(job.user_id)
+        # The facts are the same on every turn: cached after the first.
+        first: dict[str, Any] = {"type": "text", "text": _prefix(facts)}
+        if name:
+            first["cache_control"] = {"type": "ephemeral"}
+        messages: list[Any] = [HumanMessage(content=[first, {"type": "text", "text": _TASK}])]
+        started = time.monotonic()
         _update(job, stage="The planner is drafting the meals…")
-        answer, meals = _plan_until_valid(job, prefix, _DRAFT_TASK, facts)
-        draft = DebateTurn(role="planner", argument=answer.reasoning.strip(), meals=meals)
-        _update(job, turns=[draft], cost=job.cost(),
-                stage="Checking the draft against each priority…")
+        for _turn in range(MAX_TURNS):
+            left = MAX_SECONDS - (time.monotonic() - started)
+            if left <= 0:
+                break
+            reply = _ask_model(job, model, name, messages, left)
+            messages.append(reply)
+            thought = _said(reply)
+            calls = list(reply.tool_calls or [])
+            # Every call must get a reply, or the provider rejects the history.
+            for bad in reply.invalid_tool_calls or []:
+                messages.append(ToolMessage(
+                    json.dumps({"error": "That call wasn't valid JSON. Try again."}),
+                    tool_call_id=bad.get("id") or "invalid",
+                ))
+            if not calls:
+                messages.append(HumanMessage(content=_NUDGE))
+                continue
+            for call in calls:
+                try:
+                    result = bench.run(call["name"], call.get("args") or {})
+                except ValidationError as exc:
+                    result = {"error": "Those arguments don't fit the tool: "
+                              + "; ".join(e["msg"] for e in exc.errors()[:3])}
+                messages.append(ToolMessage(json.dumps(result), tool_call_id=call["id"]))
+                steps.append(AgentStep(
+                    tool=call["name"], thought=thought,
+                    text=_step_text(call["name"], call.get("args") or {}, result, facts),
+                ))
+                thought = ""  # shown once, with the first call it led to
+            _update(
+                job, steps=list(steps), cost=job.cost(),
+                score=bench.score() if bench.plan else None, draft_score=bench.draft,
+                stage="The planner is checking swaps…" if bench.plan else "",
+            )
+            if bench.finished:
+                break
 
-        checks = _checks(job, prefix, draft, facts)
-        _update(job, turns=[draft, *checks], cost=job.cost(),
-                stage="The planner is weighing the suggestions…")
-
-        final, plan = _plan_until_valid(job, prefix, _final_task(draft, checks, facts), facts)
+        plan = bench.plan
+        notes = facts.notes
+        if bench.finished is None:
+            notes.append(
+                "The planner ran out of steps, so this is its last working plan"
+                + (" with the gaps filled in by the app." if bench.problems else ".")
+            )
+            if bench.problems:
+                plan = _fill_gaps(plan, facts)
+        final = meal_plan.score_plan(plan, facts.short, facts.req.priorities)
         _update(
-            job, status="done", stage="", plan=batches(plan, facts),
-            summary=final.reasoning.strip(),
-            trade_offs=[t.strip() for t in final.trade_offs if t.strip()],
-            decisions=[d.strip() for d in final.decisions if d.strip()],
-            notes=facts.notes, cost=job.cost(),
+            job, status="done", stage="", plan=batches(plan, facts), steps=steps,
+            summary=bench.finished.summary.strip() if bench.finished else "",
+            trade_offs=[x.strip() for x in (bench.finished.trade_offs if bench.finished else [])
+                        if x.strip()],
+            draft_score=bench.draft, score=final, notes=notes, cost=job.cost(),
         )
     except Exception as exc:
         logger.warning("meal plan failed", exc_info=True)
         message = str(exc) if isinstance(exc, ValueError) else "Planning stopped unexpectedly."
+        if isinstance(exc, TimeoutError):
+            message = "The planner took too long. Try again."
         _update(job, status="failed", stage="", error=message, notes=facts.notes,
-                cost=job.cost())
+                steps=steps, cost=job.cost())

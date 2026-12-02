@@ -317,7 +317,7 @@ def model_for(settings: UserSettings) -> Any:
     return model.bind_tools(list(TOOLS.values()))
 
 
-def _invoke_within(model: Any, messages: list[AnyMessage], seconds: float) -> AIMessage:
+def invoke_within(model: Any, messages: list[AnyMessage], seconds: float) -> AIMessage:
     """Call the model, giving up at the deadline even if the provider hangs."""
     box: queue.Queue[tuple[bool, Any]] = queue.Queue(maxsize=1)
 
@@ -515,7 +515,7 @@ def build_agent(model: Any, ctx: ShopContext, checkpointer: Any) -> Any:
             return {"outcome": _stopped("needs_choice", _STOPPED, ctx, state["seen"], need)}
         prompt = [SystemMessage(SYSTEM_PROMPT), *state["messages"]]
         try:
-            reply = _invoke_within(model, prompt, left)
+            reply = invoke_within(model, prompt, left)
         except TimeoutError:
             return {"outcome": _stopped("needs_choice", _STOPPED, ctx, state["seen"], need)}
         except Exception as exc:  # noqa: BLE001 — provider errors vary by SDK

@@ -1,4 +1,4 @@
-"""Choose recipes, step 2: the debate (models faked)."""
+"""Choose recipes, step 2: the planner agent (model faked)."""
 
 from __future__ import annotations
 
@@ -128,38 +128,37 @@ def test_batches_cover_leftovers():
     assert any("don't say how many they serve" in n for n in facts.notes)
 
 
-class FakeModel:
-    """The planner drafts, then gives `finals` in turn; checkers suggest a swap."""
+class FakeAgent:
+    """Replies from a script, one entry per turn: a list of (tool, args)
+    calls, plain text, or an exception. Past the end it tries to finish."""
 
-    def __init__(self, finals, draft=None):
-        self.finals = list(finals)
-        self.draft = draft or [
-            _meal(1, "breakfast", "b1"), _meal(1, "dinner", "d1"),
-            _meal(2, "dinner", "d2"), _meal(3, "dinner", "d3"),
-        ]
-        self.calls = []
-        self.lock = threading.Lock()
+    def __init__(self, script):
+        self.script = list(script)
+        self.seen = []
 
-    def __call__(self, user_id, prefix, task, schema, *, planner):
-        from app.modules.shop.meal_debate import _Check, _PlannerAnswer, _Swap
+    def invoke(self, messages):
+        from langchain_core.messages import AIMessage
 
-        with self.lock:
-            self.calls.append((planner, prefix, task))
-        if schema is _PlannerAnswer and "Your draft:" not in task:
-            assert planner
-            return _PlannerAnswer(meals=self.draft, reasoning="Balanced."), 0.03
-        if schema is _Check:
-            assert not planner
-            return _Check(verdict="Could be better.", swaps=[
-                _Swap(day=3, meal="dinner", recipe="d1", leftovers_from_day=1,
-                      reason="One less recipe to cook."),
-                _Swap(day=9, meal="dinner", recipe="d1", reason="Not a slot."),
-            ]), 0.001
-        assert schema is _PlannerAnswer and planner
-        with self.lock:
-            meals = self.finals.pop(0)
-        return _PlannerAnswer(meals=meals, decisions=["Took the leftovers swap."],
-                              reasoning="A good week.", trade_offs=["Less variety."]), 0.004
+        self.seen.append(list(messages))
+        step = self.script.pop(0) if self.script else [("finish", {"summary": "Done."})]
+        if isinstance(step, Exception):
+            raise step
+        usage = {"input_tokens": 1000, "output_tokens": 100}
+        if isinstance(step, str):
+            return AIMessage(content=step, response_metadata={"usage": usage})
+        calls = [{"name": n, "args": a, "id": f"call{len(self.seen)}-{i}", "type": "tool_call"}
+                 for i, (n, a) in enumerate(step)]
+        return AIMessage(content="Let me see.", tool_calls=calls,
+                         response_metadata={"usage": usage})
+
+
+def _plan(*meals):
+    return ("set_plan", {"meals": [m.model_dump() for m in meals]})
+
+
+# The shortlist sorts by title: d1 Chicken Picatta, d2 Shepherds Pie, d3 Taco Soup.
+FULL = _plan(_meal(1, "breakfast", "b1"), _meal(1, "dinner", "d2"),
+             _meal(2, "dinner", "d1"), _meal(3, "dinner", "d3"))
 
 
 @pytest.fixture()
@@ -184,85 +183,94 @@ def _shortlist_id(app, body=BODY):
     return res.json()["shortlist_id"]
 
 
-def _run(app, fake, monkeypatch):
+def _run(app, fake, monkeypatch, name=None):
     from app.modules.shop import meal_debate
 
-    monkeypatch.setattr(meal_debate, "_ask", fake)
+    monkeypatch.setattr(meal_debate, "_planner_model", lambda _uid: (fake, name))
     started = app.post("/api/shop/plan/debate",
                        json={"shortlist_id": _shortlist_id(app)}, headers=ME)
     assert started.status_code == 200, started.text
     return app.get(f"/api/shop/plan/debate/{started.json()['debate_id']}", headers=ME).json()
 
 
-def test_planner_drafts_checkers_suggest_planner_decides(app, monkeypatch):
-    fake = FakeModel([[
-        _meal(1, "breakfast", "b1"), _meal(1, "dinner", "d2"),
-        _meal(2, "dinner", "d1"), _meal(3, "dinner", "d2", left=1),
-    ]])
+def test_the_agent_plans_with_its_tools(app, monkeypatch):
+    fake = FakeAgent([
+        [FULL],
+        [("find_swaps", {"priority": "2"}), ("recipe_details", {"recipe": "d1"})],
+        [("swap_meal", {"day": 3, "meal": "dinner", "recipe": "d2", "leftovers_from_day": 1,
+                        "why": "One less recipe to cook."})],
+        [("finish", {"summary": "A good week.", "trade_offs": ["Less variety."]})],
+    ])
     debate = _run(app, fake, monkeypatch)
-
     assert debate["status"] == "done", debate
-    draft, *checks = debate["turns"]
-    assert draft["role"] == "planner" and draft["argument"] == "Balanced."
-    assert [m["title"] for m in draft["meals"]] == [
-        "Pancakes", "Chicken Picatta", "Shepherds Pie", "Taco Soup"]
-    assert [(c["role"], c["rank"], c["priority"]) for c in checks] == [
-        ("checker", 1, "Variety (no repeated protein or cuisine)"),
-        ("checker", 2, "Quick to make"),
-        ("checker", 3, "Use ingredients I already have"),
-    ]
-    # The swap is described against the draft; the bad slot is dropped.
-    assert checks[0]["swaps"] == [
-        "Day 3 dinner: Taco Soup → Chicken Picatta (leftovers from day 1). "
-        "One less recipe to cook."]
-
+    assert [s["tool"] for s in debate["steps"]] == [
+        "set_plan", "find_swaps", "recipe_details", "swap_meal", "finish"]
+    assert debate["steps"][0]["thought"] == "Let me see."
+    assert debate["steps"][2]["text"] == "Looked at Chicken Picatta"
+    assert debate["steps"][3]["text"].startswith(
+        "Day 3 dinner: Shepherds Pie (leftovers from day 1)")
     plan = {(p["day"], p["meal"]): p for p in debate["plan"]}
-    assert plan[(1, "dinner")]["title"] == "Shepherds Pie"
-    assert plan[(1, "dinner")]["batches"] == 1.0  # 4 eaters of a 6-serving recipe
     assert plan[(3, "dinner")]["leftovers_from_day"] == 1
-    assert debate["decisions"] == ["Took the leftovers swap."]
-    assert debate["summary"] == "A good week."
-    assert debate["cost"] == pytest.approx(0.03 + 3 * 0.001 + 0.004)
+    assert plan[(1, "dinner")]["batches"] == 1.0  # 4 eaters of a 6-serving recipe
+    assert debate["summary"] == "A good week." and debate["trade_offs"] == ["Less variety."]
+    # The first plan and the final one are both scored by code.
+    assert debate["draft_score"]["total"] is not None
+    assert [p["id"] for p in debate["score"]["priorities"]] == ["variety", "quick", "pantry"]
+    assert [p["weight"] for p in debate["score"]["priorities"]] == [3, 2, 1]
 
-    # Every call starts with the same priorities and facts (cacheable).
-    prefixes = {prefix for _, prefix, _ in fake.calls}
-    assert len(prefixes) == 1
-    prefix = prefixes.pop()
-    assert "1. Variety (no repeated protein or cuisine):" in prefix
-    assert "3. Use ingredients I already have:" in prefix
-    assert "eaten again once" in prefix
-    assert "d1 | Chicken Picatta" in prefix
-    # Checkers see the draft with ids (the shortlist sorts by title here);
-    # the planner sees every checker.
-    check_tasks = [t for planner, _, t in fake.calls if not planner]
-    assert all("Day 1 dinner: d1 Chicken Picatta" in t for t in check_tasks)
-    final_task = [t for planner, _, t in fake.calls if planner][-1]
-    assert 'Checker for "Use ingredients I already have" (their number 3)' in final_task
+    # The facts and the task open every turn; every tool call got a reply.
+    first = fake.seen[0][0].content
+    assert "1. Variety (no repeated protein or cuisine):" in first[0]["text"]
+    assert "d1 | Chicken Picatta" in first[0]["text"]
+    assert "set_plan" in first[1]["text"]
+    assert "cache_control" not in first[0]  # not Claude: nothing to cache
+    last = fake.seen[-1]
+    assert [m.type for m in last[-2:]] == ["ai", "tool"]
 
-    # Someone else can't read it.
     other = app.get(f"/api/shop/plan/debate/{debate['debate_id']}", headers=OTHER)
     assert other.status_code == 404
 
 
-def test_planner_gets_one_retry_then_gaps_are_filled(app, monkeypatch):
-    half = [_meal(1, "breakfast", "b1"), _meal(1, "dinner", "d1")]
-    fake = FakeModel([half, half])
+def test_finish_waits_for_a_valid_plan_and_steps_run_out(app, monkeypatch):
+    from app.modules.shop import meal_debate
+
+    monkeypatch.setattr(meal_debate, "MAX_TURNS", 4)
+    half = _plan(_meal(1, "breakfast", "b1"), _meal(1, "dinner", "d1"))
+    fake = FakeAgent([[half], [("finish", {"summary": "Done."})], "I think it's fine.",
+                      [("finish", {"summary": "Done."})]])
     debate = _run(app, fake, monkeypatch)
     assert debate["status"] == "done"
-    retry = [t for planner, _, t in fake.calls if planner][-1]
-    assert "Your last plan had problems" in retry and "Not filled" in retry
+    assert [s["text"] for s in debate["steps"]][1] == (
+        "Tried to finish, but the plan has problems.")
+    # Text alone gets a nudge to use the tools.
+    assert fake.seen[3][-1].content == meal_debate._NUDGE
     titles = [p["title"] for p in debate["plan"]]
     assert len(titles) == 4 and len(set(titles[1:])) == 3
     assert "Filled in by the app" in debate["plan"][2]["why"]
+    assert any("ran out of steps" in n for n in debate["notes"])
+
+
+def test_bad_tool_arguments_are_sent_back(app, monkeypatch):
+    fake = FakeAgent([[("swap_meal", {"day": "soon"})], [FULL],
+                      [("finish", {"summary": "Done."})]])
+    debate = _run(app, fake, monkeypatch)
+    assert debate["status"] == "done"
+    assert "don't fit the tool" in debate["steps"][0]["text"]
+    assert "don't fit the tool" in fake.seen[1][-1].content
 
 
 def test_failures_are_reported(app, monkeypatch):
-    def broken(*_a, **_k):
-        raise RuntimeError("boom")
-
-    debate = _run(app, broken, monkeypatch)
+    debate = _run(app, FakeAgent([RuntimeError("boom"), RuntimeError("boom")]), monkeypatch)
     assert debate["status"] == "failed"
     assert debate["error"] == "Planning stopped unexpectedly."
+
+
+def test_cost_adds_up_every_reply_and_the_facts_are_cached(app, monkeypatch):
+    fake = FakeAgent([[FULL], [("finish", {"summary": "Done."})]])
+    debate = _run(app, fake, monkeypatch, name="claude-sonnet-5-5")
+    # Two replies, each 1k in at $2/M and 100 out at $10/M.
+    assert debate["cost"] == pytest.approx(2 * (0.002 + 0.001))
+    assert fake.seen[0][0].content[0]["cache_control"] == {"type": "ephemeral"}
 
 
 def test_cost_counts_cached_tokens_at_the_cache_price():
@@ -281,17 +289,14 @@ def test_plans_from_the_shortlist_that_was_shown(app, monkeypatch):
     from app.modules.recipes.store import get_recipe_store
     from app.modules.shop import meal_debate
 
-    fake = FakeModel([[
-        _meal(1, "breakfast", "b1"), _meal(1, "dinner", "d1"),
-        _meal(2, "dinner", "d2"), _meal(3, "dinner", "d3"),
-    ]])
-    monkeypatch.setattr(meal_debate, "_ask", fake)
+    fake = FakeAgent([[FULL], [("finish", {"summary": "Done."})]])
+    monkeypatch.setattr(meal_debate, "_planner_model", lambda _uid: (fake, None))
     shown = _shortlist_id(app)
     # A recipe added after the shortlist was shown isn't planned with.
     get_recipe_store().put(_recipe("Beef Stew", ["beef"], total_time_minutes=60, servings=4))
     started = app.post("/api/shop/plan/debate", json={"shortlist_id": shown}, headers=ME)
     assert started.status_code == 200, started.text
-    prefix = fake.calls[0][1]
+    prefix = fake.seen[0][0].content[0]["text"]
     assert "Shepherds Pie" in prefix and "Beef Stew" not in prefix
 
 
@@ -330,32 +335,11 @@ def test_one_plan_at_a_time_per_person(app, monkeypatch):
     assert res.status_code == 200
 
     # Once the first plan finishes, a new one can start.
-    monkeypatch.setattr(meal_debate, "_ask", FakeModel([[]]))
+    monkeypatch.setattr(meal_debate, "_planner_model",
+                        lambda _uid: (FakeAgent([[FULL]]), None))
     held[0]()
     assert app.post("/api/shop/plan/debate", json={"shortlist_id": shown},
                     headers=ME).status_code == 200
-
-
-def test_cost_is_kept_when_planning_fails(app, monkeypatch):
-    from app.modules.shop.meal_debate import _Check, _PlannerAnswer
-
-    draft = [_meal(1, "breakfast", "b1"), _meal(1, "dinner", "d1"),
-             _meal(2, "dinner", "d2"), _meal(3, "dinner", "d3")]
-
-    def flaky(_uid, _prefix, task, schema, *, planner):
-        if schema is _PlannerAnswer:
-            return _PlannerAnswer(meals=draft, reasoning="Draft."), 0.03
-        assert schema is _Check
-        if "Quick to make" in task:
-            err = RuntimeError("model down")
-            err.spent = 0.002  # a failed attempt that was still billed
-            raise err
-        return _Check(verdict="Fine.", swaps=[]), 0.001
-
-    debate = _run(app, flaky, monkeypatch)
-    assert debate["status"] == "failed"
-    # Draft + the two checkers that answered + the failed attempt.
-    assert debate["cost"] == pytest.approx(0.03 + 2 * 0.001 + 0.002)
 
 
 # --- the planner agent's tools (no model) ---

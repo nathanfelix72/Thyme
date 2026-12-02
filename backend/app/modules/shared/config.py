@@ -85,9 +85,6 @@ MEAL_PLANNER_CLAUDE_MODEL = (
 MEAL_PLANNER_CLAUDE_EFFORT = (
     os.getenv("MEAL_PLANNER_CLAUDE_EFFORT", "").strip() or "medium"
 )
-MEAL_CHECKER_CLAUDE_MODEL = (
-    os.getenv("MEAL_CHECKER_CLAUDE_MODEL", "").strip() or "claude-haiku-5-5"
-)
 KROGER_REDIRECT_URI = (
     os.getenv("KROGER_REDIRECT_URI", "").strip() or f"{FRONTEND_ORIGIN}/profile"
 )

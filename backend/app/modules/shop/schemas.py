@@ -333,15 +333,12 @@ class PlannedMeal(BaseModel):
     why: str = ""
 
 
-class DebateTurn(BaseModel):
-    """One step of planning: the planner's draft, or one checker's notes."""
+class AgentStep(BaseModel):
+    """One tool call the planner agent made."""
 
-    role: Literal["planner", "checker"]
-    priority: str = ""  # the checker's priority label
-    rank: int = 0  # the checker's priority's place in the person's order
-    argument: str  # the planner's reasoning, or the checker's verdict
-    meals: list[PlannedMeal] = Field(default_factory=list)  # the draft
-    swaps: list[str] = Field(default_factory=list)  # a checker's suggestions
+    tool: str
+    text: str  # what it did, in words
+    thought: str = ""  # what the planner said before it, if anything
 
 
 class MealDebate(BaseModel):
@@ -349,11 +346,12 @@ class MealDebate(BaseModel):
     status: Literal["running", "done", "failed"] = "running"
     stage: str = ""  # what is happening now, for the page
     error: str | None = None
-    turns: list[DebateTurn] = Field(default_factory=list)
+    steps: list[AgentStep] = Field(default_factory=list)
     plan: list[PlannedMeal] = Field(default_factory=list)
     summary: str = ""
     trade_offs: list[str] = Field(default_factory=list)
-    # The planner's answer to each suggested swap: taken or not, and why.
-    decisions: list[str] = Field(default_factory=list)
+    # The planner's first plan and the final one, scored by code.
+    draft_score: PlanScore | None = None
+    score: PlanScore | None = None
     notes: list[str] = Field(default_factory=list)
     cost: float = 0.0  # dollars, estimated from the tokens used
