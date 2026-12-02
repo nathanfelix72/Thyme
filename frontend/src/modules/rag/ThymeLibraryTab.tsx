@@ -168,6 +168,7 @@ export function ThymeLibraryTab({
                   </div>
                   <button type="button" className="index-card-body" disabled={busy} onClick={() => onOpen(r.recipe_id)}>
                     <RecipeImage recipe={r} variant="thumb" />
+                    <span className="index-card-text">
                     <strong>{r.title}</strong>
                     <span className="index-card-meta">
                       {[
@@ -186,6 +187,7 @@ export function ThymeLibraryTab({
                     <RatingBadge rating={marks.ratingOf(r.recipe_id, "shared")} />
                     <KeywordBadges keywords={r.ingredient_keywords} limit={5} />
                     {r.preview ? <span className="index-card-preview">{r.preview}</span> : null}
+                    </span>
                   </button>
                 </li>
               ))}

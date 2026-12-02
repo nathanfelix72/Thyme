@@ -261,6 +261,7 @@ export function FindPage() {
                   {turn.hits.map((hit) => (
                     <button type="button" className="recommendation-card" key={hit.recipe.recipe_id} onClick={() => { setSelectedOwner(hit.recipe_owner ?? "me"); setStartInEdit(false); setSelected(hit.recipe); }}>
                       <RecipeImage recipe={hit.recipe} variant="thumb" />
+                      <span className="recommendation-text">
                       <span className="recipe-card-top"><strong>{hit.recipe.title}</strong><span className="source-badge source-local">{hit.origin === "web" ? "Web" : hit.recipe_owner === "shared" ? "Thyme library" : "Your library"}</span><RatingBadge rating={marks.ratingOf(hit.recipe.recipe_id, hit.recipe_owner ?? "me")} /></span>
                       <span className="recipe-meta">{hit.recipe.total_time_minutes ? `${hit.recipe.total_time_minutes} min` : "Time varies"}{hit.recipe.cuisine ? ` · ${hit.recipe.cuisine}` : ""}</span>
                       <KeywordBadges keywords={hit.recipe.ingredient_keywords} />
@@ -269,6 +270,7 @@ export function FindPage() {
                       ) : null}
                       <span className="recipe-preview">{previewText(hit.recipe)}</span>
                       <span className="recipe-reason">{hit.reason}</span>
+                      </span>
                     </button>
                   ))}
                 </div>

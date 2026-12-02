@@ -484,6 +484,7 @@ export function LibraryPage() {
                           onClick={() => openRecipe(r.recipe_id, isShared ? "shared" : "me")}
                         >
                           <RecipeImage recipe={r} variant="thumb" />
+                          <span className="index-card-text">
                           <strong>{r.title}</strong>
                           <span className="index-card-meta">
                             {isShared ? (
@@ -511,6 +512,7 @@ export function LibraryPage() {
                               {r.preview}
                             </span>
                           ) : null}
+                          </span>
                         </button>
                         {isShared ? null : (
                           <button

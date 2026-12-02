@@ -19,6 +19,14 @@
   --input-bg: rgba(255, 255, 255, 0.75);
   --panel-soft: rgba(255, 255, 255, 0.45);
   --btn-fg: #f5faf3;
+  /* Sticker placeholder illustrations (values from thyme-sticker-illustrations.json). */
+  --sticker-tile: #f2f7ee;
+  --sticker-blob: #d6e6cc;
+  --sticker-ff: #ffffff;
+  --sticker-fa: #c6d96a;
+  --sticker-fs: #2a4a30;
+  --sticker-st: #2a4a30;
+  --sticker-sw: 2.2;
 }
 
 [data-theme="dark"] {
@@ -37,11 +45,20 @@
   --input-bg: rgba(18, 24, 18, 0.72);
   --panel-soft: rgba(18, 24, 18, 0.55);
   --btn-fg: #121812;
+  --sticker-tile: #121812;
+  --sticker-blob: #22301f;
+  --sticker-ff: #2a3a2a;
+  --sticker-fa: #a9bb4c;
+  --sticker-fs: #d7e8cf;
+  --sticker-st: #d7e8cf;
+  --sticker-sw: 2.2;
 }
 
-/* These surfaces stay light in both themes, so their text must stay dark. */
+/* These surfaces stay light in both themes, so their text must stay dark.
+   (Their Sticker illustrations also use the light values, to match the surface they sit on.) */
 .inline-notice[class*="kind-"],
 .activity-status,
+.index-card,
 .recipe-drawer {
   color-scheme: light;
   --ink: #1c241c;
@@ -52,6 +69,13 @@
   --input-bg: rgba(255, 255, 255, 0.75);
   --panel-soft: rgba(255, 255, 255, 0.45);
   --btn-fg: #f5faf3;
+  --sticker-tile: #f2f7ee;
+  --sticker-blob: #d6e6cc;
+  --sticker-ff: #ffffff;
+  --sticker-fa: #c6d96a;
+  --sticker-fs: #2a4a30;
+  --sticker-st: #2a4a30;
+  --sticker-sw: 2.2;
   color: var(--ink);
 }
 
@@ -1311,7 +1335,8 @@ h1 {
 .chat-turn-user .chat-bubble { border-color: transparent; border-radius: 18px 18px 5px 18px; background: var(--leaf); color: var(--btn-fg); }
 .chat-recommendations { width: min(100%, 42rem); display: grid; gap: .6rem; }
 .recommendation-label { margin: 0; color: var(--muted); font-size: .77rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
-.recommendation-card { display: grid; gap: .35rem; width: 100%; padding: .9rem 1rem; border: 1px solid var(--line); border-radius: 14px; background: var(--panel-soft); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.recommendation-card { display: flex; align-items: flex-start; gap: .85rem; width: 100%; padding: .9rem 1rem; border: 1px solid var(--line); border-radius: 14px; background: var(--panel-soft); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.recommendation-text { display: grid; gap: .35rem; min-width: 0; flex: 1; }
 .recommendation-card:hover { border-color: var(--leaf); box-shadow: var(--shadow); }
 .recommendation-card .recipe-meta, .recommendation-card .recipe-preview { color: var(--muted); font-size: .82rem; }
 .chat-thinking { align-self: flex-start; color: var(--muted); font-size: .85rem; }
@@ -2881,14 +2906,20 @@ h1 {
   margin: 0;
   padding: 0.25rem 0 0;
   display: grid;
+  /* Horizontal cards (image on the left) read best at 320px or wider. */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
   gap: 0.75rem;
 }
 
 .index-card {
   position: relative;
   display: grid;
-  grid-template-columns: auto auto 1fr auto;
-  gap: 0.55rem 0.7rem;
+  /* checkbox | [image + text]; "Remove" sits under the text so the text keeps its width. */
+  grid-template-columns: auto 1fr;
+  grid-template-areas:
+    "check body"
+    "check delete";
+  gap: 0.35rem 0.7rem;
   align-items: start;
   padding: 0.95rem 1rem 1rem 1.15rem;
   border: 1px solid rgba(28, 36, 28, 0.14);
@@ -2946,7 +2977,8 @@ h1 {
 }
 
 .index-card-check {
-  margin-top: 0.35rem;
+  grid-area: check;
+  margin-top: 0.2rem;
   cursor: pointer;
 }
 
@@ -2957,8 +2989,10 @@ h1 {
 }
 
 .index-card-body {
-  display: grid;
-  gap: 0.25rem;
+  grid-area: body;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.85rem;
   width: 100%;
   padding: 0;
   border: none;
@@ -2967,6 +3001,13 @@ h1 {
   font: inherit;
   cursor: pointer;
   color: inherit;
+}
+
+.index-card-text {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0; /* let long titles wrap instead of widening the card */
+  flex: 1;
 }
 
 .index-card-body strong {
@@ -3002,7 +3043,9 @@ h1 {
 }
 
 .index-card-delete {
-  margin-top: 0.3rem;
+  grid-area: delete;
+  justify-self: start;
+  margin-top: 0;
   font-size: 0.82rem;
 }
 
@@ -3055,6 +3098,7 @@ h1 {
   .index-card-tab {
     right: 0.7rem;
   }
+
 }
 
 .user-table-wrap {
@@ -4289,28 +4333,30 @@ h1 {
   padding-left: 1.2rem;
 }
 
-/* ---- recipe pictures: photos + placeholders ---- */
-.recipe-image { position: relative; width: 100%; overflow: hidden; border-radius: 10px; background: var(--panel-soft); }
-.recipe-image-thumb { aspect-ratio: 4 / 3; margin-bottom: 0.55rem; }
-.recipe-image-hero { aspect-ratio: 16 / 9; border-radius: 14px; }
+/* ---- recipe pictures: photos + Sticker placeholders ---- */
+.recipe-image { position: relative; overflow: hidden; background: var(--panel-soft); }
+.recipe-image.is-placeholder { background: var(--sticker-tile); }
 .recipe-image img, .recipe-image .recipe-image-ph { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .recipe-image img { object-fit: cover; }
-.index-card-body .recipe-image-thumb, .recommendation-card .recipe-image-thumb { max-height: 9rem; }
 
-/* Placeholder colors follow the theme (light/dark) through the variables used by the logo. */
-.recipe-image-ph { --ph-bg: var(--wash-c); --ph-ink: var(--leaf-deep); --ph-accent: var(--citrus); --ph-leaf: var(--leaf); --ph-paper: #f7fbf4; }
-.recipe-image-ph .ph-bg { fill: var(--ph-bg); }
-.recipe-image-ph .ph-halo { fill: var(--ph-accent); opacity: 0.22; }
-.recipe-image-ph .ph-ink { fill: var(--ph-ink); }
-.recipe-image-ph .ph-accent { fill: var(--ph-accent); }
-.recipe-image-ph .ph-leaf { fill: var(--ph-leaf); }
-.recipe-image-ph .ph-paper { fill: var(--ph-paper); }
-.recipe-image-ph .ph-bg-fill { fill: var(--ph-bg); }
-.recipe-image-ph .ph-line, .recipe-image-ph .ph-line-ink { fill: none; stroke: var(--ph-ink); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
-.recipe-image-ph .ph-line-accent { fill: none; stroke: var(--ph-accent); stroke-width: 3.5; stroke-linecap: round; }
+/* Card thumbnail: a square on the LEFT of the card. */
+.recipe-image-thumb { flex: 0 0 auto; width: 5.75rem; height: 5.75rem; border-radius: 14px; }
+/* Drawer hero: large, at the top; the sticker sits centered on its tile. */
+.recipe-image-hero { width: 100%; aspect-ratio: 16 / 9; border-radius: 16px; }
+
+/* The Sticker illustrations read these five variables (the markup uses var(--ff) etc.). */
+.sticker { --ff: var(--sticker-ff); --fa: var(--sticker-fa); --fs: var(--sticker-fs); --st: var(--sticker-st); --sw: var(--sticker-sw); }
+.sticker .sticker-blob { fill: var(--sticker-blob); }
 
 .recipe-hero { display: grid; gap: 0.5rem; margin-bottom: 1rem; border-radius: 16px; }
 .recipe-hero.is-dragging { outline: 2px dashed var(--leaf-deep); outline-offset: 3px; }
 .recipe-hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.9rem; }
 .import-image-choice { display: grid; gap: 0.5rem; max-width: 16rem; margin-bottom: 1rem; }
 .import-image-choice .check-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; font-weight: 600; }
+
+/* Phones: the card image stays on the LEFT, just smaller. (Kept at the end of the file so it
+   comes after the base .recipe-image-thumb rule and wins on source order.) */
+@media (max-width: 720px) {
+  .recipe-image-thumb { width: 4rem; height: 4rem; border-radius: 11px; }
+  .index-card-body, .recommendation-card { gap: 0.65rem; }
+}

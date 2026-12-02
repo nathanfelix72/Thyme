@@ -87,11 +87,12 @@ export function RecipeImage({ recipe, variant }: { recipe: ImageSource; variant:
   }, [stored, nearScreen, src]);
 
   const shown = stored ? blobUrl : src;
+  const showPhoto = Boolean(shown && !failed);
   return (
-    <div ref={box} className={`recipe-image recipe-image-${variant}`}>
-      {shown && !failed ? (
+    <div ref={box} className={`recipe-image recipe-image-${variant}${showPhoto ? "" : " is-placeholder"}`}>
+      {showPhoto ? (
         <img
-          src={shown}
+          src={shown ?? undefined}
           alt={recipe.title}
           loading="lazy"
           decoding="async"
