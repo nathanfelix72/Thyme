@@ -47,6 +47,8 @@ class Section:
     name: str | None
     lines: list[DocLine] = field(default_factory=list)
     image_url: str | None = None  # the source's own picture link (JSON-LD `image`), never downloaded
+    # Set when a JSON Recipe is complete enough to skip the AI (see structured.py).
+    structured: Any = None
 
     @property
     def text(self) -> str:
@@ -300,6 +302,7 @@ def json_sections(data: bytes) -> list[Section]:
     Either way the result is just text for the normal pipeline: nothing is rewritten."""
     import json as jsonlib
 
+    from app.modules.recipes import structured
     from app.modules.recipes.web import _image_candidates, _usable_image, jsonld_to_text
 
     try:
@@ -317,7 +320,9 @@ def json_sections(data: bytes) -> list[Section]:
             if lines:
                 lines[0].bold = True  # the recipe name, like a heading
             image = next((u for u in (_usable_image(c, "") for c in _image_candidates(node.get("image"))) if u), None)
-            sections.append(Section(_squash(str(node.get("name") or "")) or None, lines, image))
+            sections.append(
+                Section(_squash(str(node.get("name") or "")) or None, lines, image, structured=structured.from_jsonld(node))
+            )
         return sections
 
     pretty = jsonlib.dumps(document, indent=2, ensure_ascii=False)

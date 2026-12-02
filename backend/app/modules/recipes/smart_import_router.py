@@ -32,6 +32,7 @@ class ItemOut(BaseModel):
     image_url: str | None = None  # the page's / JSON-LD's picture, as a link ("Use this image")
     dish_type: str | None = None  # the AI's pick, so the review can show the right placeholder sticker
     source_kind: str = "file"  # file | url | text
+    structured: bool = False  # "Structured recipe — no AI needed"
     warnings: list[str]
     selected: bool
     duplicate_kind: str | None = None
@@ -213,6 +214,7 @@ def job_status(
                 image_url=i.image_url,
                 dish_type=i.recipe.dish_type,
                 source_kind=i.source_kind,
+                structured=i.structured,
                 warnings=i.warnings,
                 selected=i.selected,
                 duplicate_kind=i.duplicate_kind,

@@ -4415,6 +4415,8 @@ h1 {
 .add-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; padding-left: 0.65rem; }
 .add-chip { padding: 0.15rem 0.6rem; border-radius: 10px; background: var(--line); font-size: 0.76rem; }
 .add-chip.is-dup { background: rgba(201, 154, 27, 0.25); }
+.add-chip.is-structured { background: rgba(63, 107, 69, 0.18); color: var(--leaf-deep); font-weight: 600; }
+[data-theme="dark"] .add-chip.is-structured { background: rgba(165, 200, 154, 0.2); }
 .add-preview { margin: 0.6rem 0 0; padding: 0.7rem; max-height: 16rem; overflow: auto; white-space: pre-wrap; border-radius: 10px; background: var(--input-bg); font-size: 0.82rem; }
 
 .add-problems summary { cursor: pointer; color: var(--muted); font-weight: 600; }

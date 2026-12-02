@@ -22,6 +22,7 @@ type Item = {
   ingredient_count: number;
   image_url: string | null;
   dish_type: string | null;
+  structured: boolean; // built straight from a schema.org Recipe, no AI
   source_kind: "file" | "url" | "text";
   warnings: string[];
   selected: boolean;
@@ -545,7 +546,7 @@ export function AddRecipes({ googleReturn, googleDetail }: { googleReturn?: stri
             {items.map((item) => {
               const edit = edits[item.id];
               if (!edit) return null;
-              const hasChips = Boolean(item.duplicate_kind) || item.warnings.length > 0;
+              const hasChips = item.structured || Boolean(item.duplicate_kind) || item.warnings.length > 0;
               return (
                 <li key={item.id} className={`add-review-item${edit.selected ? "" : " is-skipped"}`}>
                   <div className="add-review-row">
@@ -600,6 +601,11 @@ export function AddRecipes({ googleReturn, googleDetail }: { googleReturn?: stri
                       </div>
                       {hasChips ? (
                         <div className="add-chips">
+                          {item.structured ? (
+                            <span className="add-chip is-structured" title="This file already had the recipe laid out (name, ingredients, steps), so it was read directly.">
+                              Structured recipe — no AI needed
+                            </span>
+                          ) : null}
                           {item.duplicate_kind ? (
                             <span className="add-chip is-dup">
                               {item.duplicate_kind === "library"

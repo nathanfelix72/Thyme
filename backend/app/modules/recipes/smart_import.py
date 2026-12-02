@@ -262,6 +262,7 @@ class ImportItem:
     duplicate_of: str | None = None
     committed: bool = False
     source_kind: str = "file"
+    structured: bool = False  # built straight from a schema.org Recipe: no AI was used
 
     @property
     def title(self) -> str:
@@ -400,7 +401,7 @@ def mark_duplicates(items: list[ImportItem], library: list[Recipe]) -> None:
 
 def _parse_source(
     user_id: str, source: SourceFile, data: bytes, on_progress: Callable[[dict[str, Any]], None]
-) -> list[tuple[Recipe, str | None]]:
+) -> list[tuple[Recipe, str | None, bool]]:
     """One source -> [(recipe, source_doc)]. A source is a file, a web page or pasted text, and all
     three go through the same extraction pipeline; each spreadsheet sheet / JSON recipe is its own."""
     from app.modules.recipes.service import ingest_from_url, ingest_lines, ingest_pasted_text
@@ -420,19 +421,26 @@ def _parse_source(
             on_progress=on_progress,
             image_url=page.image_url,
         )
-        return [(recipe, None) for recipe in recipes]  # a web recipe's origin is its source_url
+        return [(recipe, None, False) for recipe in recipes]  # a web recipe's origin is its source_url
     if source.kind == "text":
         pasted = ingest_pasted_text(
             user_id, data.decode("utf-8", errors="replace"), source_doc=source.path, persist=False, on_progress=on_progress
         )
-        return [(recipe, source.path) for recipe in pasted]
+        return [(recipe, source.path, False) for recipe in pasted]
 
     sections = converters.convert_sections(source.path, data)
-    out: list[tuple[Recipe, str | None]] = []
+    out: list[tuple[Recipe, str | None, bool]] = []
     multi = len(sections) > 1
     stem, dot, ext = source.basename.rpartition(".")
     for section in sections:
         label = f"{source.path} [{section.name}]" if multi else source.path
+        if section.structured is not None:
+            # A complete schema.org Recipe: build it directly. No segmentation or field-extraction AI.
+            from app.modules.recipes import structured as structured_recipes
+
+            on_progress({"stage": "structured", "message": f"“{section.structured.name}” is a structured recipe: no AI needed"})
+            out.append((structured_recipes.build_recipe(user_id, section.structured, label), label, True))
+            continue
         hint = f"{stem} – {section.name}.{ext}" if multi and dot else source.basename
         recipes = ingest_lines(
             user_id,
@@ -444,7 +452,7 @@ def _parse_source(
         )
         if section.image_url:  # e.g. JSON-LD "image": kept as a link
             recipes = [r.model_copy(update={"image_url": section.image_url}) for r in recipes]
-        out.extend((recipe, label) for recipe in recipes)
+        out.extend((recipe, label, False) for recipe in recipes)
     return out
 
 
@@ -458,7 +466,7 @@ def _run(job: Job, sources: list[SourceFile], store: RecipeStore | None) -> None
             job.current_file = source.path
             job.add_event({"stage": "file", "message": f"Reading {source.path} ({index + 1} of {len(sources)})…"})
             try:
-                for recipe, source_doc in _parse_source(job.user_id, source, source.load(), job.add_event):
+                for recipe, source_doc, is_structured in _parse_source(job.user_id, source, source.load(), job.add_event):
                     tags = list(dict.fromkeys([*source.tags, *recipe.tags]))[:24]
                     recipe = recipe.model_copy(update={"tags": tags, "source_doc": source_doc})
                     item = ImportItem(
@@ -468,6 +476,7 @@ def _run(job: Job, sources: list[SourceFile], store: RecipeStore | None) -> None
                         folder_tags=list(source.tags),
                         warnings=_warnings(recipe),
                         source_kind=source.kind,
+                        structured=is_structured,
                     )
                     job.items.append(item)
                 if not any(item.source_file == source.path for item in job.items):
