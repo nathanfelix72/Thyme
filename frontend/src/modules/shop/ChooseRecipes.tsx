@@ -125,7 +125,7 @@ function dayLabel(day: number, start: string): string {
     day: "numeric",
   });
 }
-const STAGES = ["Optimize", "Review", "Finish"];
+const STAGES = ["Read your week", "Plan", "Check and finish"];
 
 function mealName(meal: string): string {
   return meal[0].toUpperCase() + meal.slice(1);
@@ -903,7 +903,16 @@ function DebateView({
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
   if (debate.status === "running") {
-    const step = debate.steps.some((s) => s.tool === "optimize") ? 1 : 0;
+    // Only this run's steps: those since the latest request, if any.
+    const from = debate.steps.map((s) => s.tool).lastIndexOf("request");
+    const recent = debate.steps.slice(from + 1);
+    // Reading until it acts, planning until code has made a plan, then
+    // checking it.
+    const step = recent.some((s) => s.tool === "plan_with" || s.tool === "set_plan")
+      ? 2
+      : recent.length
+        ? 1
+        : 0;
     return (
       <div className="choose-progress" role="status">
         <ol>

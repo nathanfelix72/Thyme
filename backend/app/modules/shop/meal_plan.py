@@ -824,39 +824,78 @@ def best_swaps(
     return out[:limit]
 
 
+# How much the planner's "prefer these" counts: a plan cooking only
+# preferred recipes gains this many points on the 0-100 total. It comes
+# from the person's words, so it outweighs the scores: preferred recipes
+# are used where they can be, and the scores choose among them.
+PREFER_BONUS = 100.0
+
+
 def optimize(
     slots: list[tuple[int, str]],
     short: MealShortlist,
     priorities: list[str],
     rounds: int = 12,
     fixed: dict[tuple[int, str], str] | None = None,
+    *,
+    links: dict[tuple[int, str], tuple[int, str]] | None = None,
+    avoid: set[str] | frozenset[str] = frozenset(),
+    prefer: set[str] | frozenset[str] = frozenset(),
+    choose_from: dict[tuple[int, str], set[str]] | None = None,
 ) -> list[PlannedMeal]:
-    """The plan that scores best by code's measures, cooked fresh
-    (leftovers are left to the planner agent's judgment).
+    """The plan that scores best by code's measures, within the planner
+    agent's instructions.
 
     Fills each slot in turn with the recipe that raises the weighted total
     most, then improves it: each round makes the single best change, either
     another recipe in one meal or two meals trading places, until no change
     helps. A recipe is cooked twice only when a meal has fewer recipes than
-    slots. Meals in `fixed` ((day, meal) -> recipe id) are kept as they
-    are, and the rest is planned around them.
+    slots.
+
+    - `fixed`: (day, meal) -> recipe id, kept as is.
+    - `links`: (day, meal) -> the earlier (day, meal) it's leftovers of;
+      that meal isn't cooked, and the cooked one is made big enough.
+    - `avoid`: recipe ids never cooked; `prefer`: recipe ids worth
+      PREFER_BONUS more; `choose_from`: (day, meal) -> the only recipe ids
+      allowed there.
     """
     fixed = fixed or {}
+    links = links or {}
+    choose_from = choose_from or {}
     by_id = {c.recipe_id: c for found in short.candidates.values() for c in found}
+    cook_slots = [s for s in slots if s not in links]
+    order = {s: n for n, s in enumerate(slots)}
+
+    def options(day: int, kind: str) -> list[MealCandidate]:
+        only = choose_from.get((day, kind))
+        return [c for c in short.candidates.get(kind, [])
+                if c.recipe_id not in avoid and (only is None or c.recipe_id in only)]
+
+    def full(plan: list[PlannedMeal]) -> list[PlannedMeal]:
+        """The cooked meals and the leftover meals they feed."""
+        at = {(p.day, p.meal): p for p in plan}
+        out = list(plan)
+        for (day, kind), source in links.items():
+            if (src := at.get(source)) is not None:
+                out.append(PlannedMeal(day=day, meal=kind, recipe_id=src.recipe_id,
+                                       title=src.title, leftovers_from_day=src.day))
+        return sorted(out, key=lambda p: order.get((p.day, p.meal), 0))
 
     def total(plan: list[PlannedMeal]) -> float:
-        found = score_plan(plan, short, priorities).total
-        return found if found is not None else 0.0
+        found = score_plan(full(plan), short, priorities).total or 0.0
+        if prefer and plan:
+            found += PREFER_BONUS * sum(p.recipe_id in prefer for p in plan) / len(plan)
+        return found
 
     def meal(day: int, kind: str, c: MealCandidate) -> PlannedMeal:
         return PlannedMeal(day=day, meal=kind, recipe_id=c.recipe_id, title=c.title)
 
     plan: list[PlannedMeal] = []
-    for day, kind in slots:
+    for day, kind in cook_slots:
         if (day, kind) in fixed and fixed[(day, kind)] in by_id:
             plan.append(meal(day, kind, by_id[fixed[(day, kind)]]))
             continue
-        found = short.candidates.get(kind, [])
+        found = options(day, kind)
         if not found:
             continue
         used = {p.recipe_id for p in plan} | set(fixed.values())
@@ -872,8 +911,9 @@ def optimize(
         for n, p in enumerate(plan):
             if (p.day, p.meal) in fixed:
                 continue
-            room = len(short.candidates.get(p.meal, [])) >= sum(1 for q in plan if q.meal == p.meal)
-            for c in short.candidates.get(p.meal, []):
+            allowed = options(p.day, p.meal)
+            room = len(allowed) >= sum(1 for q in plan if q.meal == p.meal)
+            for c in allowed:
                 if c.recipe_id == p.recipe_id or (room and c.recipe_id in used):
                     continue
                 tried = [*plan[:n], meal(p.day, p.meal, c), *plan[n + 1:]]
@@ -884,6 +924,10 @@ def optimize(
                 if (q.meal != p.meal or q.recipe_id == p.recipe_id
                         or (q.day, q.meal) in fixed):
                     continue
+                # Both recipes must be allowed where they'd move to.
+                if (q.recipe_id not in {c.recipe_id for c in allowed}
+                        or p.recipe_id not in {c.recipe_id for c in options(q.day, q.meal)}):
+                    continue
                 tried = list(plan)
                 tried[n] = p.model_copy(update={"recipe_id": q.recipe_id, "title": q.title})
                 tried[m] = q.model_copy(update={"recipe_id": p.recipe_id, "title": p.title})
@@ -892,4 +936,4 @@ def optimize(
         if best_plan is None:
             break
         plan, now = best_plan, best_total
-    return plan
+    return full(plan)

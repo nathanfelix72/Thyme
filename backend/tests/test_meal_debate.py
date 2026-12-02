@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import threading
 
 import pytest
@@ -197,42 +196,45 @@ def _run(app, fake, monkeypatch, name=None):
 
 
 def test_the_agent_plans_with_its_tools(app, monkeypatch):
+    # Dinner leftovers: day 3 eats what's cooked on day 1.
+    link = {"day": 3, "meal": "dinner", "from_day": 1, "from_meal": "dinner"}
     fake = FakeAgent([
-        [FULL],
-        [("find_swaps", {"priority": "2"}), ("recipe_details", {"recipe": "r2"})],
-        [_plan(_meal(1, "breakfast", "r1"), _meal(1, "dinner", "r3"),
-               _meal(2, "dinner", "r2"), _meal(3, "dinner", "r3", left=1))],
+        [("plan_with", {})],
+        [("recipe_details", {"recipe": "r2"})],
+        [("plan_with", {"leftovers": [link], "avoid": ["r4"]})],
         [("finish", {"summary": "A good week.", "trade_offs": ["Less variety."]})],
     ])
     debate = _run(app, fake, monkeypatch)
     assert debate["status"] == "done", debate
     assert [s["tool"] for s in debate["steps"]] == [
-        "optimize", "set_plan", "find_swaps", "recipe_details", "set_plan", "finish"]
-    assert debate["steps"][0]["text"] == "The app made a first plan from your recipes and pantry."
-    assert debate["steps"][1]["thought"] == "Let me see."
-    assert debate["steps"][3]["text"] == "Looked at Chicken Picatta"
-    # Each change says how much it moved the total.
-    assert debate["steps"][1]["text"] == "Changed the plan."
+        "plan_with", "recipe_details", "plan_with", "finish"]
+    assert debate["steps"][0]["text"] == "Had the app plan the week."
+    assert debate["steps"][0]["thought"] == "Let me see."
+    assert debate["steps"][1]["text"] == "Looked at Chicken Picatta"
+    assert debate["steps"][2]["text"] == (
+        "Had the app plan the week: 1 meal as leftovers; avoiding Taco Soup.")
     assert "score" not in " ".join(s["text"] for s in debate["steps"])
-    assert debate["steps"][5]["text"] == "Finished: A good week."
+    assert debate["steps"][3]["text"] == "Finished: A good week."
     plan = {(p["day"], p["meal"]): p for p in debate["plan"]}
     assert plan[(3, "dinner")]["leftovers_from_day"] == 1
-    assert plan[(1, "dinner")]["batches"] == 1.0  # 4 eaters of a 6-serving recipe
+    assert plan[(3, "dinner")]["title"] == plan[(1, "dinner")]["title"]
+    assert "Taco Soup" not in {p["title"] for p in debate["plan"]}
     assert debate["summary"] == "A good week." and debate["trade_offs"] == ["Less variety."]
-    # The app's plan and the final one are both scored by code.
+    # Code still scores the plans (the agent uses the scores; the page doesn't).
     assert debate["draft_score"]["total"] is not None
-    assert [p["id"] for p in debate["score"]["priorities"]] == ["variety", "quick", "pantry"]
     assert [p["weight"] for p in debate["score"]["priorities"]] == [3, 3, 2]
 
     # The facts and the task open every turn; every tool call got a reply.
     first = fake.seen[0][0].content
-    assert "1. Variety (no repeated protein or cuisine):" in first[0]["text"]
+    assert "1. Variety (no repeated protein or cuisine)" in first[0]["text"]
     assert "r2 | Chicken Picatta" in first[0]["text"]
-    # The agent is handed the app's plan, its scores, and the job of reviewing it.
-    assert "The app has already found the plan that scores best" in first[1]["text"]
-    assert "Day 1 breakfast: r1 Pancakes" in first[1]["text"]
-    assert "review the plan for what the scores can't see" in first[1]["text"]
+    # The agent goes first: no plan yet, just the job.
+    assert "Plan the meals on the calendar" in first[1]["text"]
+    assert "call plan_with with empty instructions" in first[1]["text"]
     assert "cache_control" not in first[0]  # not Claude: nothing to cache
+    # plan_with answered with the plan it made.
+    reply = fake.seen[1][-1].content
+    assert '"plan": "- Day 1 breakfast: r1 Pancakes' in reply
     last = fake.seen[-1]
     assert [m.type for m in last[-2:]] == ["ai", "tool"]
 
@@ -264,17 +266,28 @@ def test_bad_tool_arguments_are_sent_back(app, monkeypatch):
                       [("finish", {"summary": "Done."})]])
     debate = _run(app, fake, monkeypatch)
     assert debate["status"] == "done"
-    assert "don't fit the tool" in debate["steps"][1]["text"]
+    assert "don't fit the tool" in debate["steps"][0]["text"]
     assert "don't fit the tool" in fake.seen[1][-1].content
 
 
-def test_keeping_the_apps_plan_is_fine(app, monkeypatch):
-    fake = FakeAgent([[("finish", {"summary": "The app's plan works as a week."})]])
+def test_no_request_gets_the_apps_best_week(app, monkeypatch):
+    fake = FakeAgent([[("plan_with", {})],
+                      [("finish", {"summary": "The app's plan works as a week."})]])
     debate = _run(app, fake, monkeypatch)
     assert debate["status"] == "done"
-    assert [s["tool"] for s in debate["steps"]] == ["optimize", "finish"]
-    assert debate["score"] == debate["draft_score"]
+    assert [s["tool"] for s in debate["steps"]] == ["plan_with", "finish"]
     assert len(debate["plan"]) == 4 and debate["summary"].startswith("The app's plan")
+
+
+def test_a_planner_that_never_plans_still_gives_a_week(app, monkeypatch):
+    from app.modules.shop import meal_debate
+
+    monkeypatch.setattr(meal_debate, "MAX_TURNS", 2)
+    fake = FakeAgent([[("finish", {"summary": "Done."})], "Hmm."])
+    debate = _run(app, fake, monkeypatch)
+    assert debate["status"] == "done"
+    assert len(debate["plan"]) == 4  # the app's own best plan
+    assert any("ran out of steps" in n for n in debate["notes"])
 
 
 def test_failures_are_reported(app, monkeypatch):
@@ -396,20 +409,39 @@ def test_set_plan_checks_the_rules_and_scores():
     assert out["total_change"] is not None
 
 
-def test_find_swaps_by_number_with_exact_gains():
-    bench = _bench()
-    bench.run("set_plan", _plan_args(
-        _meal(1, "breakfast", "r1"), _meal(1, "dinner", "r3"), _meal(2, "dinner", "r4")))
-    assert "error" in bench.run("find_swaps", {"priority": "1"})  # plan has a gap
-    bench.run("set_plan", _plan_args(
-        _meal(1, "breakfast", "r1"), _meal(1, "dinner", "r3"),
-        _meal(2, "dinner", "r4"), _meal(3, "dinner", "r4", left=2)))
-    out = bench.run("find_swaps", {"priority": "1"})
-    assert out["priority"] == "Quick to make"
-    # Taco Soup (40 min) for Shepherds Pie (90 min), named by its id.
-    assert out["swaps"][0]["recipe"] == "r2" and out["swaps"][0]["replaces"] == "Shepherds Pie"
-    assert out["swaps"][0]["gain"] > 0
-    assert bench.run("find_swaps", {"priority": "7"})["error"].startswith("Give a priority")
+def test_plan_with_follows_the_instructions():
+    # Dinner only, no leftovers on the form: r1 Taco Soup, r2 Shepherds Pie,
+    # r3 Chicken Picatta.
+    bench = _bench(meals={"dinner": 3}, leftovers=0)
+    link = {"day": 2, "meal": "dinner", "from_day": 1, "from_meal": "dinner"}
+    out = bench.run("plan_with", {"leftovers": [link], "avoid": ["r2"],
+                                  "only": [{"meal": "dinner", "day": 3, "recipes": ["r3"]}]})
+    assert out["problems"] == [], out
+    plan = {(p.day, p.meal): p for p in bench.plan}
+    assert plan[(2, "dinner")].leftovers_from_day == 1
+    assert plan[(1, "dinner")].title == "Taco Soup"  # r2 avoided, r3 kept for day 3
+    assert plan[(3, "dinner")].title == "Chicken Picatta"
+    # The person asked for leftovers, so they're allowed whatever the form said.
+    assert bench.facts.leftovers == 1
+    assert "Day 2 dinner: r1 Taco Soup (leftovers from day 1)" in out["plan"]
+    assert bench.instructions["avoid"] == ["r2"]
+
+    # Preferred recipes win over a better score (Shepherds Pie is slower).
+    one = _bench(meals={"dinner": 1})
+    one.run("plan_with", {"prefer": ["r2"]})
+    assert one.plan[0].title == "Shepherds Pie"
+
+    # Instructions the app can't follow come back to fix.
+    bad = bench.run("plan_with", {
+        "keep": [{"day": 1, "meal": "dinner", "recipe": "z9"}],
+        "leftovers": [{"day": 3, "meal": "dinner", "from_day": 3, "from_meal": "dinner"},
+                      {"day": 2, "meal": "lunch", "from_day": 1, "from_meal": "dinner"}],
+    })
+    assert "plan" not in bad
+    text = " ".join(bad["problems"])
+    assert "'z9' isn't a candidate id" in text
+    assert "cook it 1 to 3 days before" in text
+    assert "both meals must be meals to plan" in text
 
 
 def test_recipe_details_and_unknown_tools():
@@ -441,7 +473,7 @@ def test_claude_caches_the_whole_conversation(monkeypatch):
     _model, name = meal_debate._planner_model("alice")
     assert name == "claude-sonnet-5-5"
     assert bound["cache_control"] == {"type": "ephemeral"}
-    assert "find_swaps" in bound["tools"]
+    assert bound["tools"] == ["plan_with", "set_plan", "recipe_details", "finish"]
 
 
 def test_a_recipe_on_two_meal_lists_has_one_id():
@@ -505,19 +537,21 @@ def _get(app, debate_id):
 
 
 def test_the_persons_request_comes_first(app, monkeypatch):
-    fake = FakeAgent([[("finish", {"summary": "Kept fish out."})]])
+    fake = FakeAgent([[("plan_with", {"avoid": ["r2"]})],
+                      [("finish", {"summary": "Kept fish out."})]])
     debate = _get(app, _start(app, fake, monkeypatch, request="  No fish this week.  "))
     task = fake.seen[0][0].content[1]["text"]
     assert 'The person asked, in their own words: "No fish this week."' in task
-    assert "their words come before the priorities" in task
-    assert [s["tool"] for s in debate["steps"]] == ["optimize", "request", "finish"]
-    assert debate["steps"][1]["text"] == "You asked: No fish this week."
+    assert "Their words come first" in task
+    assert [s["tool"] for s in debate["steps"]] == ["request", "plan_with", "finish"]
+    assert debate["steps"][0]["text"] == "You asked: No fish this week."
     assert debate["chat"] == [{"role": "person", "text": "No fish this week."},
                               {"role": "planner", "text": "Kept fish out."}]
 
 
 def test_a_plan_can_be_sent_back_with_a_change(app, monkeypatch):
     fake = FakeAgent([
+        [("plan_with", {"avoid": ["r2"]})],
         [("finish", {"summary": "A good week."})],
         # The revision: Shepherds Pie on day 1, its leftovers on day 3.
         [_plan(_meal(1, "breakfast", "r1"), _meal(1, "dinner", "r3"),
@@ -538,12 +572,14 @@ def test_a_plan_can_be_sent_back_with_a_change(app, monkeypatch):
     # The app's plan stays the baseline the scorecard compares against.
     assert debate["draft_score"] == first["draft_score"]
     assert [t["role"] for t in debate["chat"]] == ["planner", "person", "planner"]
-    task = fake.seen[1][0].content[1]["text"]
+    task = fake.seen[2][0].content[1]["text"]
     assert 'The person now asks: "Make the pie and have it again later."' in task
+    # It's shown the instructions it planned with, to build on.
+    assert 'these plan_with instructions:\n{"keep": [], "leftovers": [], "avoid": ["r2"]' in task
     assert "- You: A good week." in task
     assert "Day 1 dinner: r" in task  # the current plan, with ids
     # The same facts open every run, so they're read from the cache.
-    assert fake.seen[1][0].content[0] == fake.seen[0][0].content[0]
+    assert fake.seen[2][0].content[0] == fake.seen[0][0].content[0]
     assert [s["tool"] for s in debate["steps"]][-3:] == ["request", "set_plan", "finish"]
 
 
@@ -565,7 +601,7 @@ def test_revising_is_refused_while_planning_and_for_others(app, monkeypatch):
 
 
 def test_a_failed_revision_keeps_the_plan(app, monkeypatch):
-    fake = FakeAgent([[("finish", {"summary": "A good week."})],
+    fake = FakeAgent([[("plan_with", {})], [("finish", {"summary": "A good week."})],
                       RuntimeError("down"), RuntimeError("down")])
     debate_id = _start(app, fake, monkeypatch)
     before = _get(app, debate_id)["plan"]
@@ -590,3 +626,25 @@ def test_a_plan_with_the_standard_goals_reaches_the_agent(app, monkeypatch):
     assert debate["status"] == "done", debate
     assert [p["id"] for p in debate["score"]["priorities"]] == ["fridge", "use_up", "sale", "pantry"]
     assert "Use up the perishables already in the pantry" in fake.seen[0][0].content[0]["text"]
+
+
+def test_last_nights_dinner_packed_for_lunch():
+    """"Bring leftovers for lunch": each lunch is the night before's dinner,
+    made big enough for both, even with leftovers off on the form."""
+    from app.modules.shop.meal_debate import batches
+
+    # Lunch's list comes first: r1 Taco Soup; dinners r1 Taco Soup,
+    # r2 Shepherds Pie, r3 Chicken Picatta.
+    bench = _bench(meals={"lunch": 3, "dinner": 3}, leftovers=0)
+    links = [{"day": d + 1, "meal": "lunch", "from_day": d, "from_meal": "dinner"}
+             for d in (1, 2)]
+    out = bench.run("plan_with", {"leftovers": links})
+    assert out["problems"] == [], out
+    plan = {(p.day, p.meal): p for p in bench.plan}
+    for d in (1, 2):
+        assert plan[(d + 1, "lunch")].leftovers_from_day == d
+        assert plan[(d + 1, "lunch")].title == plan[(d, "dinner")].title
+    made = {(p.day, p.meal): p.batches for p in batches(bench.plan, bench.facts)}
+    # Shepherds Pie serves 6: dinner and lunch for 2 is one batch; Taco
+    # Soup serves 4: exactly one batch for 4 eaters.
+    assert all(made[(d, "dinner")] == 1.0 for d in (1, 2))
