@@ -149,7 +149,7 @@ def deal_products(
     if q is not None and len(q.strip()) < 3:
         raise HTTPException(status_code=400, detail="Search for at least 3 letters.")
     try:
-        found = sale_products.shop_choices(item, ad.store.location_id, q)
+        found = sale_products.shop_choices(item, ad.store.location_id, q, ad=ad)
     except KrogerError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     return DealProducts(products=found)

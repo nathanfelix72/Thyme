@@ -105,13 +105,18 @@ def kroger(tmp_data, monkeypatch):
     class State:
         searches: list[str] = []
         fail = False
+        catalog: dict = {}
 
     state = State()
+    state.searches = []
+    state.catalog = {}
 
     def search(term, _loc, limit=10):
         state.searches.append(term)
         if state.fail:
             raise kroger_client.KrogerError("Kroger is down")
+        if term in state.catalog:
+            return state.catalog[term]
         return [_product(f"Kroger {term}", brand="Kroger", price=2.0, regular_price=3.0)]
 
     monkeypatch.setattr(sale_products, "_memory", {})
@@ -144,15 +149,16 @@ def test_products_are_looked_up_once_and_saved(kroger, tmp_data, monkeypatch):
     assert [p.name for p in found[1]] == ["Kroger kroger ground beef"]
     assert 2 not in found
     assert kroger.searches == ["kroger ground beef"]
-    assert list((tmp_data / "flipp" / "products").glob("10-01400390.json"))
+    assert list((tmp_data / "flipp" / "products").glob("10-01400390-v2.json"))
 
-    # A restart reads the saved copy; a changed term is looked up again.
+    # A restart reads the saved copy. Another wording of the same product
+    # uses the saved products: no new search.
     monkeypatch.setattr(sale_products, "_memory", {})
     sale_products.products_for("01400390", ad, matches)
-    assert kroger.searches == ["kroger ground beef"]
     ad, matches = _ad_and_matches("ground beef")
-    sale_products.products_for("01400390", ad, matches)
-    assert kroger.searches == ["kroger ground beef", "ground beef"]
+    found, _ = sale_products.products_for("01400390", ad, matches)
+    assert [p.name for p in found[1]] == ["Kroger kroger ground beef"]
+    assert kroger.searches == ["kroger ground beef"]
 
 
 def test_failed_lookups_wait_before_retrying(kroger):
@@ -180,29 +186,86 @@ def test_no_kroger_credentials_means_no_products(tmp_data, monkeypatch):
     assert sale_products.products_for("01400390", ad, matches) == ({}, False)
 
 
-def test_ad_terms_come_from_the_tiles_first_product():
-    from app.modules.shop.sale_products import ad_term
+def _soda(kroger):
+    from app.modules.shop.schemas import WeeklyAd
 
-    assert ad_term(_item(name="Coca-Cola, Pepsi or 7UP")) == "coca cola"
-    assert ad_term(_item(name="Kroger 80% Lean Ground Beef")) == "kroger lean ground beef"
-    assert ad_term(_item(name="Bud, Miller or Coors 30-Pack, 12 oz")) == "bud"
-    assert ad_term(_item(name="La Costeña Chipotles Peppers")) == "la costena chipotles peppers"
-    assert ad_term(_item(name="M&M's Sharing Size Candy")) == "m ms sharing size"
+    end = (datetime.now(timezone.utc) + timedelta(days=3)).isoformat()
+    soda = _item(1, "Coca-Cola, Pepsi or 7UP", brand="Coca-Cola | Pepsi | 7UP",
+                 details="12-Pack, 12 oz", price=6.0)
+    kroger.catalog = {
+        "coca cola": [_product("Coca-Cola Soda 12-Pack", upc="1" * 13, brand="Coca-Cola",
+                               size="12 ct / 12 fl oz", regular_price=9.0)],
+        "pepsi": [_product("Pepsi Cola Soda 12-Pack", upc="2" * 13, brand="Pepsi",
+                           size="12 ct / 12 fl oz", regular_price=8.0)],
+        "7up": [_product("7UP Lemon Lime Soda 12-Pack", upc="3" * 13, brand="7UP",
+                         size="12 ct / 12 fl oz", regular_price=8.5)],
+    }
+    return soda, WeeklyAd(flyer_id=10, merchant="Kroger", valid_from="", valid_to=end,
+                          items=[soda])
 
 
-def test_every_ad_item_gets_products_and_terms_are_kept_apart(kroger):
+def test_only_the_tiles_first_product_is_searched_ahead_of_time(kroger):
+    from app.modules.shop import sale_products
+
+    _soda_item, ad = _soda(kroger)
+    sale_products.products_for_ad("01400390", ad)
+    found, _ = sale_products.products_for_ad("01400390", ad)
+    assert [p.name for p in found[1]] == ["Coca-Cola Soda 12-Pack"]
+    assert kroger.searches == ["coca cola"]
+
+
+def test_weekly_ad_and_recipes_share_one_lookup(kroger):
     from app.modules.shop import sale_products
 
     ad, matches = _ad_and_matches("ground beef")  # the AI's term
     sale_products.products_for_ad("01400390", ad)
-    found, _ = sale_products.products_for_ad("01400390", ad)
-    assert [p.name for p in found[1]] == ["Kroger kroger ground beef"]
-    # The recipes page uses the AI's term: looked up and kept separately.
-    sale_products.products_for("01400390", ad, matches)
-    found, _ = sale_products.products_for("01400390", ad, matches)
-    assert [p.name for p in found[1]] == ["Kroger ground beef"]
+    on_ad, _ = sale_products.products_for_ad("01400390", ad)
+    for_recipes, _ = sale_products.products_for("01400390", ad, matches)
+    assert [p.upc for p in for_recipes[1]] == [p.upc for p in on_ad[1]]
+    assert kroger.searches == ["kroger ground beef"]
+
+
+def test_a_recipes_product_the_tile_search_missed_is_searched_once(kroger):
+    from app.modules.shop import sale_products
+    from app.modules.shop.schemas import SaleMatch
+
+    soda, ad = _soda(kroger)
+    pepsi = [SaleMatch(item=soda, status="matched", ingredients=["pepsi"], search_term="pepsi")]
     sale_products.products_for_ad("01400390", ad)
-    assert kroger.searches == ["kroger ground beef", "ground beef"]
+    # The saved products are Coca-Cola: not shown for a Pepsi recipe.
+    assert sale_products.saved_products("01400390", ad, pepsi) == {}
+    sale_products.products_for("01400390", ad, pepsi)  # searches "pepsi" (inline)
+    found, _ = sale_products.products_for("01400390", ad, pepsi)
+    assert [p.name for p in found[1]] == ["Pepsi Cola Soda 12-Pack"]
+    assert [p.name for p in sale_products.saved_products("01400390", ad, pepsi)[1]] == [
+        "Pepsi Cola Soda 12-Pack"]
+    sale_products.products_for("01400390", ad, pepsi)
+    assert kroger.searches == ["coca cola", "pepsi"]
+
+
+def test_shop_searches_the_rest_once_and_saves_it(kroger, monkeypatch):
+    from app.modules.shop import sale_products
+
+    _soda_item, ad = _soda(kroger)
+    soda = ad.items[0]
+    sale_products.products_for_ad("01400390", ad)
+    picked = sale_products.shop_choices(soda, "01400390", ad=ad)
+    assert [p.upc for p in picked] == ["1" * 13, "2" * 13, "3" * 13]
+    assert kroger.searches == ["coca cola", "pepsi", "7up"]
+    # Opening Shop again, even after a restart, uses the saved products.
+    monkeypatch.setattr(sale_products, "_memory", {})
+    assert [p.upc for p in sale_products.shop_choices(soda, "01400390", ad=ad)] == [
+        "1" * 13, "2" * 13, "3" * 13]
+    sale_products.products_for_ad("01400390", ad)
+    assert kroger.searches == ["coca cola", "pepsi", "7up"]
+
+
+def test_shop_before_any_lookup_searches_everything(kroger):
+    from app.modules.shop import sale_products
+
+    _soda_item, ad = _soda(kroger)
+    assert len(sale_products.shop_choices(ad.items[0], "01400390", ad=ad)) == 3
+    assert kroger.searches == ["coca cola", "pepsi", "7up"]
 
 
 def test_shop_terms_cover_every_product_the_tile_names():

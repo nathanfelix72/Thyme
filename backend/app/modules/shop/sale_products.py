@@ -1,21 +1,29 @@
-"""Find the Kroger products behind matched weekly-ad deals, in plain code.
+"""Find the Kroger products behind weekly-ad deals, in plain code.
 
-Each matched deal has a short search term ("dave s killer bread"). Kroger's
-search returns candidates; a candidate is kept when it is in stock, its brand
-fits the ad (or the term) and its size fits the ad's size range. The rest are
-ranked by: words shared with the ad text, sold at the ad price now, on promo.
+Each ad item is looked up once per store, and the result is shared by the
+Weekly Ad page, Recipes on sale and the Shop dialog. A tile can name
+several products ("Coca-Cola, Pepsi or 7UP"); only the first is searched
+ahead of time, the rest the first time someone opens Shop for that deal.
+A candidate is kept when it is in stock, its brand fits the ad and its
+size fits the ad's size range; the rest are ranked by words shared with
+the ad text, sold at the ad price now, on promo.
+
+A recipe matched to a deal uses the products whose names fit its product
+("ground beef"); only when none do is the AI's search term looked up too,
+and kept with the deal.
 
 Kroger rarely shows weekly-ad prices, so the ad price stays the Flipp one;
 Kroger gives the regular price, so savings = regular - ad price.
 
-Results are per store and per ad (not per user), looked up in the
-background, saved until the ad ends and refreshed after a day.
+Results are per store and per ad (not per user), saved until the ad ends
+and looked up again after a day.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import threading
 import time
@@ -26,7 +34,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.modules.shared import config
 from app.modules.shop import kroger_client
@@ -200,7 +208,7 @@ def find(item: SaleItem, term: str, location_id: str) -> list[KrogerProduct]:
     found = kroger_client.search_products(term, location_id, limit=_SEARCH_LIMIT) if len(
         term.replace(" ", "")
     ) >= 3 else []
-    chosen = choose(item, term, found)
+    chosen = choose(item, term, found, limit=None)
     if chosen:
         return chosen
     text = ad_text_for(item, term).split("|")[0]
@@ -209,27 +217,41 @@ def find(item: SaleItem, term: str, location_id: str) -> list[KrogerProduct]:
     if fallback and fallback != term:
         return choose(item, term, kroger_client.search_products(
             fallback, location_id, limit=_SEARCH_LIMIT
-        ))
+        ), limit=None)
     return []
 
 
-# --- background lookup and saving --------------------------------------------
+# --- saved products per deal ---------------------------------------------------
 
 class _Found(BaseModel):
-    term: str
-    at: float  # time.time() of the lookup
-    products: list[KrogerProduct]
+    """What one store has for one ad item."""
 
+    at: float  # time.time() of the first lookup
+    # Fitting products for each product the tile names (shop_terms order),
+    # as far as searched: the first ahead of time, the rest on Shop.
+    per_term: list[list[KrogerProduct]] = Field(default_factory=list)
+    complete: bool = False  # every product the tile names was searched
+    # In stock from the first search: offered in Shop when nothing fits.
+    first: list[KrogerProduct] = Field(default_factory=list)
+    # A recipe's AI search term -> fitting products, for products the tile
+    # search didn't find (Pepsi on a "Coca-Cola, Pepsi or 7UP" tile).
+    extra: dict[str, list[KrogerProduct]] = Field(default_factory=dict)
 
-def _found_key(item_id: int, term: str) -> str:
-    # The same deal can be looked up with the AI's term (recipes) and with
-    # one built from the ad (the ad page): both are kept.
-    return f"{item_id}:{term}"
+    def fits(self) -> list[KrogerProduct]:
+        """Every fitting product, taking turns between the tile's products
+        so "Doritos ... or Cheetos" shows some of each."""
+        longest = max((len(p) for p in self.per_term), default=0)
+        return _unique([
+            products[n] for n in range(longest)
+            for products in self.per_term if n < len(products)
+        ])
 
 
 @dataclass
 class _Lookup:
-    found: dict[str, _Found] = field(default_factory=dict)
+    """Every deal's products at one store, for one ad."""
+
+    found: dict[str, _Found] = field(default_factory=dict)  # by str(item id)
     running: bool = False
     failed: bool = False
     last_attempt: float = 0.0
@@ -243,10 +265,16 @@ def _cache_dir() -> Path:
     return Path(config.DATA_DIR) / "flipp" / "products"
 
 
+def _lookup_key(ad: WeeklyAd, location_id: str) -> str:
+    # v2: one record per ad item (v1 files, one per search term, are
+    # ignored and deleted when their ad ends).
+    return f"{ad.flyer_id}-{re.sub(r'[^0-9A-Za-z]', '', location_id)}-v2"
+
+
 def _read_cache(key: str) -> dict[str, _Found]:
     try:
         saved = json.loads((_cache_dir() / f"{key}.json").read_text(encoding="utf-8"))
-        return {k: _Found(**v) for k, v in saved["found"].items() if ":" in k}
+        return {k: _Found(**v) for k, v in saved["found"].items()}
     except (OSError, ValueError, KeyError, TypeError):
         return {}
 
@@ -269,30 +297,100 @@ def _write_cache(key: str, valid_to: str, found: dict[str, _Found]) -> None:
             "valid_to": valid_to,
             "found": {k: v.model_dump() for k, v in found.items()},
         }
-        (folder / f"{key}.json").write_text(json.dumps(payload), encoding="utf-8")
+        # Write then rename, so a reader never sees half a file (the Shop
+        # dialog and the background lookup can both save).
+        part = folder / f"{key}.json.part{threading.get_ident()}"
+        part.write_text(json.dumps(payload), encoding="utf-8")
+        os.replace(part, folder / f"{key}.json")
     except OSError:
         logger.warning("could not save sale products %s", key, exc_info=True)
 
 
+def _run_for(key: str) -> _Lookup:
+    """The store's lookup, from memory or disk. Call with the lock held."""
+    run = _memory.get(key)
+    if run is None:
+        run = _Lookup(found=_read_cache(key))
+        _memory[key] = run
+    return run
+
+
+def _search_tile_term(
+    item: SaleItem, term: str, backup: str | None, location_id: str
+) -> tuple[list[KrogerProduct], list[KrogerProduct]]:
+    """(fitting products, everything in stock) for one product the tile
+    names, trying the backup words when the term finds nothing that fits."""
+    found = kroger_client.search_products(term, location_id, limit=50)
+    fits = choose(item, term, found, limit=None)
+    if not fits and backup:
+        found = kroger_client.search_products(backup, location_id, limit=50)
+        fits = choose(item, backup, found, limit=None)
+    return fits, [p for p in found if p.in_stock is not False]
+
+
+def _first_lookup(item: SaleItem, location_id: str) -> _Found:
+    """Search the first product the tile names (done ahead of time)."""
+    terms = shop_terms(item)
+    if not terms:
+        return _Found(at=time.time(), complete=True)
+    fits, stock = _search_tile_term(item, *terms[0], location_id)
+    return _Found(at=time.time(), per_term=[fits], first=stock, complete=len(terms) == 1)
+
+
+def _finish_lookup(item: SaleItem, found: _Found, location_id: str) -> _Found:
+    """Search the rest of the products the tile names (done on Shop)."""
+    per_term = list(found.per_term)
+    for term, backup in shop_terms(item)[len(per_term):]:
+        per_term.append(_search_tile_term(item, term, backup, location_id)[0])
+    return found.model_copy(update={"per_term": per_term, "complete": True})
+
+
+def _for_term(item: SaleItem, found: _Found, term: str) -> list[KrogerProduct] | None:
+    """The deal's products for a recipe's AI search term, best first: those
+    whose names have the term's product words ("pepsi"), then the rest.
+    None when no saved product fits the term yet, so it needs its own search."""
+    fits = found.fits()
+    # A single brand says nothing about which product ("tillamook cheese"
+    # is any Tillamook cheese); on a tile of several brands it does.
+    brand = "" if "|" in item.brand else item.brand
+    want = _name_words(term) - _name_words(brand)
+    if not want:
+        return fits  # the term is just the brand: any of the deal's products
+    named = [p for p in fits if _name_words(p.name) & want]
+    if named:
+        return _unique(named + fits)
+    if term in found.extra:
+        return found.extra[term] or fits
+    return None
+
+
 def _lookup_all(
     run: _Lookup, key: str, location_id: str,
-    todo: list[tuple[int, str, SaleItem]], valid_to: str,
+    todo: list[tuple[SaleItem, str | None]], valid_to: str,
 ) -> None:
+    """Each job is (item, None) for the tile's first product, or (item,
+    term) for a recipe's AI term on a deal already looked up."""
     failed = False
 
-    def one(job: tuple[int, str, SaleItem]) -> None:
+    def one(job: tuple[SaleItem, str | None]) -> None:
         nonlocal failed
-        item_id, term, item = job
+        item, term = job
         try:
-            products = find(item, term, location_id)
+            if term is None:
+                new = _first_lookup(item, location_id)
+            else:
+                products = find(item, term, location_id)
         except kroger_client.KrogerError as exc:
-            logger.warning("Kroger lookup failed for %r: %s", term, exc)
+            logger.warning("Kroger lookup failed for %r: %s", term or item.name, exc)
             failed = True
             return
         with _lock:
-            run.found[_found_key(item_id, term)] = _Found(
-                term=term, at=time.time(), products=products
-            )
+            if term is None:
+                run.found[str(item.id)] = new
+            elif (old := run.found.get(str(item.id))) is not None:
+                run.found[str(item.id)] = old.model_copy(
+                    update={"extra": {**old.extra, term: products}}
+                )
 
     try:
         with ThreadPoolExecutor(max_workers=_WORKERS) as pool:
@@ -307,49 +405,69 @@ def _lookup_all(
 
 
 def _products(
-    location_id: str, ad: WeeklyAd, wanted: dict[int, tuple[str, SaleItem]]
+    location_id: str, ad: WeeklyAd, wanted: dict[int, tuple[SaleItem, str | None]]
 ) -> tuple[dict[int, list[KrogerProduct]], bool]:
-    """Products for each wanted (term, item), by item id, and whether more
-    are still being looked up. Starts lookups as needed."""
+    """The best few products for each wanted (item, AI term or None), by
+    item id, and whether more are still being looked up. Starts lookups
+    as needed."""
     if not kroger_client.configured():
         return {}, False
     key = _lookup_key(ad, location_id)
     now = time.time()
+    out: dict[int, list[KrogerProduct]] = {}
+    todo: list[tuple[SaleItem, str | None]] = []
     with _lock:
-        run = _memory.get(key)
-        if run is None:
-            run = _Lookup(found=_read_cache(key))
-            _memory[key] = run
-        todo = []
-        for item_id, (term, item) in wanted.items():
-            saved = run.found.get(_found_key(item_id, term))
-            if saved is None or now - saved.at > _REFRESH_SECONDS:
-                todo.append((item_id, term, item))
+        run = _run_for(key)
+        for item_id, (item, term) in wanted.items():
+            found = run.found.get(str(item_id))
+            if found is None or now - found.at > _REFRESH_SECONDS:
+                todo.append((item, None))
+                if found is None:
+                    continue
+            picked = found.fits() if term is None else _for_term(item, found, term)
+            if picked is None:
+                todo.append((item, term))
+                picked = []  # the tile's products may be the wrong ones
+            if picked:
+                out[item_id] = picked[:PER_DEAL]
         # After a failed lookup, wait before asking Kroger again.
         due = not run.failed or time.monotonic() >= run.last_attempt + _RETRY_SECONDS
         start = bool(todo) and not run.running and due
         if start:
             run.running = True
-        out = {}
-        for item_id, (term, _item) in wanted.items():
-            saved = run.found.get(_found_key(item_id, term))
-            if saved is not None:
-                out[item_id] = saved.products
         loading = run.running
     if start:
         _spawn(lambda: _lookup_all(run, key, location_id, todo, ad.valid_to))
     return out, loading
 
 
-def _lookup_key(ad: WeeklyAd, location_id: str) -> str:
-    return f"{ad.flyer_id}-{re.sub(r'[^0-9A-Za-z]', '', location_id)}"
+def products_for(
+    location_id: str, ad: WeeklyAd, matches: list[SaleMatch]
+) -> tuple[dict[int, list[KrogerProduct]], bool]:
+    """Kroger products for each matched deal, the ones fitting the
+    recipe's product first."""
+    return _products(location_id, ad, {
+        m.item.id: (m.item, m.search_term)
+        for m in matches
+        if m.status == "matched" and m.search_term
+    })
+
+
+def products_for_ad(
+    location_id: str, ad: WeeklyAd
+) -> tuple[dict[int, list[KrogerProduct]], bool]:
+    """Kroger products for every item in the ad."""
+    return _products(location_id, ad, {
+        item.id: (item, None) for item in ad.items if shop_terms(item)
+    })
 
 
 def saved_products(
     location_id: str, ad: WeeklyAd, matches: list[SaleMatch]
 ) -> dict[int, list[KrogerProduct]]:
-    """The Kroger products already found for matched deals, by item id,
-    without searching Kroger or starting anything."""
+    """products_for from saved results only: no Kroger search, nothing
+    started. A deal whose saved products don't fit the recipe's product
+    gets none (rather than the tile's other products)."""
     key = _lookup_key(ad, location_id)
     with _lock:
         run = _memory.get(key)
@@ -358,31 +476,11 @@ def saved_products(
         found = _read_cache(key)
     out = {}
     for m in matches:
-        saved = found.get(_found_key(m.item.id, m.search_term))
-        if saved is not None:
-            out[m.item.id] = saved.products
+        saved = found.get(str(m.item.id))
+        picked = _for_term(m.item, saved, m.search_term) if saved else None
+        if picked:
+            out[m.item.id] = picked[:PER_DEAL]
     return out
-
-
-def products_for(
-    location_id: str, ad: WeeklyAd, matches: list[SaleMatch]
-) -> tuple[dict[int, list[KrogerProduct]], bool]:
-    """Kroger products for each matched deal, searched with the AI's term."""
-    return _products(location_id, ad, {
-        m.item.id: (m.search_term, m.item)
-        for m in matches
-        if m.status == "matched" and m.search_term
-    })
-
-
-def ad_term(item: SaleItem) -> str:
-    """A search term from the ad itself, for deals no recipe matched: the
-    tile's first product, without sizes or punctuation, at most 4 words.
-    "Coca-Cola, Pepsi or 7UP" -> "coca cola"."""
-    first = re.split(r"\bor\b|,", item.name, flags=re.IGNORECASE)[0]
-    first = re.sub(r"\d+(\.\d+)?\s*(%|-?\s*(pack|pk|ct|oz|lb)\b)?", " ", first, flags=re.I)
-    words = re.findall(r"[a-z]+", _ascii(first))
-    return " ".join(words[:4])
 
 
 SHOP_LIMIT = 24
@@ -447,37 +545,45 @@ def shop_terms(item: SaleItem) -> list[tuple[str, str | None]]:
 
 
 def shop_choices(
-    item: SaleItem, location_id: str, query: str | None = None
+    item: SaleItem,
+    location_id: str,
+    query: str | None = None,
+    *,
+    ad: WeeklyAd | None = None,
 ) -> list[KrogerProduct]:
     """Products to pick from for one deal, likely deal products first.
 
     Without a query: every product the tile names, kept to the deal's brand
-    and size ("Tillamook Cheese, 8 oz" gives the 8 oz Tillamook cheeses).
-    If none fit, what Kroger found for the first term, so the shopper still
-    has something to choose from. With a query: whatever Kroger finds for
-    it that is in stock."""
+    and size ("Tillamook Cheese, 8 oz" gives the 8 oz Tillamook cheeses),
+    from the saved lookup when `ad` is given: the tile's other products are
+    searched the first time and saved for everyone at the store. If none
+    fit, what Kroger found for the first product, so there is still
+    something to choose. With a query: whatever Kroger finds that is in
+    stock (never saved)."""
     if query and query.strip():
         found = kroger_client.search_products(query, location_id, limit=50)
         return _unique([p for p in found if p.in_stock is not False])[:SHOP_LIMIT]
-    per_term: list[list[KrogerProduct]] = []
-    first: list[KrogerProduct] = []
-    for term, backup in shop_terms(item):
-        found = kroger_client.search_products(term, location_id, limit=50)
-        fits = choose(item, term, found, limit=None)
-        if not fits and backup:
-            found = kroger_client.search_products(backup, location_id, limit=50)
-            fits = choose(item, backup, found, limit=None)
-        if not first:
-            first = [p for p in found if p.in_stock is not False]
-        per_term.append(fits)
-    # Take turns, so "Doritos ... or Cheetos" shows some of each.
-    fitting = [
-        products[n]
-        for n in range(max((len(p) for p in per_term), default=0))
-        for products in per_term
-        if n < len(products)
-    ]
-    return _unique(fitting or first)[:SHOP_LIMIT]
+    if ad is None:
+        record = _finish_lookup(item, _first_lookup(item, location_id), location_id)
+        return _unique(record.fits() or record.first)[:SHOP_LIMIT]
+
+    key = _lookup_key(ad, location_id)
+    with _lock:
+        record = _run_for(key).found.get(str(item.id))
+    if record is None or time.time() - record.at > _REFRESH_SECONDS:
+        record = _first_lookup(item, location_id)
+    if not record.complete:
+        record = _finish_lookup(item, record, location_id)
+        with _lock:
+            run = _run_for(key)
+            old = run.found.get(str(item.id))
+            # Keep AI-term results the background lookup added meanwhile.
+            if old is not None:
+                record = record.model_copy(update={"extra": {**old.extra, **record.extra}})
+            run.found[str(item.id)] = record
+            found = dict(run.found)
+        _write_cache(key, ad.valid_to, found)
+    return _unique(record.fits() or record.first)[:SHOP_LIMIT]
 
 
 def _unique(products: list[KrogerProduct]) -> list[KrogerProduct]:
@@ -493,18 +599,6 @@ def _unique(products: list[KrogerProduct]) -> list[KrogerProduct]:
 def _ascii(text: str) -> str:
     text = unicodedata.normalize("NFKD", text.casefold())
     return "".join(c for c in text if not unicodedata.combining(c)).replace("'", "")
-
-
-def products_for_ad(
-    location_id: str, ad: WeeklyAd
-) -> tuple[dict[int, list[KrogerProduct]], bool]:
-    """Kroger products for every item in the ad, searched with ad_term."""
-    wanted = {}
-    for item in ad.items:
-        term = ad_term(item)
-        if len(term.replace(" ", "")) >= 3:
-            wanted[item.id] = (term, item)
-    return _products(location_id, ad, wanted)
 
 
 def item_savings(item: SaleItem, product: KrogerProduct) -> float | None:
