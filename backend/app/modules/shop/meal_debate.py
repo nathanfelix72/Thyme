@@ -548,10 +548,18 @@ def _update(job: _Job, **changes: Any) -> None:
         job.debate = job.debate.model_copy(update=changes)
 
 
+class AlreadyPlanning(RuntimeError):
+    """The person already has a plan being made. Safe to show."""
+
+
 def start(user_id: str, req: MealPlanRequest, short: MealShortlist, recipes: list[Recipe]) -> MealDebate:
+    """Start planning in the background. One plan at a time per person, so
+    a double click can't pay for two."""
     debate = MealDebate(debate_id=uuid.uuid4().hex, stage="Starting…")
     job = _Job(user_id, debate)
     with _lock:
+        if any(j.user_id == user_id and j.debate.status == "running" for j in _jobs.values()):
+            raise AlreadyPlanning("A plan is already being made. Wait for it to finish.")
         _jobs[debate.debate_id] = job
         for old in list(_jobs)[:-_KEEP]:
             if _jobs[old].debate.status != "running":

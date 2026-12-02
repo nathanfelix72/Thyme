@@ -105,6 +105,8 @@ export function ChooseRecipes() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [debate, setDebate] = useState<Debate | null>(null);
+  // From the click until the server answers: blocks a second click.
+  const [starting, setStarting] = useState(false);
 
   useEffect(() => {
     if (!ready || !signedIn) return;
@@ -164,22 +166,29 @@ export function ChooseRecipes() {
   }, [running]);
 
   async function startDebate() {
+    if (!result || stale || starting) return;
     setError(null);
-    if (!result || stale) return;
-    const res = await apiFetch("/api/shop/plan/debate", {
-      method: "POST",
-      body: JSON.stringify({ shortlist_id: result.shortlist_id }),
-    });
-    const body = await res.json().catch(() => null);
-    if (!res.ok) {
-      setError(
-        typeof body?.detail === "string"
-          ? body.detail
-          : "Could not start the debate.",
-      );
-      return;
+    setStarting(true);
+    try {
+      const res = await apiFetch("/api/shop/plan/debate", {
+        method: "POST",
+        body: JSON.stringify({ shortlist_id: result.shortlist_id }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(
+          typeof body?.detail === "string"
+            ? body.detail
+            : "Could not start planning.",
+        );
+        return;
+      }
+      setDebate(body as Debate);
+    } catch {
+      setError("Could not reach Thyme. Check your connection and try again.");
+    } finally {
+      setStarting(false);
     }
-    setDebate(body as Debate);
   }
 
   async function submit(event: FormEvent) {
@@ -365,10 +374,10 @@ export function ChooseRecipes() {
             <button
               type="button"
               className="choose-btn"
-              disabled={debate?.status === "running" || stale}
+              disabled={starting || debate?.status === "running" || stale}
               onClick={() => void startDebate()}
             >
-              {debate?.status === "running"
+              {starting || debate?.status === "running"
                 ? "Planning…"
                 : debate
                   ? "Plan again"

@@ -90,7 +90,10 @@ def plan_debate(
             status_code=404, detail="That shortlist has expired. Find recipes again."
         )
     req, shortlist = found
-    return meal_debate.start(user_id, req, shortlist, sale_match._recipes(user_id))
+    try:
+        return meal_debate.start(user_id, req, shortlist, sale_match._recipes(user_id))
+    except meal_debate.AlreadyPlanning as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.get("/plan/debate/{debate_id}", response_model=MealDebate)

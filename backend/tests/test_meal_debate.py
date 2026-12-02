@@ -170,6 +170,7 @@ def app(client, monkeypatch):
     for r in RECIPES:
         get_recipe_store().put(r)
     monkeypatch.setattr(meal_debate, "_spawn", lambda target: target())
+    monkeypatch.setattr(meal_debate, "_jobs", {})
     return client
 
 
@@ -304,3 +305,32 @@ def test_unknown_or_others_shortlist_is_refused(app):
         assert res.status_code == 404
         assert "Find recipes again" in res.json()["detail"]
     assert app.post("/api/shop/plan/debate", json=BODY, headers=ME).status_code == 422
+
+
+def test_one_plan_at_a_time_per_person(app, monkeypatch):
+    from app.modules.recipes.store import get_recipe_store
+    from app.modules.shop import meal_debate
+
+    held = []
+    monkeypatch.setattr(meal_debate, "_spawn", held.append)  # still running
+    shown = _shortlist_id(app)
+    first = app.post("/api/shop/plan/debate", json={"shortlist_id": shown}, headers=ME)
+    assert first.status_code == 200
+    again = app.post("/api/shop/plan/debate", json={"shortlist_id": shown}, headers=ME)
+    assert again.status_code == 409
+    assert "already being made" in again.json()["detail"]
+    assert len(held) == 1  # no second paid run was started
+
+    # Someone else isn't blocked.
+    for r in RECIPES:
+        get_recipe_store().put(r.model_copy(update={"user_id": "mallory"}))
+    theirs = app.post("/api/shop/plan/shortlist", json=BODY, headers=OTHER).json()
+    res = app.post("/api/shop/plan/debate",
+                   json={"shortlist_id": theirs["shortlist_id"]}, headers=OTHER)
+    assert res.status_code == 200
+
+    # Once the first plan finishes, a new one can start.
+    monkeypatch.setattr(meal_debate, "_ask", FakeModel([[]]))
+    held[0]()
+    assert app.post("/api/shop/plan/debate", json={"shortlist_id": shown},
+                    headers=ME).status_code == 200
