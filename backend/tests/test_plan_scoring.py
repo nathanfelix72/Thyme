@@ -163,3 +163,16 @@ def test_optimize_moves_perishables_early_and_reuses_only_when_short():
     few = _short(_c("soup"), dinners=2)
     assert [p.recipe_id for p in optimize([(1, "dinner"), (2, "dinner")], few, ["quick"])] == [
         "soup", "soup"]
+
+
+def test_optimize_and_swaps_keep_the_meals_being_made():
+    from app.modules.shop.meal_plan import best_swaps, optimize
+
+    short = _short(_c("soup", sale_savings=0.0), _c("chili", sale_savings=6.0),
+                   _c("tacos", sale_savings=3.0), dinners=2)
+    plan = optimize([(1, "dinner"), (2, "dinner")], short, ["sale"],
+                    fixed={(1, "dinner"): "soup"})
+    assert [p.recipe_id for p in plan] == ["soup", "chili"]
+    # Without the fixed soup, chili and tacos would be best; soup stays.
+    swaps = best_swaps("sale", plan, short, ["sale"], fixed={(1, "dinner")})
+    assert all(w.day != 1 for w in swaps)

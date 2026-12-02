@@ -69,6 +69,10 @@ type Debate = {
 };
 
 const MEALS: Meal[] = ["breakfast", "lunch", "dinner"];
+
+// A meal the person is already making; the plan keeps it.
+type FixedMeal = { day: number; meal: Meal; recipe_id: string; title: string };
+type RecipeName = { recipe_id: string; title: string };
 const POLL_MS = 2500;
 
 function today(): string {
@@ -106,6 +110,8 @@ export function ChooseRecipes() {
   const [maxMinutes, setMaxMinutes] = useState("");
   const [leftovers, setLeftovers] = useState(0);
   const [priorities, setPriorities] = useState<string[]>(["", "", ""]);
+  const [fixed, setFixed] = useState<FixedMeal[]>([]);
+  const [recipes, setRecipes] = useState<RecipeName[]>([]);
   const [result, setResult] = useState<Shortlist | null>(null);
   // The form that produced `result`, to notice when it has changed since.
   const [resultForm, setResultForm] = useState<string | null>(null);
@@ -129,6 +135,16 @@ export function ChooseRecipes() {
         }
         setOptions(body.priorities as Priority[]);
         setServings(body.default_servings as number);
+        // The person's recipes, to pick the meals they're already making.
+        const list = await apiFetch("/api/recipes/list");
+        const found = await list.json().catch(() => null);
+        if (!stopped && list.ok && found) {
+          setRecipes(
+            (found.recipes as RecipeName[])
+              .map((r) => ({ recipe_id: r.recipe_id, title: r.title }))
+              .sort((a, b) => a.title.localeCompare(b.title)),
+          );
+        }
       } catch {
         if (!stopped) setError("Could not reach Thyme to load the planning options.");
       }
@@ -148,6 +164,7 @@ export function ChooseRecipes() {
     priorities: chosen,
     start_date: today(),
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    fixed: fixed.map(({ day, meal, recipe_id }) => ({ day, meal, recipe_id })),
   };
   const formKey = JSON.stringify(form);
   const stale = result !== null && resultForm !== formKey;
@@ -307,6 +324,13 @@ export function ChooseRecipes() {
             ) : null}
           </label>
         </fieldset>
+
+        <FixedMeals
+          counts={counts}
+          recipes={recipes}
+          fixed={fixed}
+          onChange={setFixed}
+        />
 
         <fieldset className="choose-panel">
           <legend>What matters most</legend>
@@ -540,6 +564,119 @@ function Stepper({
         </button>
       </div>
     </div>
+  );
+}
+
+/** Meals the person is already making: picked by day, meal and recipe. */
+function FixedMeals({
+  counts,
+  recipes,
+  fixed,
+  onChange,
+}: {
+  counts: Record<Meal, number>;
+  recipes: RecipeName[];
+  fixed: FixedMeal[];
+  onChange: (next: FixedMeal[]) => void;
+}) {
+  const meals = MEALS.filter((m) => counts[m] > 0);
+  const [day, setDay] = useState(1);
+  const [meal, setMeal] = useState<Meal | "">("");
+  const [title, setTitle] = useState("");
+  const listId = useId();
+  const kind = meal || meals[0];
+  const days = kind ? counts[kind] : 0;
+  const recipe = recipes.find(
+    (r) => r.title.toLowerCase() === title.trim().toLowerCase(),
+  );
+  const taken = fixed.some((f) => f.day === day && f.meal === kind);
+
+  function add() {
+    if (!recipe || !kind || taken) return;
+    onChange(
+      [...fixed, { day, meal: kind, ...recipe }].sort(
+        (a, b) => a.day - b.day || MEALS.indexOf(a.meal) - MEALS.indexOf(b.meal),
+      ),
+    );
+    setTitle("");
+  }
+
+  return (
+    <fieldset className="choose-panel">
+      <legend>Meals I'm already making</legend>
+      {fixed.length ? (
+        <ul className="choose-fixed">
+          {fixed.map((f) => (
+            <li key={`${f.day}-${f.meal}`}>
+              {dayLabel(f.day)} · {f.meal}: <strong>{f.title}</strong>{" "}
+              <button
+                type="button"
+                className="text-btn"
+                onClick={() => onChange(fixed.filter((x) => x !== f))}
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="choose-hint">
+          Optional. The plan keeps these and fits the rest around them.
+        </p>
+      )}
+      {meals.length ? (
+        <div className="choose-row">
+          <label className="choose-field">
+            <span>Day</span>
+            <select value={day} onChange={(e) => setDay(Number(e.target.value))}>
+              {Array.from({ length: days }, (_, n) => n + 1).map((d) => (
+                <option key={d} value={d}>
+                  {dayLabel(d)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="choose-field">
+            <span>Meal</span>
+            <select
+              value={kind}
+              onChange={(e) => setMeal(e.target.value as Meal)}
+            >
+              {meals.map((m) => (
+                <option key={m} value={m}>
+                  {mealName(m)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="choose-field">
+            <span>Recipe</span>
+            <input
+              list={listId}
+              value={title}
+              placeholder="Start typing a recipe"
+              onChange={(e) => setTitle(e.target.value)}
+            />
+            <datalist id={listId}>
+              {recipes.map((r) => (
+                <option key={r.recipe_id} value={r.title} />
+              ))}
+            </datalist>
+          </label>
+          <button
+            type="button"
+            className="choose-btn choose-btn--quiet"
+            disabled={!recipe || taken || day > days}
+            onClick={add}
+          >
+            Add
+          </button>
+        </div>
+      ) : null}
+      {taken ? (
+        <small>That meal already has a recipe. Remove it first.</small>
+      ) : null}
+    </fieldset>
   );
 }
 

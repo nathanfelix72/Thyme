@@ -238,6 +238,14 @@ class PlanOptions(BaseModel):
     default_servings: int = 4
 
 
+class FixedMeal(BaseModel):
+    """A meal the person is already making: the plan keeps it."""
+
+    day: int = Field(ge=1, le=14)
+    meal: Literal["breakfast", "lunch", "dinner"]
+    recipe_id: str = Field(min_length=1, max_length=200)
+
+
 class MealPlanRequest(BaseModel):
     # "breakfast" / "lunch" / "dinner" -> how many of each to plan.
     meals: dict[Literal["breakfast", "lunch", "dinner"], int]
@@ -249,6 +257,8 @@ class MealPlanRequest(BaseModel):
     # For "Fits my calendar": the plan's first day and the person's time zone.
     start_date: date | None = None
     timezone: str | None = Field(default=None, max_length=64)
+    # Meals the person is already making; the rest of the plan fits around them.
+    fixed: list[FixedMeal] = Field(default_factory=list, max_length=42)
 
     @field_validator("meals")
     @classmethod

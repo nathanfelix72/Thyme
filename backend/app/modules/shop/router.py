@@ -110,8 +110,14 @@ def _shortlist(user_id: str, body: MealPlanRequest) -> tuple[MealShortlist, list
     problem = meal_plan.check(body)
     if problem:
         raise HTTPException(status_code=400, detail=problem)
-    savings = _plan_savings(user_id) if "sale" in body.priorities else {}
     recipes = sale_match.user_recipes(user_id)
+    have = {r.recipe_id for r in recipes}
+    if any(f.recipe_id not in have for f in body.fixed):
+        raise HTTPException(
+            status_code=400,
+            detail="A meal you're already making isn't in your recipes anymore. Remove it and try again.",
+        )
+    savings = _plan_savings(user_id) if "sale" in body.priorities else {}
     return meal_plan.shortlist(user_id, body, recipes, savings=savings), recipes
 
 

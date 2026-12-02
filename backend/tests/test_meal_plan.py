@@ -254,3 +254,19 @@ def test_shared_counts_only_shortlisted_recipes(client):
     assert len(dinners) == SHORTLIST
     # Shared with the other shortlisted recipes, not all 40.
     assert {c["shared"]["rice"] for c in dinners} == {SHORTLIST - 1}
+
+
+def test_meals_being_made_are_on_the_shortlist_and_checked(library):
+    # Cloud Cookies is a dessert, so it's never a dinner candidate on its own.
+    body = _shortlist(library, fixed=[{"day": 2, "meal": "dinner", "recipe_id": "cloud-cookies"}])
+    assert body.status_code == 200, body.text
+    dinners = {c["title"]: c for c in body.json()["candidates"]["dinner"]}
+    assert dinners["Cloud Cookies"]["picked_for"] == "fixed"
+
+    res = _shortlist(library, fixed=[{"day": 9, "meal": "dinner", "recipe_id": "taco-soup"}])
+    assert res.status_code == 400 and "Plan more dinners" in res.json()["detail"]
+    res = _shortlist(library, fixed=[{"day": 1, "meal": "dinner", "recipe_id": "nope"}])
+    assert res.status_code == 400 and "isn't in your recipes" in res.json()["detail"]
+    twice = [{"day": 1, "meal": "dinner", "recipe_id": "taco-soup"},
+             {"day": 1, "meal": "dinner", "recipe_id": "shepherds-pie"}]
+    assert _shortlist(library, fixed=twice).status_code == 400

@@ -268,6 +268,24 @@ def shortlist(
         if str(item.get("name", "")).strip()
     }
 
+    def make(recipe: Recipe, copies: int, types: list[str], was_guessed: bool) -> MealCandidate:
+        keys = _ingredient_keys(recipe)
+        return MealCandidate(
+            recipe_id=recipe.recipe_id,
+            title=recipe.title,
+            meal_types=types,
+            meal_types_guessed=was_guessed,
+            total_time_minutes=recipe.total_time_minutes,
+            servings=recipe.servings,
+            cuisine=recipe.cuisine,
+            ingredients=keys,
+            pantry=pantry_coverage(recipe, pantry_items, pantry_ids),
+            sale_savings=None if savings is None else savings.get(recipe.recipe_id, 0.0),
+            perishables=_perishables(keys),
+            amounts=_amounts(recipe),
+            copies=copies,
+        )
+
     out = MealShortlist(slots={m: n for m, n in req.meals.items() if n > 0})
     notes: list[str] = []
     duplicates = 0
@@ -285,26 +303,21 @@ def shortlist(
         ):
             left_out += 1
             continue
-        keys = _ingredient_keys(recipe)
-        candidate = MealCandidate(
-            recipe_id=recipe.recipe_id,
-            title=recipe.title,
-            meal_types=types,
-            meal_types_guessed=was_guessed,
-            total_time_minutes=recipe.total_time_minutes,
-            servings=recipe.servings,
-            cuisine=recipe.cuisine,
-            ingredients=keys,
-            pantry=pantry_coverage(recipe, pantry_items, pantry_ids),
-            sale_savings=None if savings is None else savings.get(recipe.recipe_id, 0.0),
-            perishables=_perishables(keys),
-            amounts=_amounts(recipe),
-            copies=copies,
-        )
+        candidate = make(recipe, copies, types, was_guessed)
         guessed += was_guessed
         no_servings += recipe.servings is None
         for meal in wanted:
             out.candidates.setdefault(meal, []).append(candidate)
+
+    # Meals the person is already making are always on their meal's list,
+    # whatever their tags, time or allergens: the person chose them.
+    by_id = {r.recipe_id: r for r in recipes}
+    made: dict[str, MealCandidate] = {}
+    for f in req.fixed:
+        recipe = by_id[f.recipe_id]  # checked by the router
+        types, was_guessed = meal_types(recipe)
+        made[f.recipe_id] = make(recipe, 1, types, was_guessed).model_copy(
+            update={"picked_for": "fixed"})
 
     # Shared ingredients, counted over every fitting recipe so the "share"
     # and "use up" priorities can nominate by them.
@@ -313,6 +326,10 @@ def shortlist(
         # The person's priorities pick which recipes the planner sees; the
         # cap keeps its input (and cost) small.
         out.candidates[meal] = nominate(found, req.priorities, rng or random.Random())
+    for f in req.fixed:
+        found = out.candidates.setdefault(f.meal, [])
+        found[:] = [c for c in found if c.recipe_id != f.recipe_id]
+        found.append(made[f.recipe_id])
     # Counted again over the shortlist alone: the planner is told how many
     # *shortlisted* recipes share each ingredient, not ones it never sees.
     _count_shared(out.candidates)
@@ -394,6 +411,14 @@ def check(req: MealPlanRequest) -> str | None:
     unknown = [p for p in req.priorities if p not in AVAILABLE]
     if unknown:
         return "That priority is coming soon."
+    slots = [(f.day, f.meal) for f in req.fixed]
+    if len(set(slots)) != len(slots):
+        return "Two meals you're making are on the same day and meal."
+    for f in req.fixed:
+        if f.day > req.meals.get(f.meal, 0):
+            return (f"You're making something for day {f.day} {f.meal}, but the plan "
+                    f"has {req.meals.get(f.meal, 0)} {f.meal}s. Plan more {f.meal}s "
+                    "or remove that meal.")
     return None
 
 
@@ -568,6 +593,7 @@ def best_swaps(
     short: MealShortlist,
     priorities: list[str],
     limit: int = SWAPS,
+    fixed: set[tuple[int, str]] | frozenset[tuple[int, str]] = frozenset(),
 ) -> list[PlanSwap]:
     """The changes that raise `pid`'s score the most, best first, with what
     each does to the weighted total. None when code can't measure `pid`.
@@ -595,7 +621,8 @@ def best_swaps(
     used = {p.recipe_id for p in meals}
     found: list[PlanSwap] = []
     for n, p in enumerate(meals):
-        if p.leftovers_from_day is not None or (p.day, p.recipe_id) in fed:
+        if (p.leftovers_from_day is not None or (p.day, p.recipe_id) in fed
+                or (p.day, p.meal) in fixed):
             continue
         for c in short.candidates.get(p.meal, []):
             if c.recipe_id in used:
@@ -629,6 +656,7 @@ def optimize(
     short: MealShortlist,
     priorities: list[str],
     rounds: int = 12,
+    fixed: dict[tuple[int, str], str] | None = None,
 ) -> list[PlannedMeal]:
     """The plan that scores best by code's measures, cooked fresh
     (leftovers are left to the planner agent's judgment).
@@ -637,8 +665,11 @@ def optimize(
     most, then improves it: each round makes the single best change, either
     another recipe in one meal or two meals trading places, until no change
     helps. A recipe is cooked twice only when a meal has fewer recipes than
-    slots.
+    slots. Meals in `fixed` ((day, meal) -> recipe id) are kept as they
+    are, and the rest is planned around them.
     """
+    fixed = fixed or {}
+    by_id = {c.recipe_id: c for found in short.candidates.values() for c in found}
 
     def total(plan: list[PlannedMeal]) -> float:
         found = score_plan(plan, short, priorities).total
@@ -649,10 +680,13 @@ def optimize(
 
     plan: list[PlannedMeal] = []
     for day, kind in slots:
+        if (day, kind) in fixed and fixed[(day, kind)] in by_id:
+            plan.append(meal(day, kind, by_id[fixed[(day, kind)]]))
+            continue
         found = short.candidates.get(kind, [])
         if not found:
             continue
-        used = {p.recipe_id for p in plan}
+        used = {p.recipe_id for p in plan} | set(fixed.values())
         fresh = [c for c in found if c.recipe_id not in used] or found
         # Ties keep the first: the shortlist's order.
         best = max(fresh, key=lambda c: total([*plan, meal(day, kind, c)]))
@@ -663,6 +697,8 @@ def optimize(
         best_plan, best_total = None, now + 0.05  # a real gain, not rounding
         used = {p.recipe_id for p in plan}
         for n, p in enumerate(plan):
+            if (p.day, p.meal) in fixed:
+                continue
             room = len(short.candidates.get(p.meal, [])) >= sum(1 for q in plan if q.meal == p.meal)
             for c in short.candidates.get(p.meal, []):
                 if c.recipe_id == p.recipe_id or (room and c.recipe_id in used):
@@ -672,7 +708,8 @@ def optimize(
                     best_plan, best_total = tried, t
             for m in range(n + 1, len(plan)):
                 q = plan[m]
-                if q.meal != p.meal or q.recipe_id == p.recipe_id:
+                if (q.meal != p.meal or q.recipe_id == p.recipe_id
+                        or (q.day, q.meal) in fixed):
                     continue
                 tried = list(plan)
                 tried[n] = p.model_copy(update={"recipe_id": q.recipe_id, "title": q.title})

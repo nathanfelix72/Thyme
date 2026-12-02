@@ -124,6 +124,8 @@ class _Facts:
             for meal in meal_plan.PLANNED_MEALS
             if day <= short.slots.get(meal, 0)
         ]
+        # (day, meal) -> recipe id of the meals the person is already making.
+        self.fixed: dict[tuple[int, str], str] = {(f.day, f.meal): f.recipe_id for f in req.fixed}
         self.calendar: list[str] = []
         self.notes: list[str] = list(short.notes)
 
@@ -223,6 +225,13 @@ def _check(meals: list[_Meal], facts: _Facts) -> tuple[list[PlannedMeal], list[s
             problems.append(f"{where}: {m.recipe!r} isn't a candidate id.")
             continue
         rid = candidate.recipe_id
+        kept = facts.fixed.get((m.day, m.meal))
+        if kept and (rid != kept or m.leftovers_from_day is not None):
+            title = facts.ids[facts.short_id(kept)].title if kept in facts.sid else "it"
+            problems.append(
+                f"{where}: the person is already making {title} for this meal; keep it."
+            )
+            continue
         if m.leftovers_from_day is not None:
             if not allowed:
                 problems.append(f"{where}: leftovers aren't allowed in this plan.")
@@ -407,7 +416,8 @@ class _Bench:
             return {"swaps": [], "note": f"Code can't measure \"{_label(pid)}\"; judge it yourself."}
         if self.problems:
             return {"error": "Fix the plan's problems first.", "problems": self.problems}
-        swaps = meal_plan.best_swaps(pid, self.plan, self.facts.short, ranked)
+        swaps = meal_plan.best_swaps(pid, self.plan, self.facts.short, ranked,
+                                     fixed=set(self.facts.fixed))
         return {
             "priority": _label(pid),
             "swaps": [
@@ -606,17 +616,24 @@ def _review_task(bench: _Bench) -> str:
     )
     nearby = []
     for pid in facts.req.priorities:
-        for w in meal_plan.best_swaps(pid, bench.plan, facts.short, facts.req.priorities, limit=2):
+        for w in meal_plan.best_swaps(pid, bench.plan, facts.short, facts.req.priorities,
+                                      limit=2, fixed=set(facts.fixed)):
             nearby.append(
                 f"- {facts.day_label(w.day)} {w.meal}: {facts.short_id(w.recipe_id)} "
                 f"{w.title} for {w.replaces}: {_label(pid)} +{w.gain}, total "
                 + (f"{w.total_change:+.1f}" if w.total_change is not None else "?")
             )
     problems = "\n".join(f"- {x}" for x in bench.problems)
+    kept = "\n".join(
+        f"- {facts.day_label(d)} {m}: {facts.short_id(r)} {facts.ids[facts.short_id(r)].title}"
+        for (d, m), r in sorted(facts.fixed.items()) if r in facts.sid
+    )
     return (
         "You are the planner. The app has already found the plan that scores "
         "best on the person's priorities (total weighted 3, 2, 1):\n"
         f"{_plan_text(bench.plan, facts)}\n\n"
+        + (f"The person is already making these, so they stay as they are "
+           f"(plan the rest around them):\n{kept}\n\n" if kept else "")
         + (f"It still breaks these rules; fix them first:\n{problems}\n\n" if bench.problems else "")
         + f"Its scores (total {card.total}):\n{scores}\n\n"
         + ("Changes that would raise one priority (each lowers the total or "
@@ -749,7 +766,8 @@ def _run(job: _Job, facts: _Facts) -> None:
         if name:
             first["cache_control"] = {"type": "ephemeral"}
         _update(job, stage="Finding the plan that scores best…")
-        bench.start(meal_plan.optimize(facts.slots, facts.short, facts.req.priorities))
+        bench.start(meal_plan.optimize(facts.slots, facts.short, facts.req.priorities,
+                                       fixed=facts.fixed))
         steps.append(AgentStep(
             tool="optimize",
             text="The app found the plan that scores best"

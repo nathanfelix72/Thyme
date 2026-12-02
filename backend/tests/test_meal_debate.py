@@ -455,3 +455,32 @@ def test_a_recipe_on_two_meal_lists_has_one_id():
     _, problems = _check([_meal(1, "lunch", "r1"), _meal(1, "dinner", "r1"),
                           _meal(2, "dinner", "r2")], facts)
     assert any("already cooked" in p for p in problems)
+
+
+def test_a_meal_being_made_must_stay():
+    from app.modules.shop.meal_debate import _check
+    from app.modules.shop.schemas import FixedMeal
+
+    facts = _facts()
+    facts.fixed = {(2, "dinner"): "chicken-picatta"}
+    plan = [_meal(1, "breakfast", "r1"), _meal(1, "dinner", "r2"),
+            _meal(2, "dinner", "r3"), _meal(3, "dinner", "r4")]
+    _, problems = _check(plan, facts)
+    assert problems[0] == ("Day 2 dinner: the person is already making Chicken Picatta for "
+                           "this meal; keep it.")
+    assert FixedMeal(day=2, meal="dinner", recipe_id="x").day == 2
+
+
+def test_the_agent_hears_about_meals_being_made(app, monkeypatch):
+    from app.modules.shop import meal_debate
+
+    fake = FakeAgent([[("finish", {"summary": "Done."})]])
+    monkeypatch.setattr(meal_debate, "_planner_model", lambda _uid: (fake, None))
+    body = {**BODY, "fixed": [{"day": 2, "meal": "dinner", "recipe_id": "taco-soup"}]}
+    shown = _shortlist_id(app, body)
+    started = app.post("/api/shop/plan/debate", json={"shortlist_id": shown}, headers=ME)
+    debate = app.get(f"/api/shop/plan/debate/{started.json()['debate_id']}", headers=ME).json()
+    plan = {(p["day"], p["meal"]): p["title"] for p in debate["plan"]}
+    assert plan[(2, "dinner")] == "Taco Soup"
+    task = fake.seen[0][0].content[1]["text"]
+    assert "The person is already making these" in task and "Taco Soup" in task
