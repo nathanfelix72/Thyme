@@ -4022,33 +4022,6 @@ h1 {
 .community-rating { color: var(--muted); font-size: 0.84rem; }
 .starter-cleanup-list { margin: 0.5rem 0; padding-left: 1.2rem; }
 
-/* ---- smart import ---- */
-.smart-dropzone { display: grid; justify-items: center; gap: 0.4rem; padding: 1.75rem 1rem; border: 2px dashed var(--line); border-radius: 16px; background: var(--panel-soft); text-align: center; }
-.smart-dropzone.is-dragging { border-color: var(--leaf-deep); background: rgba(99, 133, 103, 0.12); }
-.smart-browse { display: inline-block; padding: 0.55rem 1rem; border: 1px solid var(--leaf-deep); border-radius: 999px; color: var(--leaf-deep); font-weight: 700; cursor: pointer; }
-.smart-browse input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-.smart-browse:focus-within { outline: 2px solid var(--leaf-deep); outline-offset: 2px; }
-.smart-file-list { list-style: none; margin: 0.75rem 0; padding: 0; display: grid; gap: 0.25rem; }
-.smart-file-list li { display: flex; align-items: center; gap: 0.75rem; }
-.smart-file-list li > span:first-child { flex: 1; overflow-wrap: anywhere; }
-.smart-progress { width: 100%; height: 0.8rem; accent-color: var(--leaf-deep); }
-.smart-toolbar { display: flex; gap: 0.5rem; margin: 0.5rem 0; }
-.smart-review-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.6rem; }
-.smart-review-item { padding: 0.75rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-soft); }
-.smart-review-item.is-skipped { opacity: 0.7; }
-.smart-review-row { display: flex; align-items: flex-start; gap: 0.75rem; }
-.smart-review-fields { flex: 1; display: grid; gap: 0.35rem; min-width: 0; }
-.smart-review-fields input { width: 100%; padding: 0.5rem 0.65rem; border: 1px solid var(--line); border-radius: 10px; background: var(--input-bg); color: var(--ink); font: inherit; }
-.smart-title { font-weight: 700; }
-.smart-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
-.smart-chip { padding: 0.15rem 0.55rem; border-radius: 999px; background: var(--line); font-size: 0.78rem; }
-.smart-chip.is-dup { background: rgba(201, 154, 27, 0.25); }
-.smart-preview { margin: 0.6rem 0 0; padding: 0.7rem; max-height: 16rem; overflow: auto; white-space: pre-wrap; border-radius: 10px; background: var(--input-bg); font-size: 0.82rem; }
-.smart-problems { margin: 1rem 0; }
-
-.smart-sources { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 1rem; align-items: start; }
-.smart-drive { padding: 1.25rem 1rem; border: 1px solid var(--line); border-radius: 16px; background: var(--panel-soft); }
-.smart-drive h3 { margin: 0 0 0.5rem; }
 
 /* Kroger order popup (inside .recipe-drawer, so it uses its light colors) */
 .order-open-btn,
@@ -4373,19 +4346,81 @@ h1 {
 .illustration-option .sticker-icon { width: 3.4rem; height: 3.4rem; display: block; }
 .illustration-footer { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-top: 0.4rem; }
 
-/* ---- Add recipes (one flow for files, links, Drive and pasted text) ---- */
-.add-input-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 1rem; align-items: stretch; }
-.add-textbox { display: grid; gap: 0.4rem; font-weight: 600; font-size: 0.9rem; }
-.add-textbox textarea { width: 100%; min-height: 9rem; padding: 0.7rem 0.8rem; border: 1px solid var(--line); border-radius: 12px; background: var(--input-bg); color: var(--ink); font: inherit; font-weight: 400; resize: vertical; }
-.add-detected { margin: 0.75rem 0 0.25rem; }
-.add-override { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin: 0.4rem 0; font-size: 0.88rem; font-weight: 600; }
+/* ---- Add recipes: one flow for files, links, Google Drive and pasted text ---- */
+/* minmax(0, 1fr): grid tracks may shrink below their content, so long file names / URLs never push past the card. */
+.add-recipes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; margin-top: 1.5rem; }
+.add-recipes h2 { margin: 0; font-family: var(--font-display); font-size: 1.4rem; }
+.add-recipes h3 { margin: 0 0 0.5rem; font-size: 1rem; }
+.add-lede { margin: 0.2rem 0 0; color: var(--muted); }
+
+.add-input-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem; }
+.add-col { display: grid; grid-template-rows: auto 1fr; gap: 0.4rem; min-width: 0; }
+.add-col-label, .add-detected-label { font-size: 0.78rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+.add-dropzone { display: grid; place-content: center; justify-items: center; gap: 0.5rem; min-height: 11.5rem; padding: 1.25rem 1rem; border: 2px dashed var(--line); border-radius: 16px; background: var(--panel-soft); text-align: center; transition: border-color 0.15s, background 0.15s; }
+.add-dropzone.is-dragging { border-color: var(--leaf-deep); background: rgba(99, 133, 103, 0.14); }
+.add-drop-title { margin: 0; }
+.add-browse { display: inline-block; padding: 0.5rem 1.1rem; border: 1px solid var(--leaf-deep); border-radius: 999px; color: var(--leaf-deep); font-weight: 700; cursor: pointer; }
+.add-browse input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.add-browse:focus-within { outline: 2px solid var(--leaf-deep); outline-offset: 2px; }
+.add-textarea { width: 100%; height: 100%; min-height: 11.5rem; padding: 0.8rem 0.95rem; border: 1px solid var(--line); border-radius: 16px; background: var(--input-bg); color: var(--ink); font: inherit; line-height: 1.45; resize: vertical; }
+.add-textarea:focus-visible { outline: 2px solid var(--leaf-deep); outline-offset: 2px; }
+
+.add-files { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.add-files li { display: inline-flex; align-items: center; gap: 0.5rem; max-width: 100%; padding: 0.25rem 0.35rem 0.25rem 0.8rem; border: 1px solid var(--line); border-radius: 999px; background: var(--panel-soft); font-size: 0.88rem; }
+.add-file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.add-files li button { flex: none; width: 1.5rem; height: 1.5rem; border: none; border-radius: 50%; background: transparent; color: var(--muted); font: inherit; font-size: 0.8rem; line-height: 1; cursor: pointer; }
+.add-files li button:hover { background: var(--line); color: var(--ink); }
+
+.add-detected { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.5rem; }
+.add-pill { padding: 0.2rem 0.7rem; border-radius: 999px; background: rgba(63, 107, 69, 0.16); color: var(--leaf-deep); font-size: 0.86rem; font-weight: 600; }
+[data-theme="dark"] .add-pill { background: rgba(165, 200, 154, 0.16); }
+.add-link { padding: 0; border: none; background: transparent; color: var(--leaf-deep); font: inherit; font-size: 0.88rem; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.add-override { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; font-size: 0.88rem; font-weight: 600; }
 .add-override select { padding: 0.4rem 0.6rem; border: 1px solid var(--line); border-radius: 10px; background: var(--input-bg); color: var(--ink); font: inherit; }
-.add-connect { display: grid; justify-items: start; gap: 0.5rem; padding: 0.9rem 1rem; margin: 0.6rem 0; border: 1px solid var(--line); border-radius: 14px; background: var(--panel-soft); }
-.add-connect p { margin: 0; }
-.add-tips { margin-top: 1rem; }
-.smart-review-image { display: flex; align-items: center; gap: 0.75rem; }
-.smart-source { overflow-wrap: anywhere; }
-.add-imported-list { list-style: none; margin: 0.4rem 0 1rem; padding: 0; display: grid; gap: 0.4rem; }
-.add-imported-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.8rem; padding: 0.55rem 0.75rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-soft); }
-.add-imported-title { font-weight: 700; flex: 1 1 12rem; }
-.add-imported-actions { display: inline-flex; gap: 0.5rem; }
+
+.add-callout { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem 1rem; padding: 0.75rem 1rem; border: 1px solid var(--line); border-left-width: 4px; border-radius: 14px; background: var(--panel-soft); font-size: 0.92rem; line-height: 1.4; }
+.add-callout p { margin: 0; flex: 1 1 18rem; }
+.add-callout.is-info { border-left-color: var(--leaf); }
+.add-callout.is-success { border-left-color: var(--citrus); }
+.add-callout.is-error { border-color: rgba(107, 44, 36, 0.3); border-left-color: #a33; background: rgba(255, 232, 228, 0.95); color: #6b2c24; }
+
+.add-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; }
+.add-primary { display: inline-block; padding: 0.7rem 1.2rem; border: none; border-radius: 12px; background: var(--leaf-deep); color: var(--btn-fg); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
+.add-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+.add-secondary { padding: 0.5rem 0.25rem; border: none; background: transparent; color: var(--leaf-deep); font: inherit; font-weight: 700; cursor: pointer; }
+.add-tips { margin: 0; }
+.add-progress { width: 100%; height: 0.8rem; accent-color: var(--leaf-deep); }
+.add-current { margin: 0; overflow-wrap: anywhere; }
+
+.add-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem 1rem; }
+.add-toolbar-links { display: flex; gap: 1rem; }
+.add-review-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
+.add-review-item { min-width: 0; padding: 0.65rem 0.85rem; border: 1px solid var(--line); border-radius: 14px; background: var(--panel-soft); }
+.add-review-item.is-skipped { background: transparent; }
+.add-review-item.is-skipped .add-review-main { opacity: 0.7; }
+.add-review-row { display: flex; align-items: flex-start; gap: 0.75rem; }
+.add-review-check { flex: none; width: 1.1rem; height: 1.1rem; margin-top: 0.6rem; accent-color: var(--leaf-deep); }
+.add-review-thumb { flex: none; width: 4.25rem; }
+.add-review-thumb .recipe-image-thumb { width: 4.25rem; height: 4.25rem; border-radius: 11px; }
+.add-use-image { flex: none; display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.82rem; font-weight: 600; color: var(--ink); cursor: pointer; }
+.add-use-image input { flex: none; width: 1rem; height: 1rem; margin: 0; accent-color: var(--leaf-deep); }
+.add-review-main { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.35rem; }
+/* The title reads as text until you hover or focus it, so a long list of recipes stays easy to scan. */
+.add-review-title { width: 100%; padding: 0.4rem 0.65rem; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--ink); font: inherit; font-size: 1.02rem; font-weight: 700; }
+.add-review-title:hover, .add-review-title:focus { border-color: var(--line); background: var(--input-bg); }
+.add-review-title:focus-visible { outline: 2px solid var(--leaf-deep); outline-offset: 1px; }
+.add-review-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.8rem; padding-left: 0.65rem; }
+.add-review-source { flex: 1 1 12rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 0.82rem; }
+.add-review-tags { flex: 0 1 13rem; min-width: 0; padding: 0.3rem 0.65rem; border: 1px solid var(--line); border-radius: 999px; background: var(--input-bg); color: var(--ink); font: inherit; font-size: 0.82rem; }
+.add-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; padding-left: 0.65rem; }
+.add-chip { padding: 0.15rem 0.6rem; border-radius: 10px; background: var(--line); font-size: 0.76rem; }
+.add-chip.is-dup { background: rgba(201, 154, 27, 0.25); }
+.add-preview { margin: 0.6rem 0 0; padding: 0.7rem; max-height: 16rem; overflow: auto; white-space: pre-wrap; border-radius: 10px; background: var(--input-bg); font-size: 0.82rem; }
+
+.add-problems summary { cursor: pointer; color: var(--muted); font-weight: 600; }
+.add-problems ul, .add-problems-list { margin: 0.5rem 0 0; padding-left: 1.2rem; font-size: 0.9rem; display: grid; gap: 0.25rem; }
+.add-problem-path { overflow-wrap: anywhere; font-weight: 600; }
+.add-imported-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.4rem; }
+.add-imported-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.8rem; padding: 0.55rem 0.85rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-soft); }
+.add-imported-title { flex: 1 1 12rem; font-weight: 700; }
+.add-imported-actions { display: inline-flex; gap: 0.9rem; }

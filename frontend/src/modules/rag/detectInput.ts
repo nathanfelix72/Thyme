@@ -115,8 +115,8 @@ export function summarizeFiles(files: { name: string }[]): FileSummary {
 
 const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 
-/** "Detected: 3 files, 1 zip" / "Detected: Google Drive folder" / ... or null when there is nothing yet. */
-export function describeInput(files: { name: string }[], detection: Detection): string | null {
+/** What was detected, as separate short phrases: ["3 files, 1 zip", "recipe website", ...]. */
+export function describeParts(files: { name: string }[], detection: Detection): string[] {
   const parts: string[] = [];
   const f = summarizeFiles(files);
   const fileParts = [
@@ -143,5 +143,11 @@ export function describeInput(files: { name: string }[], detection: Detection): 
   } else if (detection.kind === "text") {
     parts.push("pasted recipe text");
   }
+  return parts;
+}
+
+/** "Detected: 3 files, 1 zip" / "Detected: Google Drive folder" / ... or null when there is nothing yet. */
+export function describeInput(files: { name: string }[], detection: Detection): string | null {
+  const parts = describeParts(files, detection);
   return parts.length ? `Detected: ${parts.join(" + ")}` : null;
 }

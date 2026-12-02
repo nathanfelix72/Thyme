@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { apiFetch } from "../../lib/api";
-import { ACCEPT, MAX_URLS, classifyInput, describeInput, summarizeFiles } from "./detectInput.ts";
+import { ACCEPT, MAX_URLS, classifyInput, describeParts, summarizeFiles } from "./detectInput.ts";
 import type { Override } from "./detectInput.ts";
 import { errorDetail } from "./helpers";
 import { RecipeDrawer } from "./RecipeDrawer";
@@ -20,6 +21,7 @@ type Item = {
   folder_tags: string[];
   ingredient_count: number;
   image_url: string | null;
+  dish_type: string | null;
   source_kind: "file" | "url" | "text";
   warnings: string[];
   selected: boolean;
@@ -60,6 +62,15 @@ const OVERRIDE_LABELS: Record<Exclude<Override, "">, string> = {
   drive: "Google Drive link(s)",
   text: "Pasted recipe text",
 };
+
+/** One consistent message box for notes, warnings and results. */
+function Callout({ tone, children }: { tone: "info" | "error" | "success"; children: ReactNode }) {
+  return (
+    <div className={`add-callout is-${tone}`} role={tone === "error" ? "alert" : "status"}>
+      {children}
+    </div>
+  );
+}
 
 function formatEta(seconds: number | null): string | null {
   if (seconds === null) return null;
@@ -118,7 +129,7 @@ export function AddRecipes({ googleReturn, googleDetail }: { googleReturn?: stri
   const autoStarted = useRef(false);
 
   const detection = useMemo(() => classifyInput(text, override), [text, override]);
-  const detected = describeInput(files, detection);
+  const detectedParts = describeParts(files, detection);
   const fileSummary = useMemo(() => summarizeFiles(files), [files]);
   const hasDriveLinks = detection.drive.length > 0;
   const driveUsable = Boolean(drive?.configured);
@@ -338,83 +349,82 @@ export function AddRecipes({ googleReturn, googleDetail }: { googleReturn?: stri
   const notImported = [...(job?.skipped ?? []), ...(job?.failed ?? [])];
 
   return (
-    <div className="import-step-panel smart-import add-recipes">
+    <div className="add-recipes">
       {phase === "pick" ? (
         <>
-          <h2>Add recipes</h2>
-          <p>
-            Drop files, paste a link, or paste a recipe. You'll review everything before anything is saved.
-          </p>
           <div className="add-input-grid">
-            <div
-              className={`smart-dropzone${dragging ? " is-dragging" : ""}`}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragging(true);
-              }}
-              onDragLeave={() => setDragging(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDragging(false);
-                addFiles(e.dataTransfer.files);
-              }}
-            >
-              <p>
-                <strong>Drop files here</strong> or
-              </p>
-              <label className="smart-browse">
-                Choose files
-                <input
-                  type="file"
-                  multiple
-                  accept={ACCEPT}
-                  onChange={(e) => {
-                    addFiles(e.target.files);
-                    e.target.value = "";
-                  }}
-                />
-              </label>
-              <p className="field-hint">PDF · Word · Excel · CSV · text · JSON · zip · photos</p>
+            <div className="add-col">
+              <span className="add-col-label">Files</span>
+              <div
+                className={`add-dropzone${dragging ? " is-dragging" : ""}`}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragging(true);
+                }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragging(false);
+                  addFiles(e.dataTransfer.files);
+                }}
+              >
+                <p className="add-drop-title">
+                  <strong>Drop files here</strong> or
+                </p>
+                <label className="add-browse">
+                  Choose files
+                  <input
+                    type="file"
+                    multiple
+                    accept={ACCEPT}
+                    onChange={(e) => {
+                      addFiles(e.target.files);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+                <p className="field-hint">PDF · Word · Excel · CSV · text · JSON · zip · photos</p>
+              </div>
             </div>
-            <label className="add-textbox">
-              <span>Paste a link, several links, or a recipe</span>
+            <label className="add-col">
+              <span className="add-col-label">Links or a pasted recipe</span>
               <textarea
+                className="add-textarea"
                 value={text}
-                rows={7}
                 onChange={(e) => {
                   setText(e.target.value);
                   setDriveAsk("");
                 }}
-                placeholder={"https://… (one link per line)\n\nor paste the recipe itself"}
+                placeholder={"Paste a link, several links (one per line), or the recipe itself"}
                 spellCheck={false}
               />
             </label>
           </div>
 
           {files.length ? (
-            <ul className="smart-file-list">
+            <ul className="add-files" aria-label="Files to add">
               {files.map((f, i) => (
                 <li key={`${f.name}-${i}`}>
-                  <span>{f.name}</span>
-                  <span className="field-hint">{(f.size / 1024).toFixed(0)} KB</span>
-                  <button type="button" className="text-btn" onClick={() => setFiles(files.filter((_, j) => j !== i))}>
-                    Remove
+                  <span className="add-file-name" title={f.name}>{f.name}</span>
+                  <span className="field-hint">{f.size >= 1_000_000 ? `${(f.size / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(f.size / 1000))} KB`}</span>
+                  <button type="button" aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}>
+                    ✕
                   </button>
                 </li>
               ))}
             </ul>
           ) : null}
 
-          {detected ? (
+          {detectedParts.length ? (
             <div className="add-detected" role="status" aria-live="polite">
-              <strong>{detected}</strong>
+              <span className="add-detected-label">Detected</span>
+              {detectedParts.map((part) => (
+                <span key={part} className="add-pill">{part}</span>
+              ))}
               {text.trim() ? (
-                <>
-                  {" · "}
-                  <button type="button" className="text-btn" aria-expanded={changing} onClick={() => setChanging((v) => !v)}>
-                    Not right? Change
-                  </button>
-                </>
+                <button type="button" className="add-link" aria-expanded={changing} onClick={() => setChanging((v) => !v)}>
+                  Not right? Change
+                </button>
               ) : null}
             </div>
           ) : null}
@@ -433,48 +443,53 @@ export function AddRecipes({ googleReturn, googleDetail }: { googleReturn?: stri
           ) : null}
 
           {detection.web.length > MAX_URLS ? (
-            <p className="inline-notice kind-error" role="alert">
-              That's {detection.web.length} links; the limit is {MAX_URLS} per import.
-            </p>
+            <Callout tone="error">That's {detection.web.length} links; the limit is {MAX_URLS} per import.</Callout>
           ) : null}
           {detection.social.length ? (
-            <p className="inline-notice kind-info">
-              Links from Instagram, TikTok, YouTube, Facebook and Pinterest can't be imported yet. Try the recipe's own
-              website instead.
-            </p>
+            <Callout tone="info">
+              <p>
+                Links from Instagram, TikTok, YouTube, Facebook and Pinterest can't be imported yet. Try the recipe's own
+                website instead.
+              </p>
+            </Callout>
           ) : null}
           {fileSummary.photos ? (
-            <p className="field-hint">Reading photos is coming soon. Photos you add will be listed but not imported yet.</p>
+            <Callout tone="info">
+              <p>Reading photos is coming soon. Photos you add will be listed but not imported yet.</p>
+            </Callout>
           ) : null}
           {fileSummary.unsupported.length ? (
-            <p className="field-hint">Not supported (will be skipped): {fileSummary.unsupported.join(", ")}</p>
+            <Callout tone="info">
+              <p>Not supported, so these will be skipped: {fileSummary.unsupported.join(", ")}</p>
+            </Callout>
           ) : null}
 
           {hasDriveLinks && drive && !driveUsable ? (
-            <p className="inline-notice kind-info">
-              Google isn't set up for this app yet, so Drive links can't be read. Follow the one-time Google setup on the{" "}
-              <Link to="/plan#google-setup">Plan page</Link> (it includes the Drive steps).
-            </p>
-          ) : needDriveConnect ? (
-            <div className="add-connect">
+            <Callout tone="info">
               <p>
-                {driveAsk || (drive?.needs_reconnect ? "Your Google Drive connection expired. Please reconnect." : "Connect Google Drive to read this link.")}{" "}
-                Thyme only reads files; it never changes anything in Drive.
+                Google isn't set up for this app yet, so Drive links can't be read. Follow the one-time Google setup on the{" "}
+                <Link to="/plan#google-setup">Plan page</Link> (it includes the Drive steps).
               </p>
-              <div className="settings-actions">
-                <button type="button" disabled={driveBusy} onClick={() => void connectDrive()}>
-                  {driveBusy ? "Opening Google…" : drive?.needs_reconnect ? "Reconnect Google Drive" : "Connect Google Drive"}
-                </button>
-              </div>
-              <p className="field-hint">You'll come back here and the import will continue.</p>
-            </div>
+            </Callout>
+          ) : needDriveConnect ? (
+            <Callout tone="info">
+              <p>
+                {driveAsk || (drive?.needs_reconnect ? "Your Google Drive connection expired." : "Connect Google Drive to read this link.")}{" "}
+                <span className="field-hint">Thyme only reads files, never changes anything in Drive. You'll come back here and the import continues.</span>
+              </p>
+              <button type="button" className="add-primary" disabled={driveBusy} onClick={() => void connectDrive()}>
+                {driveBusy ? "Opening Google…" : drive?.needs_reconnect ? "Reconnect Google Drive" : "Connect Google Drive"}
+              </button>
+            </Callout>
           ) : null}
 
-          {notice ? <p className="settings-status" role="status">{notice}</p> : null}
-          {error ? <p className="inline-notice kind-error" role="alert">{error}</p> : null}
-          <div className="settings-actions">
+          {notice ? <Callout tone={googleReturn === "error" ? "error" : "success"}><p>{notice}</p></Callout> : null}
+          {error ? <Callout tone="error"><p>{error}</p></Callout> : null}
+
+          <div className="add-actions">
             <button
               type="button"
+              className="add-primary"
               disabled={nothingToAdd || busy || needDriveConnect || detection.web.length > MAX_URLS}
               onClick={() => void start()}
             >
@@ -489,16 +504,18 @@ export function AddRecipes({ googleReturn, googleDetail }: { googleReturn?: stri
 
       {phase === "running" ? (
         <>
-          <h2>Reading your recipes…</h2>
-          <progress className="smart-progress" max={100} value={job?.percent ?? 0} aria-label="Import progress" />
-          <p role="status" aria-live="polite">
-            Item {Math.min((job?.files_done ?? 0) + 1, job?.files_total ?? 1)} of {job?.files_total ?? "…"}
-            {eta ? ` · ${eta}` : ""}
-          </p>
-          {job?.current_file ? <p className="field-hint">Now reading {job.current_file}</p> : null}
+          <div>
+            <h2>Reading your recipes…</h2>
+            <p className="add-lede" role="status" aria-live="polite">
+              Item {Math.min((job?.files_done ?? 0) + 1, job?.files_total ?? 1)} of {job?.files_total ?? "…"}
+              {eta ? ` · ${eta}` : ""}
+            </p>
+          </div>
+          <progress className="add-progress" max={100} value={job?.percent ?? 0} aria-label="Import progress" />
+          {job?.current_file ? <p className="field-hint add-current">Now reading {job.current_file}</p> : null}
           {lastMessage ? <p className="field-hint">{lastMessage}</p> : null}
-          <div className="settings-actions">
-            <button type="button" className="text-btn" onClick={() => void cancel()}>
+          <div className="add-actions">
+            <button type="button" className="add-secondary" onClick={() => void cancel()}>
               Stop
             </button>
           </div>
@@ -507,130 +524,159 @@ export function AddRecipes({ googleReturn, googleDetail }: { googleReturn?: stri
 
       {phase === "review" && job ? (
         <>
-          <h2>Review before saving</h2>
-          <p>
-            Found {items.length} recipe{items.length === 1 ? "" : "s"}
-            {job.status === "cancelled" ? " (stopped early)" : ""}. Nothing is saved until you press import.
-          </p>
+          <div>
+            <h2>Review before saving</h2>
+            <p className="add-lede">
+              Found {items.length} recipe{items.length === 1 ? "" : "s"}
+              {job.status === "cancelled" ? " (stopped early)" : ""}. Nothing is saved until you press import.
+            </p>
+          </div>
           {items.length ? (
-            <div className="smart-toolbar">
-              <button type="button" className="text-btn" onClick={() => setAll(() => true)}>Select all</button>
-              <button type="button" className="text-btn" onClick={() => setAll(() => false)}>Select none</button>
-              <button type="button" className="text-btn" onClick={() => setAll((i) => i.selected)}>Recommended</button>
+            <div className="add-toolbar">
+              <div className="add-toolbar-links">
+                <button type="button" className="add-link" onClick={() => setAll(() => true)}>Select all</button>
+                <button type="button" className="add-link" onClick={() => setAll(() => false)}>Select none</button>
+                <button type="button" className="add-link" onClick={() => setAll((i) => i.selected)}>Recommended</button>
+              </div>
+              <span className="field-hint" role="status">{chosen.length} of {items.length} selected</span>
             </div>
           ) : null}
-          <ul className="smart-review-list">
+          <ul className="add-review-list">
             {items.map((item) => {
               const edit = edits[item.id];
               if (!edit) return null;
+              const hasChips = Boolean(item.duplicate_kind) || item.warnings.length > 0;
               return (
-                <li key={item.id} className={`smart-review-item${edit.selected ? "" : " is-skipped"}`}>
-                  <div className="smart-review-row">
+                <li key={item.id} className={`add-review-item${edit.selected ? "" : " is-skipped"}`}>
+                  <div className="add-review-row">
                     <input
                       type="checkbox"
+                      className="add-review-check"
                       checked={edit.selected}
                       aria-label={`Import ${edit.title}`}
                       onChange={(e) => setEdits({ ...edits, [item.id]: { ...edit, selected: e.target.checked } })}
                     />
-                    <div className="smart-review-fields">
+                    {/* Every row has a thumbnail (the page's picture, or a sticker) so the list lines up. */}
+                    <div className="add-review-thumb">
+                      <RecipeImage
+                        recipe={{
+                          title: edit.title,
+                          tags: item.tags,
+                          dish_type: item.dish_type,
+                          image: item.image_url,
+                          thumb: item.image_url,
+                        }}
+                        variant="thumb"
+                      />
+                    </div>
+                    <div className="add-review-main">
                       <input
-                        className="smart-title"
+                        className="add-review-title"
                         value={edit.title}
                         aria-label="Title"
                         onChange={(e) => setEdits({ ...edits, [item.id]: { ...edit, title: e.target.value } })}
                       />
-                      <input
-                        value={edit.tags}
-                        aria-label="Tags (comma-separated)"
-                        placeholder="tags, comma-separated"
-                        onChange={(e) => setEdits({ ...edits, [item.id]: { ...edit, tags: e.target.value } })}
-                      />
-                      <p className="field-hint smart-source">
-                        {item.source_file} · {item.ingredient_count} ingredient{item.ingredient_count === 1 ? "" : "s"}
-                      </p>
-                      {item.image_url ? (
-                        <div className="smart-review-image">
-                          <RecipeImage recipe={{ title: item.title, image: item.image_url, thumb: item.image_url }} variant="thumb" />
-                          <label className="check-row">
+                      <div className="add-review-meta">
+                        <span className="add-review-source" title={item.source_file}>
+                          {item.source_file} · {item.ingredient_count} ingredient{item.ingredient_count === 1 ? "" : "s"}
+                        </span>
+                        {item.image_url ? (
+                          <label className="add-use-image" title="Linked from the source; it isn't copied.">
                             <input
                               type="checkbox"
                               checked={edit.useImage}
                               onChange={(e) => setEdits({ ...edits, [item.id]: { ...edit, useImage: e.target.checked } })}
                             />
                             Use this image
-                            <span className="field-hint">Linked from the source; it isn't copied.</span>
                           </label>
+                        ) : null}
+                        <input
+                          className="add-review-tags"
+                          value={edit.tags}
+                          aria-label="Tags (comma-separated)"
+                          placeholder="Add tags"
+                          onChange={(e) => setEdits({ ...edits, [item.id]: { ...edit, tags: e.target.value } })}
+                        />
+                      </div>
+                      {hasChips ? (
+                        <div className="add-chips">
+                          {item.duplicate_kind ? (
+                            <span className="add-chip is-dup">
+                              {item.duplicate_kind === "library"
+                                ? `already in your library: ${item.duplicate_of}`
+                                : `possible duplicate of ${item.duplicate_of}`}
+                            </span>
+                          ) : null}
+                          {item.warnings.map((w) => (
+                            <span key={w} className="add-chip">{w}</span>
+                          ))}
                         </div>
                       ) : null}
-                      <div className="smart-chips">
-                        {item.duplicate_kind ? (
-                          <span className="smart-chip is-dup">
-                            {item.duplicate_kind === "library"
-                              ? `already in your library: ${item.duplicate_of}`
-                              : `possible duplicate of ${item.duplicate_of}`}
-                          </span>
-                        ) : null}
-                        {item.warnings.map((w) => (
-                          <span key={w} className="smart-chip">{w}</span>
-                        ))}
-                      </div>
                     </div>
-                    <button type="button" className="text-btn" aria-expanded={preview[item.id] !== undefined} onClick={() => void togglePreview(item.id)}>
+                    <button type="button" className="add-link" aria-expanded={preview[item.id] !== undefined} onClick={() => void togglePreview(item.id)}>
                       {preview[item.id] !== undefined ? "Hide text" : "Preview"}
                     </button>
                   </div>
-                  {preview[item.id] !== undefined ? <pre className="smart-preview">{preview[item.id] ?? "Loading…"}</pre> : null}
+                  {preview[item.id] !== undefined ? <pre className="add-preview">{preview[item.id] ?? "Loading…"}</pre> : null}
                 </li>
               );
             })}
           </ul>
           {notImported.length ? (
-            <details className="smart-problems" open={items.length === 0}>
-              <summary>{notImported.length} item(s) won't be imported</summary>
+            <details className="add-problems" open={items.length === 0}>
+              <summary>
+                {notImported.length} item{notImported.length === 1 ? "" : "s"} won't be imported
+              </summary>
               <ul>
                 {notImported.map((p) => (
-                  <li key={`${p.path}-${p.reason}`}>{p.path} — {p.reason}</li>
+                  <li key={`${p.path}-${p.reason}`}>
+                    <span className="add-problem-path">{p.path}</span> — {p.reason}
+                  </li>
                 ))}
               </ul>
             </details>
           ) : null}
-          {error ? <p className="inline-notice kind-error" role="alert">{error}</p> : null}
-          <div className="settings-actions">
+          {error ? <Callout tone="error"><p>{error}</p></Callout> : null}
+          <div className="add-actions">
             {items.length ? (
-              <button type="button" disabled={!chosen.length || busy} onClick={() => void commit()}>
+              <button type="button" className="add-primary" disabled={!chosen.length || busy} onClick={() => void commit()}>
                 {busy ? "Importing…" : `Import ${chosen.length} selected`}
               </button>
             ) : null}
-            <button type="button" className="text-btn" onClick={reset}>{items.length ? "Start over" : "Back"}</button>
+            <button type="button" className="add-secondary" onClick={reset}>{items.length ? "Start over" : "Back"}</button>
           </div>
         </>
       ) : null}
 
       {phase === "done" && summary ? (
         <>
-          <h2>Import finished</h2>
-          <p role="status">
-            <strong>{summary.imported.length}</strong> imported · <strong>{summary.not_selected}</strong> left out ·{" "}
-            <strong>{summary.failed.length}</strong> failed · <strong>{summary.skipped.length}</strong> not imported
-          </p>
+          <div>
+            <h2>Import finished</h2>
+            <p className="add-lede" role="status">
+              <strong>{summary.imported.length}</strong> imported
+              {summary.not_selected ? <> · <strong>{summary.not_selected}</strong> left out</> : null}
+              {summary.failed.length ? <> · <strong>{summary.failed.length}</strong> failed</> : null}
+              {summary.skipped.length ? <> · <strong>{summary.skipped.length}</strong> not imported</> : null}
+            </p>
+          </div>
           {summary.imported.length ? (
-            <>
+            <section>
               <h3>Added to your library</h3>
               <ul className="add-imported-list">
                 {summary.imported.map((r) => (
                   <li key={r.id}>
                     <span className="add-imported-title">{r.title}</span>
                     {r.needs_check > 0 ? (
-                      <span className="field-hint">
+                      <span className="add-chip">
                         {r.needs_check} ingredient line{r.needs_check === 1 ? "" : "s"} to check
                       </span>
                     ) : null}
                     <span className="add-imported-actions">
-                      <button type="button" className="text-btn" onClick={() => void openRecipe(r.recipe_id, false)}>
+                      <button type="button" className="add-link" onClick={() => void openRecipe(r.recipe_id, false)}>
                         Open
                       </button>
                       {r.needs_check > 0 ? (
-                        <button type="button" className="text-btn" onClick={() => void openRecipe(r.recipe_id, true)}>
+                        <button type="button" className="add-link" onClick={() => void openRecipe(r.recipe_id, true)}>
                           Fix now
                         </button>
                       ) : null}
@@ -638,32 +684,34 @@ export function AddRecipes({ googleReturn, googleDetail }: { googleReturn?: stri
                   </li>
                 ))}
               </ul>
-            </>
+            </section>
           ) : null}
           {summary.failed.length ? (
-            <>
+            <section>
               <h3>Couldn't save</h3>
-              <ul>
+              <ul className="add-problems-list">
                 {summary.failed.map((f) => (
                   <li key={f.id}>{f.title} — {f.reason}</li>
                 ))}
               </ul>
-            </>
+            </section>
           ) : null}
           {summary.skipped.length ? (
-            <details className="smart-problems">
-              <summary>Not imported</summary>
+            <details className="add-problems">
+              <summary>{summary.skipped.length} not imported</summary>
               <ul>
                 {summary.skipped.map((p) => (
-                  <li key={`${p.path}-${p.reason}`}>{p.path} — {p.reason}</li>
+                  <li key={`${p.path}-${p.reason}`}>
+                    <span className="add-problem-path">{p.path}</span> — {p.reason}
+                  </li>
                 ))}
               </ul>
             </details>
           ) : null}
-          {error ? <p className="inline-notice kind-error" role="alert">{error}</p> : null}
-          <div className="settings-actions">
-            <Link to="/library" className="primary-link-btn">Open your library</Link>
-            <button type="button" className="text-btn" onClick={reset}>Add more</button>
+          {error ? <Callout tone="error"><p>{error}</p></Callout> : null}
+          <div className="add-actions">
+            <Link to="/library" className="add-primary">Open your library</Link>
+            <button type="button" className="add-secondary" onClick={reset}>Add more</button>
           </div>
         </>
       ) : null}
