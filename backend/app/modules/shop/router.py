@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from app.modules.settings.store import get_store
 from app.modules.shared.auth import get_current_user_id
 from app.modules.shared.schemas import StubStatus
-from app.modules.shop import flipp, flyer_offers, orders, sale_match, sale_products
+from app.modules.shop import flipp, flyer_offers, meal_debate, meal_plan, orders, sale_match, sale_products
 from app.modules.shop.kroger_client import KrogerAuthError, KrogerError
 from app.modules.shop.runs import Conflict
 from app.modules.shop.schemas import (
@@ -16,6 +16,10 @@ from app.modules.shop.schemas import (
     CartResult,
     DealProducts,
     KrogerStore,
+    MealDebate,
+    MealPlanRequest,
+    MealShortlist,
+    PlanOptions,
     SaleMatches,
     WeeklyAd,
 )
@@ -53,6 +57,73 @@ def sale_matches(user_id: str = Depends(get_current_user_id)) -> SaleMatches:
             sale_products.deal_savings(result.matches, result.products),
         )
     return result
+
+
+@router.get("/plan/options", response_model=PlanOptions)
+def plan_options(user_id: str = Depends(get_current_user_id)) -> PlanOptions:
+    """The priorities to choose from (some coming soon) and the usual servings."""
+    return PlanOptions(
+        priorities=meal_plan.PRIORITIES,
+        default_servings=get_store().get(user_id).default_servings or 4,
+    )
+
+
+@router.post("/plan/shortlist", response_model=MealShortlist)
+def plan_shortlist(
+    body: MealPlanRequest, user_id: str = Depends(get_current_user_id)
+) -> MealShortlist:
+    """The recipes that fit each planned meal, with the facts the debate
+    will use. No AI runs here."""
+    return _shortlist(user_id, body)[0]
+
+
+@router.post("/plan/debate", response_model=MealDebate)
+def plan_debate(
+    body: MealPlanRequest, user_id: str = Depends(get_current_user_id)
+) -> MealDebate:
+    """Start the debate over this plan's shortlist; poll for the result."""
+    shortlist, recipes = _shortlist(user_id, body)
+    return meal_debate.start(user_id, body, shortlist, recipes)
+
+
+@router.get("/plan/debate/{debate_id}", response_model=MealDebate)
+def plan_debate_status(
+    debate_id: str, user_id: str = Depends(get_current_user_id)
+) -> MealDebate:
+    found = meal_debate.get(user_id, debate_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail="That plan has expired. Start again.")
+    return found
+
+
+def _shortlist(user_id: str, body: MealPlanRequest) -> tuple[MealShortlist, list]:
+    problem = meal_plan.check(body)
+    if problem:
+        raise HTTPException(status_code=400, detail=problem)
+    savings = _plan_savings(user_id) if "sale" in body.priorities else {}
+    recipes = sale_match._recipes(user_id)
+    return meal_plan.shortlist(user_id, body, recipes, savings=savings), recipes
+
+
+def _plan_savings(user_id: str) -> dict[str, float] | None:
+    """Recipe id -> dollars saved this week; None while still matching.
+    No store or no ad means no savings, not an error."""
+    try:
+        ad = _weekly_ad(user_id)
+    except HTTPException:
+        return {}
+    result = sale_match.sale_matches(user_id, ad)
+    if result.status in ("waiting_for_ad", "matching"):
+        return None
+    if ad.store is None:
+        return {}
+    products, loading = sale_products.products_for(ad.store.location_id, ad, result.matches)
+    if loading:
+        return None
+    ranked = sale_match.rank_by_savings(
+        result.recipes, sale_products.deal_savings(result.matches, products)
+    )
+    return {r.recipe_id: r.savings for r in ranked}
 
 
 @router.get("/deals/{item_id}/products", response_model=DealProducts)

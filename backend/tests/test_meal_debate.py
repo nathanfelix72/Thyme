@@ -1,0 +1,269 @@
+"""Choose recipes, step 2: the debate (models faked)."""
+
+from __future__ import annotations
+
+import threading
+
+import pytest
+
+ME, OTHER = {"X-User-Id": "alice"}, {"X-User-Id": "mallory"}
+
+
+def _recipe(title, ingredients, **extra):
+    from app.modules.recipes.schemas import Ingredient, Recipe
+
+    return Recipe(
+        user_id="alice", recipe_id=title.lower().replace(" ", "-"), source="upload",
+        title=title, ingredients=[Ingredient(name=n) for n in ingredients], **extra,
+    )
+
+
+RECIPES = [
+    _recipe("Taco Soup", ["ground beef", "beans"], total_time_minutes=40, servings=4),
+    _recipe("Shepherds Pie", ["ground beef", "potato"], total_time_minutes=90, servings=6),
+    _recipe("Chicken Picatta", ["chicken breast", "lemon"], total_time_minutes=45),
+    _recipe("Pancakes", ["flour", "milk"], total_time_minutes=20, servings=4),
+]
+
+
+def _facts(priorities=("variety", "quick", "pantry"), meals=None, leftovers=1):
+    from app.modules.shop import meal_debate, meal_plan
+    from app.modules.shop.schemas import MealCandidate, MealPlanRequest, MealShortlist
+
+    req = MealPlanRequest(meals=meals or {"breakfast": 1, "dinner": 3}, servings=2,
+                          priorities=list(priorities), leftovers=leftovers)
+    short = MealShortlist(slots={m: n for m, n in req.meals.items() if n})
+    for r in RECIPES:
+        types, _ = meal_plan.meal_types(r)
+        for meal in types:
+            if meal in short.slots:
+                short.candidates.setdefault(meal, []).append(MealCandidate(
+                    recipe_id=r.recipe_id, title=r.title, meal_types=types,
+                    meal_types_guessed=True, servings=r.servings,
+                    total_time_minutes=r.total_time_minutes,
+                    ingredients=[i.name for i in r.ingredients],
+                ))
+    return meal_debate._Facts(req, short, {r.recipe_id: r for r in RECIPES})
+
+
+def _meal(day, meal, recipe, left=None):
+    from app.modules.shop.meal_debate import _Meal
+
+    return _Meal(day=day, meal=meal, recipe=recipe, leftovers_from_day=left, why="because")
+
+
+def test_facts_give_short_ids_and_slots():
+    facts = _facts()
+    assert [c.title for sid, c in facts.ids.items() if sid.startswith("d")] == [
+        "Taco Soup", "Shepherds Pie", "Chicken Picatta"]
+    assert facts.ids["b1"].title == "Pancakes"
+    assert facts.slots == [(1, "breakfast"), (1, "dinner"), (2, "dinner"), (3, "dinner")]
+    text = facts.text()
+    assert "d1 | Taco Soup | 40 min | serves 4 | uses: ground beef, beans" in text
+    assert "d3 | Chicken Picatta | 45 min | serves ? | uses:" in text
+    assert "Day 1: breakfast, dinner" in text
+
+
+def test_check_enforces_the_rules():
+    from app.modules.shop.meal_debate import _check
+
+    facts = _facts()
+    good = [_meal(1, "breakfast", "b1"), _meal(1, "dinner", "d1"),
+            _meal(2, "dinner", "d2"), _meal(3, "dinner", "d1", left=1)]
+    meals, problems = _check(good, facts)
+    assert problems == []
+    assert meals[-1].leftovers_from_day == 1 and meals[-1].title == "Taco Soup"
+
+    bad = [
+        _meal(1, "breakfast", "d1"),          # not a breakfast
+        _meal(1, "dinner", "x9"),             # unknown id
+        _meal(2, "dinner", "d2"),
+        _meal(3, "dinner", "d2"),             # cooked twice
+        _meal(4, "dinner", "d3"),             # no such slot
+    ]
+    meals, problems = _check(bad, facts)
+    text = " ".join(problems)
+    assert "isn't a breakfast candidate" in text
+    assert "'x9' isn't a candidate id" in text
+    assert "already cooked" in text
+    assert "Day 4 dinner isn't a slot" in text
+    assert "Not filled: Day 1 breakfast, Day 1 dinner, Day 3 dinner." in text
+
+    # Leftovers need allowing, and an earlier day's cooking.
+    _, problems = _check([_meal(2, "dinner", "d1", left=1)], _facts(leftovers=0))
+    assert "leftovers aren't allowed in this plan" in " ".join(problems)
+    _, problems = _check([_meal(2, "dinner", "d1", left=1)], facts)
+    assert "must come from a recipe cooked on an earlier day" in " ".join(problems)
+    # And they keep 3 days.
+    week = _facts(meals={"dinner": 5}, leftovers=3)
+    _, problems = _check([_meal(1, "dinner", "d1"), _meal(5, "dinner", "d1", left=1)],
+                         week)
+    assert "leftovers keep 3 days at most" in " ".join(problems)
+    _, problems = _check([_meal(1, "dinner", "d1"), _meal(4, "dinner", "d1", left=1)],
+                         week)
+    assert not any("keep" in p for p in problems)
+    # And no more often than allowed.
+    once = _facts(meals={"dinner": 3}, leftovers=1)
+    _, problems = _check([_meal(1, "dinner", "d1"), _meal(2, "dinner", "d1", left=1),
+                          _meal(3, "dinner", "d1", left=1)], once)
+    assert "Day 3 dinner: Taco Soup is already eaten again 1 time, the most allowed." in problems
+    twice = _facts(meals={"dinner": 3}, leftovers=2)
+    _, problems = _check([_meal(1, "dinner", "d1"), _meal(2, "dinner", "d1", left=1),
+                          _meal(3, "dinner", "d1", left=1)], twice)
+    assert problems == []
+
+
+def test_batches_cover_leftovers():
+    from app.modules.shop.meal_debate import _check, batches
+
+    facts = _facts()  # 2 servings per meal
+    meals, _ = _check([
+        _meal(1, "breakfast", "b1"), _meal(1, "dinner", "d1"),
+        _meal(2, "dinner", "d1", left=1), _meal(3, "dinner", "d3"),
+    ], facts)
+    out = {(p.day, p.meal): p.batches for p in batches(meals, facts)}
+    assert out[(1, "dinner")] == 1.0  # 4 eaters, serves 4
+    assert out[(1, "breakfast")] == 0.5  # 2 eaters, serves 4
+    assert out[(3, "dinner")] == 1.0  # serves unknown
+    assert any("don't say how many they serve" in n for n in facts.notes)
+
+
+class FakeModel:
+    """The planner drafts, then gives `finals` in turn; checkers suggest a swap."""
+
+    def __init__(self, finals, draft=None):
+        self.finals = list(finals)
+        self.draft = draft or [
+            _meal(1, "breakfast", "b1"), _meal(1, "dinner", "d1"),
+            _meal(2, "dinner", "d2"), _meal(3, "dinner", "d3"),
+        ]
+        self.calls = []
+        self.lock = threading.Lock()
+
+    def __call__(self, user_id, prefix, task, schema, *, planner):
+        from app.modules.shop.meal_debate import _Check, _PlannerAnswer, _Swap
+
+        with self.lock:
+            self.calls.append((planner, prefix, task))
+        if schema is _PlannerAnswer and "Your draft:" not in task:
+            assert planner
+            return _PlannerAnswer(meals=self.draft, reasoning="Balanced."), 0.03
+        if schema is _Check:
+            assert not planner
+            return _Check(verdict="Could be better.", swaps=[
+                _Swap(day=3, meal="dinner", recipe="d1", leftovers_from_day=1,
+                      reason="One less recipe to cook."),
+                _Swap(day=9, meal="dinner", recipe="d1", reason="Not a slot."),
+            ]), 0.001
+        assert schema is _PlannerAnswer and planner
+        with self.lock:
+            meals = self.finals.pop(0)
+        return _PlannerAnswer(meals=meals, decisions=["Took the leftovers swap."],
+                              reasoning="A good week.", trade_offs=["Less variety."]), 0.004
+
+
+@pytest.fixture()
+def app(client, monkeypatch):
+    from app.modules.recipes.store import get_recipe_store
+    from app.modules.shop import meal_debate
+
+    for r in RECIPES:
+        get_recipe_store().put(r)
+    monkeypatch.setattr(meal_debate, "_spawn", lambda target: target())
+    return client
+
+
+BODY = {"meals": {"breakfast": 1, "dinner": 3}, "servings": 2,
+        "priorities": ["variety", "quick", "pantry"], "leftovers": 1}
+
+
+def _run(app, fake, monkeypatch):
+    from app.modules.shop import meal_debate
+
+    monkeypatch.setattr(meal_debate, "_ask", fake)
+    started = app.post("/api/shop/plan/debate", json=BODY, headers=ME)
+    assert started.status_code == 200, started.text
+    return app.get(f"/api/shop/plan/debate/{started.json()['debate_id']}", headers=ME).json()
+
+
+def test_planner_drafts_checkers_suggest_planner_decides(app, monkeypatch):
+    fake = FakeModel([[
+        _meal(1, "breakfast", "b1"), _meal(1, "dinner", "d2"),
+        _meal(2, "dinner", "d1"), _meal(3, "dinner", "d2", left=1),
+    ]])
+    debate = _run(app, fake, monkeypatch)
+
+    assert debate["status"] == "done", debate
+    draft, *checks = debate["turns"]
+    assert draft["role"] == "planner" and draft["argument"] == "Balanced."
+    assert [m["title"] for m in draft["meals"]] == [
+        "Pancakes", "Chicken Picatta", "Shepherds Pie", "Taco Soup"]
+    assert [(c["role"], c["rank"], c["priority"]) for c in checks] == [
+        ("checker", 1, "Variety (no repeated protein or cuisine)"),
+        ("checker", 2, "Quick to make"),
+        ("checker", 3, "Use ingredients I already have"),
+    ]
+    # The swap is described against the draft; the bad slot is dropped.
+    assert checks[0]["swaps"] == [
+        "Day 3 dinner: Taco Soup → Chicken Picatta (leftovers from day 1). "
+        "One less recipe to cook."]
+
+    plan = {(p["day"], p["meal"]): p for p in debate["plan"]}
+    assert plan[(1, "dinner")]["title"] == "Shepherds Pie"
+    assert plan[(1, "dinner")]["batches"] == 1.0  # 4 eaters of a 6-serving recipe
+    assert plan[(3, "dinner")]["leftovers_from_day"] == 1
+    assert debate["decisions"] == ["Took the leftovers swap."]
+    assert debate["summary"] == "A good week."
+    assert debate["cost"] == pytest.approx(0.03 + 3 * 0.001 + 0.004)
+
+    # Every call starts with the same priorities and facts (cacheable).
+    prefixes = {prefix for _, prefix, _ in fake.calls}
+    assert len(prefixes) == 1
+    prefix = prefixes.pop()
+    assert "1. Variety (no repeated protein or cuisine):" in prefix
+    assert "3. Use ingredients I already have:" in prefix
+    assert "eaten again once" in prefix
+    assert "d1 | Chicken Picatta" in prefix
+    # Checkers see the draft with ids (the shortlist sorts by title here);
+    # the planner sees every checker.
+    check_tasks = [t for planner, _, t in fake.calls if not planner]
+    assert all("Day 1 dinner: d1 Chicken Picatta" in t for t in check_tasks)
+    final_task = [t for planner, _, t in fake.calls if planner][-1]
+    assert 'Checker for "Use ingredients I already have" (their number 3)' in final_task
+
+    # Someone else can't read it.
+    other = app.get(f"/api/shop/plan/debate/{debate['debate_id']}", headers=OTHER)
+    assert other.status_code == 404
+
+
+def test_planner_gets_one_retry_then_gaps_are_filled(app, monkeypatch):
+    half = [_meal(1, "breakfast", "b1"), _meal(1, "dinner", "d1")]
+    fake = FakeModel([half, half])
+    debate = _run(app, fake, monkeypatch)
+    assert debate["status"] == "done"
+    retry = [t for planner, _, t in fake.calls if planner][-1]
+    assert "Your last plan had problems" in retry and "Not filled" in retry
+    titles = [p["title"] for p in debate["plan"]]
+    assert len(titles) == 4 and len(set(titles[1:])) == 3
+    assert "Filled in by the app" in debate["plan"][2]["why"]
+
+
+def test_failures_are_reported(app, monkeypatch):
+    def broken(*_a, **_k):
+        raise RuntimeError("boom")
+
+    debate = _run(app, broken, monkeypatch)
+    assert debate["status"] == "failed"
+    assert debate["error"] == "Planning stopped unexpectedly."
+
+
+def test_cost_counts_cached_tokens_at_the_cache_price():
+    from app.modules.shop.meal_debate import _cost
+
+    usage = {"input_tokens": 1_000, "output_tokens": 1_000,
+             "cache_read_input_tokens": 24_000, "cache_creation_input_tokens": 0}
+    # 1k fresh at $2/M + 24k cached at $0.10/M + 1k out at $10/M
+    assert _cost("claude-sonnet-5-5", usage) == pytest.approx(0.002 + 0.0024 + 0.01)
+    written = {"input_tokens": 1_000, "output_tokens": 0,
+               "cache_creation_input_tokens": 24_000}
+    assert _cost("claude-sonnet-5-5", written) == pytest.approx(0.002 + 0.06)

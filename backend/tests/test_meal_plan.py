@@ -1,0 +1,218 @@
+"""Choose recipes, step 1: meal types, duplicates and the shortlist (no AI)."""
+
+from __future__ import annotations
+
+import pytest
+
+ME = {"X-User-Id": "alice"}
+
+
+def _recipe(title, ingredients=("flour",), **extra):
+    from app.modules.recipes.schemas import Ingredient, Recipe
+
+    return Recipe(
+        user_id="alice",
+        recipe_id=extra.pop("recipe_id", title.lower().replace(" ", "-")),
+        source="upload",
+        title=title,
+        ingredients=[Ingredient(name=n) for n in ingredients],
+        **extra,
+    )
+
+
+def test_meal_types_guessed_from_title_and_tags_win():
+    from app.modules.shop.meal_plan import meal_types
+
+    assert meal_types(_recipe("Hootin Nanny Pancakes")) == (["breakfast"], True)
+    assert meal_types(_recipe("Breakfast cake")) == (["breakfast"], True)
+    assert meal_types(_recipe("Shepherds Pie")) == (["dinner"], True)
+    assert meal_types(_recipe("Cloud Cookies")) == (["dessert"], True)
+    assert meal_types(_recipe("Garlic Bread")) == (["side"], True)
+    assert meal_types(_recipe("Taco Soup")) == (["lunch", "dinner"], True)
+    assert meal_types(_recipe("Ham and Cheese Sliders")) == (["lunch", "dinner"], True)
+    assert meal_types(_recipe("Yummy Yummy Smell Smell")) == (["dinner"], True)
+    # Meal tags set by hand beat the title.
+    tagged = _recipe("Garlic Bread", tags=["Dinner", "weeknight", "Side"])
+    assert meal_types(tagged) == (["dinner", "side"], False)
+
+
+def test_duplicates_count_once_keeping_the_latest_edit():
+    from app.modules.shop.meal_plan import unique_recipes
+
+    a = _recipe("Taco Soup", ("ground beef", "beans"), recipe_id="a", updated_at="2026-01-01")
+    b = _recipe("taco  soup", ("beans", "ground beef"), recipe_id="b", updated_at="2026-02-01")
+    c = _recipe("Taco Soup", ("ground turkey",), recipe_id="c")  # different recipe
+    kept = {r.recipe_id: n for r, n in unique_recipes([a, b, c])}
+    assert kept == {"b": 2, "c": 1}
+    # Copies from one file match even when read slightly differently.
+    d = _recipe("Cinnamon Rolls", ("flour", "yeast"), recipe_id="d", source_doc="f.pdf")
+    e = _recipe("Cinnamon Rolls", ("flour", "dry yeast"), recipe_id="e", source_doc="f.pdf")
+    f = _recipe("Cinnamon Rolls", ("flour", "yeast"), recipe_id="f", source_doc="g.pdf")
+    assert sorted(n for _, n in unique_recipes([d, e, f])) == [1, 2]
+
+
+@pytest.fixture()
+def library(client):
+    from app.modules.recipes.store import get_recipe_store
+    from app.modules.settings.store import get_store
+
+    store = get_recipe_store()
+    for recipe in [
+        _recipe("Pancakes", ("flour", "milk", "egg"), total_time_minutes=20, servings=4),
+        _recipe("Pancakes", ("flour", "milk", "egg"), recipe_id="pancakes-2"),
+        _recipe("Taco Soup", ("ground beef", "beans", "cilantro"), total_time_minutes=40),
+        _recipe("Shepherds Pie", ("ground beef", "potato"), total_time_minutes=90),
+        _recipe("Peanut Noodles", ("peanuts", "noodles")),
+        _recipe("Cloud Cookies", ("sugar", "egg")),
+    ]:
+        store.put(recipe)
+    settings = get_store().get("alice")
+    settings.always_exclude_ingredients = ["peanuts"]
+    get_store().save(settings)
+    return client
+
+
+def _shortlist(client, **body):
+    payload = {"meals": {"breakfast": 1, "dinner": 3}, "servings": 2,
+               "priorities": ["pantry", "share", "quick"], **body}
+    return client.post("/api/shop/plan/shortlist", json=payload, headers=ME)
+
+
+def test_shortlist_fits_meals_and_works_out_facts(library):
+    res = _shortlist(library)
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["slots"] == {"breakfast": 1, "dinner": 3}
+    breakfast = body["candidates"]["breakfast"]
+    assert [c["title"] for c in breakfast] == ["Pancakes"]
+    assert breakfast[0]["copies"] == 2
+    dinners = {c["title"]: c for c in body["candidates"]["dinner"]}
+    # Peanuts are always excluded; cookies are dessert.
+    assert set(dinners) == {"Taco Soup", "Shepherds Pie"}
+    assert dinners["Taco Soup"]["shared"] == {"ground beef": 1}
+    assert dinners["Taco Soup"]["perishables"] == ["ground beef", "cilantro"]
+    assert dinners["Taco Soup"]["sale_savings"] == 0.0  # sale isn't a priority here
+    notes = " ".join(body["notes"])
+    assert "Only 2 recipes fit dinner for 3 meals" in notes
+    assert "1 duplicate" in notes
+    assert "1 left out" in notes
+
+
+def test_max_minutes_and_leftovers_notes(library):
+    body = _shortlist(library, max_minutes=60,
+                      priorities=["variety", "quick", "pantry"], leftovers=2).json()
+    assert [c["title"] for c in body["candidates"]["dinner"]] == ["Taco Soup"]
+    notes = " ".join(body["notes"])
+    assert "Only" not in notes  # leftovers can fill the other dinners
+    assert "no servings" in notes
+
+
+@pytest.mark.parametrize("body, detail", [
+    ({"priorities": ["protein"]}, "coming soon"),
+    ({"priorities": ["quick", "quick"]}, "different"),
+    ({"meals": {"breakfast": 0}}, "at least one"),
+])
+def test_bad_forms_are_refused(library, body, detail):
+    res = _shortlist(library, **body)
+    assert res.status_code == 400
+    assert detail in res.json()["detail"]
+
+
+def test_options_mark_coming_soon(library):
+    body = library.get("/api/shop/plan/options", headers=ME).json()
+    by_id = {p["id"]: p for p in body["priorities"]}
+    assert by_id["sale"]["available"] and "leftovers" not in by_id
+    assert not by_id["favorites"]["available"]
+    assert body["default_servings"] == 4
+
+
+def test_seed_recipes_use_the_seed_files_meal_type():
+    from app.modules.recipes.seed_import import seed_meal_tags
+    from app.modules.shop.meal_plan import SEED_DOC, _seed_meals, meal_types
+
+    assert seed_meal_tags("Dinner; Main Course") == ["dinner"]
+    assert seed_meal_tags("Main Course; Soup") == ["dinner", "lunch"]
+    assert seed_meal_tags("") == []
+    title, tags = next(iter(_seed_meals().items()))
+    seeded = _recipe(title.title(), source_doc=SEED_DOC)
+    assert meal_types(seeded) == (tags, False)
+    # Hand-set tags still win.
+    seeded.tags = ["breakfast"]
+    assert meal_types(seeded) == (["breakfast"], False)
+
+
+def test_quick_dinners_count_as_lunch():
+    from app.modules.shop.meal_plan import meal_types
+
+    assert meal_types(_recipe("Chicken Picatta", total_time_minutes=30))[0] == ["dinner", "lunch"]
+    assert meal_types(_recipe("Chicken Picatta", total_time_minutes=31))[0] == ["dinner"]
+    assert meal_types(_recipe("Chicken Picatta"))[0] == ["dinner"]  # time unknown
+    assert meal_types(_recipe("Taco Soup", total_time_minutes=20))[0] == ["lunch", "dinner"]
+
+
+def _candidates(n=60):
+    """n dinners: savings on every third, times rising, servings varied."""
+    from app.modules.shop.schemas import MealCandidate
+
+    return [
+        MealCandidate(
+            recipe_id=f"r{i:02}", title=f"Recipe {i:02}", meal_types=["dinner"],
+            meal_types_guessed=False, total_time_minutes=10 + i,
+            servings=2 + i % 7, cuisine=["italian", "mexican", "thai", None][i % 4],
+            sale_savings=float(i) if i % 3 == 0 else 0.0,
+            pantry=["salt"] if i % 5 == 0 else [],
+        )
+        for i in range(n)
+    ]
+
+
+def test_priorities_nominate_the_shortlist_by_rank():
+    import random
+    from collections import Counter
+
+    from app.modules.shop.meal_plan import SHORTLIST, nominate
+
+    picked = nominate(_candidates(), ["sale", "quick", "pantry"], random.Random(1))
+    assert len(picked) == SHORTLIST
+    assert len({c.recipe_id for c in picked}) == SHORTLIST
+    counts = Counter(c.picked_for for c in picked)
+    assert counts == {"sale": 12, "quick": 8, "pantry": 5, "random": 5}
+    # Sale picks the biggest savings; quick the shortest times left over.
+    sale = sorted((c.sale_savings for c in picked if c.picked_for == "sale"), reverse=True)
+    assert sale == [57.0 - 3 * n for n in range(12)]
+    quick = [c.total_time_minutes for c in picked if c.picked_for == "quick"]
+    assert quick == sorted(quick) and max(quick) < 25
+    assert all(c.pantry for c in picked if c.picked_for == "pantry")
+
+
+def test_no_sale_priority_no_longer_means_alphabetical():
+    import random
+
+    from app.modules.shop.meal_plan import nominate
+
+    picked = nominate(_candidates(), ["quick", "variety", "perishables_early"],
+                      random.Random(2))
+    titles = sorted(c.title for c in picked)
+    assert titles != [f"Recipe {i:02}" for i in range(30)]
+    # Quick picks the shortest; variety spreads across cuisines.
+    quick = [c.total_time_minutes for c in picked if c.picked_for == "quick"]
+    assert quick == list(range(10, 22))
+    variety = [c.cuisine for c in picked if c.picked_for == "variety"]
+    assert len(set(variety)) == 4
+
+
+def test_unused_picks_go_to_random_and_small_lists_keep_everything():
+    import random
+    from collections import Counter
+
+    from app.modules.shop.meal_plan import nominate
+
+    # Only 4 recipes are on sale, so sale's spare picks become random ones.
+    found = _candidates()
+    for c in found:
+        c.sale_savings = 1.0 if c.recipe_id in {"r01", "r02", "r03", "r04"} else 0.0
+    counts = Counter(c.picked_for for c in nominate(found, ["sale"], random.Random(3)))
+    assert counts["sale"] == 4 and sum(counts.values()) == 30
+
+    few = nominate(_candidates(10), ["sale", "quick", "pantry"], random.Random(4))
+    assert [c.title for c in few] == [f"Recipe {i:02}" for i in range(10)]

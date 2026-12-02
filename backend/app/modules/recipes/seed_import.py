@@ -33,6 +33,49 @@ from app.modules.recipes.service import _index_many
 from app.modules.recipes.store import RecipeStore, get_recipe_store
 
 CSV_PATH = Path(__file__).resolve().parent / "data" / "recipes_cleaned.csv"
+
+# The seed's meal_type words -> the meal tags Choose recipes reads.
+_SEED_MEALS: dict[str, tuple[str, ...]] = {
+    "main course": ("dinner",),
+    "dinner": ("dinner",),
+    "pasta": ("dinner",),
+    "lunch": ("lunch",),
+    "breakfast": ("breakfast",),
+    "soup": ("lunch", "dinner"),
+    "salad": ("lunch", "side"),
+    "side dish": ("side",),
+    "bread": ("side",),
+    "quick bread": ("side",),
+    "vegetables": ("side",),
+    "condiment": ("side",),
+    "appetizer": ("snack",),
+    "snack": ("snack",),
+    "dessert": ("dessert",),
+    "candy": ("dessert",),
+    "decorations & frostings": ("dessert",),
+}
+
+
+def seed_meal_tags(meal_type: str | None) -> list[str]:
+    """"Dinner; Main Course" -> ["dinner"]."""
+    out: list[str] = []
+    for word in (meal_type or "").split(";"):
+        for tag in _SEED_MEALS.get(word.strip().casefold(), ()):
+            if tag not in out:
+                out.append(tag)
+    return out
+
+
+def seed_meal_types_by_title() -> dict[str, list[str]]:
+    """Seed recipe title (casefolded) -> meal tags, for seed recipes saved
+    before the import kept them."""
+    rows = csv.DictReader(CSV_PATH.read_text(encoding="utf-8").splitlines())
+    out = {}
+    for row in rows:
+        tags = seed_meal_tags(row.get("meal_type"))
+        if tags:
+            out[" ".join((row.get("name") or "").casefold().split())] = tags
+    return out
 OVERRIDES_PATH = Path(__file__).resolve().parent / "data" / "recipe_ingredient_overrides.json"
 
 ProgressFn = Callable[[dict[str, Any]], None] | None
@@ -157,6 +200,7 @@ def import_seed_catalog(
         title = (row.get("name") or "").strip() or "Untitled recipe"
         instructions = (row.get("instructions") or "").strip()
         tags = [t.strip() for t in (row.get("tags") or "").split(";") if t.strip()]
+        tags += [t for t in seed_meal_tags(row.get("meal_type")) if t not in tags]
 
         recipe = Recipe(
             user_id=user_id,

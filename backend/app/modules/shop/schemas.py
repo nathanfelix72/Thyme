@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class KrogerPriceMatch(BaseModel):
@@ -220,3 +221,102 @@ class CartResult(BaseModel):
     added: int
     unknown: int  # sent, but Kroger never said whether it was added
     message: str
+
+
+# --- Choose recipes (meal-plan debate) ---
+
+
+class Priority(BaseModel):
+    id: str
+    label: str
+    group: str
+    available: bool  # False: shown greyed out, "coming soon"
+
+
+class PlanOptions(BaseModel):
+    priorities: list[Priority]
+    default_servings: int = 4
+
+
+class MealPlanRequest(BaseModel):
+    # "breakfast" / "lunch" / "dinner" -> how many of each to plan.
+    meals: dict[Literal["breakfast", "lunch", "dinner"], int]
+    servings: int = Field(default=4, ge=1, le=24)
+    max_minutes: int | None = Field(default=None, ge=5, le=24 * 60)
+    priorities: list[str] = Field(min_length=1, max_length=3)
+    # How many times one cooked dish may be eaten again as leftovers; 0 = none.
+    leftovers: int = Field(default=0, ge=0, le=4)
+    # For "Fits my calendar": the plan's first day and the person's time zone.
+    start_date: date | None = None
+    timezone: str | None = Field(default=None, max_length=64)
+
+    @field_validator("meals")
+    @classmethod
+    def _counts(cls, meals: dict[str, int]) -> dict[str, int]:
+        if any(n < 0 or n > 14 for n in meals.values()):
+            raise ValueError("Plan 0 to 14 of each meal.")
+        return meals
+
+
+class MealCandidate(BaseModel):
+    recipe_id: str
+    title: str
+    meal_types: list[str]
+    meal_types_guessed: bool  # from the title, not tags set by hand
+    total_time_minutes: int | None = None
+    servings: int | None = None
+    cuisine: str | None = None
+    ingredients: list[str] = Field(default_factory=list)  # needed, not optional
+    pantry: list[str] = Field(default_factory=list)  # pantry items it uses
+    sale_savings: float | None = None  # None: the ad isn't matched yet
+    perishables: list[str] = Field(default_factory=list)
+    # Ingredient -> amount the recipe uses ("2 lb"), when the recipe says.
+    amounts: dict[str, str] = Field(default_factory=dict)
+    # Ingredient -> how many other shortlisted recipes also use it.
+    shared: dict[str, int] = Field(default_factory=dict)
+    copies: int = 1  # times this recipe is saved in the library
+    # Why it's on the shortlist: the priority id that nominated it, "random"
+    # (a few for variety), or "fits" (few enough recipes that all are in).
+    picked_for: str = "fits"
+
+
+class MealShortlist(BaseModel):
+    slots: dict[str, int]
+    candidates: dict[str, list[MealCandidate]] = Field(default_factory=dict)
+    notes: list[str] = Field(default_factory=list)
+
+
+class PlannedMeal(BaseModel):
+    day: int  # 1 = the plan's first day
+    meal: str  # breakfast / lunch / dinner
+    recipe_id: str
+    title: str
+    leftovers_from_day: int | None = None  # eaten from an earlier day's cooking
+    batches: float = 1.0  # times the recipe to make (leftovers and servings)
+    why: str = ""
+
+
+class DebateTurn(BaseModel):
+    """One step of planning: the planner's draft, or one checker's notes."""
+
+    role: Literal["planner", "checker"]
+    priority: str = ""  # the checker's priority label
+    rank: int = 0  # the checker's priority's place in the person's order
+    argument: str  # the planner's reasoning, or the checker's verdict
+    meals: list[PlannedMeal] = Field(default_factory=list)  # the draft
+    swaps: list[str] = Field(default_factory=list)  # a checker's suggestions
+
+
+class MealDebate(BaseModel):
+    debate_id: str
+    status: Literal["running", "done", "failed"] = "running"
+    stage: str = ""  # what is happening now, for the page
+    error: str | None = None
+    turns: list[DebateTurn] = Field(default_factory=list)
+    plan: list[PlannedMeal] = Field(default_factory=list)
+    summary: str = ""
+    trade_offs: list[str] = Field(default_factory=list)
+    # The planner's answer to each suggested swap: taken or not, and why.
+    decisions: list[str] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+    cost: float = 0.0  # dollars, estimated from the tokens used

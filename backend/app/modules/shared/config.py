@@ -77,6 +77,17 @@ SALE_MATCH_CLAUDE_MODEL = (
     os.getenv("SALE_MATCH_CLAUDE_MODEL", "").strip() or "claude-haiku-5-5"
 )
 SALE_MATCH_CLAUDE_EFFORT = os.getenv("SALE_MATCH_CLAUDE_EFFORT", "").strip()
+# Choose recipes: a stronger model plans and revises, small ones check the
+# plan against each priority. Effort empty = the model's own default.
+MEAL_PLANNER_CLAUDE_MODEL = (
+    os.getenv("MEAL_PLANNER_CLAUDE_MODEL", "").strip() or "claude-sonnet-5-5"
+)
+MEAL_PLANNER_CLAUDE_EFFORT = (
+    os.getenv("MEAL_PLANNER_CLAUDE_EFFORT", "").strip() or "medium"
+)
+MEAL_CHECKER_CLAUDE_MODEL = (
+    os.getenv("MEAL_CHECKER_CLAUDE_MODEL", "").strip() or "claude-haiku-5-5"
+)
 KROGER_REDIRECT_URI = (
     os.getenv("KROGER_REDIRECT_URI", "").strip() or f"{FRONTEND_ORIGIN}/profile"
 )

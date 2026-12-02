@@ -1,0 +1,659 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { useAuth } from "../../auth/AuthContext";
+import { apiFetch } from "../../lib/api";
+import { money } from "./saleItem";
+
+type Meal = "breakfast" | "lunch" | "dinner";
+type Priority = { id: string; label: string; group: string; available: boolean };
+type Candidate = {
+  recipe_id: string;
+  title: string;
+  meal_types: string[];
+  meal_types_guessed: boolean;
+  total_time_minutes: number | null;
+  servings: number | null;
+  cuisine: string | null;
+  ingredients: string[];
+  pantry: string[];
+  sale_savings: number | null;
+  perishables: string[];
+  shared: Record<string, number>;
+  copies: number;
+  // The priority id that nominated it, "random", or "fits" (all are in).
+  picked_for: string;
+};
+type Shortlist = {
+  slots: Record<string, number>;
+  candidates: Record<string, Candidate[]>;
+  notes: string[];
+};
+
+type PlannedMeal = {
+  day: number;
+  meal: Meal;
+  recipe_id: string;
+  title: string;
+  leftovers_from_day: number | null;
+  batches: number;
+  why: string;
+};
+type Debate = {
+  debate_id: string;
+  status: "running" | "done" | "failed";
+  stage: string;
+  error: string | null;
+  // The planner's draft, then one checker per priority.
+  turns: {
+    role: "planner" | "checker";
+    priority: string;
+    rank: number;
+    argument: string;
+    meals: PlannedMeal[];
+    swaps: string[];
+  }[];
+  decisions: string[];
+  plan: PlannedMeal[];
+  summary: string;
+  trade_offs: string[];
+  notes: string[];
+  cost: number;
+};
+
+const MEALS: Meal[] = ["breakfast", "lunch", "dinner"];
+const POLL_MS = 2500;
+
+function today(): string {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function dayLabel(day: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + day - 1);
+  return d.toLocaleDateString(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  });
+}
+const RANKS = ["Most important", "Second", "Third"];
+const STAGES = ["Draft", "Checks", "Decide"];
+
+function mealName(meal: string): string {
+  return meal[0].toUpperCase() + meal.slice(1);
+}
+
+/** Choose recipes: the form, the shortlist, and the debate's plan. */
+export function ChooseRecipes() {
+  const { ready, signedIn } = useAuth();
+  const [options, setOptions] = useState<Priority[]>([]);
+  const [counts, setCounts] = useState<Record<Meal, number>>({
+    breakfast: 0,
+    lunch: 0,
+    dinner: 5,
+  });
+  const [servings, setServings] = useState(4);
+  const [maxMinutes, setMaxMinutes] = useState("");
+  const [leftovers, setLeftovers] = useState(0);
+  const [priorities, setPriorities] = useState<string[]>(["", "", ""]);
+  const [result, setResult] = useState<Shortlist | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [debate, setDebate] = useState<Debate | null>(null);
+
+  useEffect(() => {
+    if (!ready || !signedIn) return;
+    let stopped = false;
+    void (async () => {
+      const res = await apiFetch("/api/shop/plan/options");
+      const body = await res.json().catch(() => null);
+      if (stopped) return;
+      if (!res.ok || !body) {
+        setError("Could not load the planning options.");
+        return;
+      }
+      setOptions(body.priorities as Priority[]);
+      setServings(body.default_servings as number);
+    })();
+    return () => {
+      stopped = true;
+    };
+  }, [ready, signedIn]);
+
+  const groups = [...new Set(options.map((p) => p.group))];
+  const chosen = priorities.filter(Boolean);
+  const form = {
+    meals: counts,
+    servings,
+    max_minutes: maxMinutes ? Number(maxMinutes) : null,
+    leftovers,
+    priorities: chosen,
+    start_date: today(),
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  };
+
+  // While the debate runs, ask how it's going.
+  const running = debate?.status === "running" ? debate.debate_id : null;
+  useEffect(() => {
+    if (!running) return;
+    let stopped = false;
+    const timer = window.setInterval(async () => {
+      const res = await apiFetch(`/api/shop/plan/debate/${running}`);
+      const body = await res.json().catch(() => null);
+      if (stopped) return;
+      if (!res.ok || !body) {
+        setError(
+          typeof body?.detail === "string" ? body.detail : "Lost the plan.",
+        );
+        setDebate(null);
+        return;
+      }
+      setDebate(body as Debate);
+    }, POLL_MS);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [running]);
+
+  async function startDebate() {
+    setError(null);
+    const res = await apiFetch("/api/shop/plan/debate", {
+      method: "POST",
+      body: JSON.stringify(form),
+    });
+    const body = await res.json().catch(() => null);
+    if (!res.ok) {
+      setError(
+        typeof body?.detail === "string"
+          ? body.detail
+          : "Could not start the debate.",
+      );
+      return;
+    }
+    setDebate(body as Debate);
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await apiFetch("/api/shop/plan/shortlist", {
+        method: "POST",
+        body: JSON.stringify(form),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(
+          typeof body?.detail === "string"
+            ? body.detail
+            : "Could not find recipes for this plan.",
+        );
+      }
+      setResult(body as Shortlist);
+      setDebate(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const total = MEALS.reduce((n, m) => n + counts[m], 0);
+  const shortlisted = result
+    ? new Set(
+        Object.values(result.candidates).flatMap((c) =>
+          c.map((x) => x.recipe_id),
+        ),
+      ).size
+    : 0;
+
+  return (
+    <div className="choose">
+      <form className="choose-form" onSubmit={(e) => void submit(e)}>
+        <fieldset className="choose-panel">
+          <legend>Meals to plan</legend>
+          <div className="choose-counts">
+            {MEALS.map((meal) => (
+              <Stepper
+                key={meal}
+                label={`${mealName(meal)}s`}
+                value={counts[meal]}
+                min={0}
+                max={14}
+                onChange={(n) => setCounts({ ...counts, [meal]: n })}
+              />
+            ))}
+          </div>
+          <div className="choose-row">
+            <Stepper
+              label="Servings per meal"
+              value={servings}
+              min={1}
+              max={24}
+              onChange={setServings}
+            />
+            <label className="choose-field">
+              <span>Most time to cook</span>
+              <select
+                value={maxMinutes}
+                onChange={(e) => setMaxMinutes(e.target.value)}
+              >
+                <option value="">Any</option>
+                <option value="20">20 minutes</option>
+                <option value="30">30 minutes</option>
+                <option value="45">45 minutes</option>
+                <option value="60">1 hour</option>
+                <option value="90">1½ hours</option>
+              </select>
+            </label>
+          </div>
+          <label className="choose-field choose-leftovers">
+            <span>Leftovers</span>
+            <select
+              value={leftovers}
+              onChange={(e) => setLeftovers(Number(e.target.value))}
+            >
+              <option value={0}>No leftovers: cook every meal fresh</option>
+              <option value={1}>Eat a dish again once</option>
+              <option value={2}>Eat a dish again up to 2 times</option>
+              <option value={3}>Eat a dish again up to 3 times</option>
+            </select>
+            {leftovers ? (
+              <small>
+                Within 3 days of cooking. The planner uses leftovers only when
+                they help your priorities, and makes the dish big enough.
+              </small>
+            ) : null}
+          </label>
+        </fieldset>
+
+        <fieldset className="choose-panel">
+          <legend>What matters most</legend>
+          <ol className="choose-priorities">
+            {RANKS.map((rank, n) => (
+              <li key={rank}>
+                <span className={`choose-rank choose-rank--${n + 1}`}>
+                  {n + 1}
+                </span>
+                <label className="choose-field">
+                  <span>{rank}</span>
+                  <select
+                    value={priorities[n]}
+                    onChange={(e) =>
+                      setPriorities(
+                        priorities.map((p, i) =>
+                          i === n ? e.target.value : p,
+                        ),
+                      )
+                    }
+                  >
+                    <option value="">Choose…</option>
+                    {groups.map((group) => (
+                      <optgroup key={group} label={group}>
+                        {options
+                          .filter((p) => p.group === group)
+                          .map((p) => (
+                            <option
+                              key={p.id}
+                              value={p.id}
+                              disabled={
+                                !p.available ||
+                                (priorities.includes(p.id) &&
+                                  priorities[n] !== p.id)
+                              }
+                            >
+                              {p.available
+                                ? p.label
+                                : `${p.label} (coming soon)`}
+                            </option>
+                          ))}
+                      </optgroup>
+                    ))}
+                  </select>
+                </label>
+              </li>
+            ))}
+          </ol>
+        </fieldset>
+
+        <div className="choose-submit">
+          <p>
+            {total} meal{total === 1 ? "" : "s"} for {servings}
+          </p>
+          <button
+            type="submit"
+            className="choose-btn choose-btn--quiet"
+            disabled={busy || chosen.length === 0 || total === 0}
+          >
+            {busy ? "Finding recipes…" : "Find recipes"}
+          </button>
+        </div>
+      </form>
+
+      {error ? (
+        <p className="choose-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+
+      {result ? (
+        <section className="choose-shortlist">
+          <div className="choose-go">
+            <div>
+              <h2>
+                {shortlisted} recipe{shortlisted === 1 ? "" : "s"} in the
+                running
+              </h2>
+              <p>
+                An AI planner drafts the meals using your priorities in order.
+                Three checkers each review the draft for one priority and
+                suggest swaps, and the planner decides which to take. Takes
+                about a minute.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="choose-btn"
+              disabled={debate?.status === "running"}
+              onClick={() => void startDebate()}
+            >
+              {debate?.status === "running"
+                ? "Planning…"
+                : debate
+                  ? "Plan again"
+                  : "Choose my meals"}
+            </button>
+          </div>
+
+          {result.notes.length ? (
+            <ul className="choose-notes">
+              {result.notes.map((note) => (
+                <li key={note}>{note}</li>
+              ))}
+            </ul>
+          ) : null}
+
+          {debate ? <DebateView debate={debate} /> : null}
+
+          <details className="choose-details">
+            <summary>See the shortlist</summary>
+            {Object.entries(result.slots).map(([meal, count]) => (
+              <section key={meal} className="choose-candidates">
+                <h3>
+                  {mealName(meal)}{" "}
+                  <span>
+                    {count} to plan · {(result.candidates[meal] ?? []).length}{" "}
+                    candidates
+                  </span>
+                </h3>
+                <ul>
+                  {(result.candidates[meal] ?? []).map((c) => (
+                    <li key={c.recipe_id}>
+                      <span className="choose-candidate__title">
+                        {c.title}
+                        {c.meal_types_guessed ? (
+                          <span
+                            className="choose-guess"
+                            title="Meal type guessed from the title. Fix it with meal tags on the recipe page."
+                          >
+                            guessed
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="choose-chips">
+                        {c.picked_for === "random" ? (
+                          <span className="choose-chip--pick">random pick</span>
+                        ) : c.picked_for !== "fits" ? (
+                          <span className="choose-chip--pick">
+                            picked for{" "}
+                            {options
+                              .find((p) => p.id === c.picked_for)
+                              ?.label.toLowerCase() ?? c.picked_for}
+                          </span>
+                        ) : null}
+                        <span>
+                          {c.total_time_minutes != null
+                            ? `${c.total_time_minutes} min`
+                            : "time ?"}
+                        </span>
+                        <span>
+                          {c.servings != null ? `serves ${c.servings}` : "serves ?"}
+                        </span>
+                        {c.cuisine ? <span>{c.cuisine}</span> : null}
+                        {c.sale_savings ? (
+                          <span className="choose-chip--sale">
+                            saves {money(c.sale_savings)}
+                          </span>
+                        ) : null}
+                        {c.pantry.length ? (
+                          <span title={c.pantry.join(", ")}>
+                            {c.pantry.length} from pantry
+                          </span>
+                        ) : null}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </details>
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+function Stepper({
+  label,
+  value,
+  min,
+  max,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  onChange: (n: number) => void;
+}) {
+  const clamp = (n: number) => Math.min(max, Math.max(min, n));
+  return (
+    <div className="stepper">
+      <span className="stepper__label" id={`stepper-${label}`}>
+        {label}
+      </span>
+      <div className="stepper__controls">
+        <button
+          type="button"
+          aria-label={`Fewer ${label.toLowerCase()}`}
+          disabled={value <= min}
+          onClick={() => onChange(clamp(value - 1))}
+        >
+          −
+        </button>
+        <input
+          type="number"
+          min={min}
+          max={max}
+          value={value}
+          aria-labelledby={`stepper-${label}`}
+          onChange={(e) => onChange(clamp(Number(e.target.value) || min))}
+        />
+        <button
+          type="button"
+          aria-label={`More ${label.toLowerCase()}`}
+          disabled={value >= max}
+          onClick={() => onChange(clamp(value + 1))}
+        >
+          +
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function DebateView({ debate }: { debate: Debate }) {
+  if (debate.status === "running") {
+    const step = debate.stage.startsWith("The planner is weighing")
+      ? 2
+      : debate.stage.startsWith("Checking")
+        ? 1
+        : 0;
+    return (
+      <div className="choose-progress" role="status">
+        <ol>
+          {STAGES.map((s, n) => (
+            <li
+              key={s}
+              className={n < step ? "is-done" : n === step ? "is-now" : ""}
+            >
+              {s}
+            </li>
+          ))}
+        </ol>
+        <p>{debate.stage || "Starting…"}</p>
+      </div>
+    );
+  }
+  if (debate.status === "failed") {
+    return (
+      <p className="choose-error" role="alert">
+        {debate.error ?? "Planning stopped."}
+      </p>
+    );
+  }
+  const days = [...new Set(debate.plan.map((p) => p.day))];
+  const draft = debate.turns.find((t) => t.role === "planner");
+  const checks = debate.turns.filter((t) => t.role === "checker");
+  return (
+    <section className="choose-plan">
+      <h2>Your meals</h2>
+      {debate.summary ? (
+        <p className="choose-plan__summary">{debate.summary}</p>
+      ) : null}
+      <ol className="choose-days">
+        {days.map((day) => (
+          <li key={day} className="choose-day">
+            <h3>{dayLabel(day)}</h3>
+            <ul>
+              {debate.plan
+                .filter((p) => p.day === day)
+                .map((p) => (
+                  <li
+                    key={p.meal}
+                    className={
+                      p.leftovers_from_day
+                        ? "choose-meal choose-meal--leftovers"
+                        : "choose-meal"
+                    }
+                  >
+                    <span className="choose-meal__kind">{p.meal}</span>
+                    <strong className="choose-meal__title">{p.title}</strong>
+                    {p.leftovers_from_day ? (
+                      <span className="choose-tag">
+                        Leftovers from {dayLabel(p.leftovers_from_day)}
+                      </span>
+                    ) : p.batches !== 1 ? (
+                      <span className="choose-tag choose-tag--batch">
+                        Make {p.batches}× the recipe
+                      </span>
+                    ) : null}
+                    {p.why ? <p className="choose-meal__why">{p.why}</p> : null}
+                  </li>
+                ))}
+            </ul>
+          </li>
+        ))}
+      </ol>
+
+      {debate.trade_offs.length ? (
+        <div className="choose-tradeoffs">
+          <h3>Trade-offs</h3>
+          <ul>
+            {debate.trade_offs.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {debate.notes.length ? (
+        <ul className="choose-notes">
+          {debate.notes.map((n) => (
+            <li key={n}>{n}</li>
+          ))}
+        </ul>
+      ) : null}
+
+      <details className="choose-details">
+        <summary>How the plan was made</summary>
+        {draft ? (
+          <section className="choose-round">
+            <h3>1 · The planner's draft</h3>
+            <article className="choose-turn choose-turn--planner">
+              <p>{draft.argument}</p>
+              <ul>
+                {draft.meals.map((m) => (
+                  <li key={`${m.day}-${m.meal}`}>
+                    <span>
+                      {dayLabel(m.day)} · {m.meal}
+                    </span>{" "}
+                    {m.title}
+                    {m.leftovers_from_day ? " (leftovers)" : ""}
+                  </li>
+                ))}
+              </ul>
+            </article>
+          </section>
+        ) : null}
+        {checks.length ? (
+          <section className="choose-round">
+            <h3>2 · The checks</h3>
+            <div className="choose-turns">
+              {checks.map((t) => (
+                <article
+                  key={t.priority}
+                  className={`choose-turn choose-turn--${t.rank}`}
+                >
+                  <h4>
+                    <span className="choose-turn__emphasis">
+                      Checks priority {t.rank}
+                    </span>{" "}
+                    {t.priority}
+                  </h4>
+                  <p>{t.argument}</p>
+                  {t.swaps.length ? (
+                    <ul className="choose-swaps">
+                      {t.swaps.map((s) => (
+                        <li key={s}>{s}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="choose-swaps--none">No swaps suggested.</p>
+                  )}
+                </article>
+              ))}
+            </div>
+          </section>
+        ) : null}
+        {debate.decisions.length ? (
+          <section className="choose-round">
+            <h3>3 · The planner's decisions</h3>
+            <ul className="choose-decisions">
+              {debate.decisions.map((d) => (
+                <li key={d}>{d}</li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+      </details>
+      {debate.cost ? (
+        <p className="choose-cost">
+          This plan cost about {(debate.cost * 100).toFixed(1)}¢ in AI.
+        </p>
+      ) : null}
+    </section>
+  );
+}
