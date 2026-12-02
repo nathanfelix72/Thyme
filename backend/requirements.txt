@@ -21,3 +21,4 @@ sentence-transformers
 tavily-python
 pytest
 tzdata
+pillow

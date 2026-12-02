@@ -20,6 +20,7 @@ def build_chat_model(
     ollama_model: str | None = None,
     temperature: float | None = None,
     anthropic_model: str | None = None,
+    anthropic_options: dict[str, Any] | None = None,
 ) -> Any:
     """Return a LangChain chat model for the chosen provider.
 
@@ -51,6 +52,8 @@ def build_chat_model(
             f"anthropic:{anthropic_model or 'claude-haiku-4-5'}",
             api_key=anthropic_api_key,
             **extra,
+            # e.g. {"output_config": {"effort": "low"}} for one task only
+            **(anthropic_options or {}),
         )
 
     raise ValueError(f"Unknown provider: {provider}")

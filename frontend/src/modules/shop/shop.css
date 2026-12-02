@@ -1,0 +1,1271 @@
+/* Shop → Weekly Ad: one card per deal. Uses the app's theme variables, so
+   it follows light and dark mode. */
+
+.weekly-ad {
+  margin-top: 1.25rem;
+}
+
+.weekly-ad .visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.ad-message {
+  color: var(--muted);
+}
+
+.ad-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+  margin-bottom: 1rem;
+}
+
+.ad-header__store {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  color: var(--ink);
+}
+
+.ad-header__dates {
+  margin: 0.15rem 0 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.ad-search input {
+  width: min(18rem, 80vw);
+  padding: 0.55rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--input-bg);
+  color: var(--ink);
+  font: inherit;
+}
+
+.ad-search input:focus-visible {
+  outline: 2px solid var(--leaf);
+  outline-offset: 1px;
+}
+
+.ad-status,
+.ad-count {
+  margin: 0 0 1rem;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.ad-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr));
+  gap: 1rem;
+}
+
+.ad-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  box-shadow: 0 6px 18px rgba(34, 52, 36, 0.08);
+}
+
+/* Product photos come on white, so the frame stays white in both themes. */
+.ad-card__media {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 3;
+  padding: 0.75rem;
+  background: #fff;
+  border-bottom: 1px solid var(--line);
+}
+
+.ad-card__media img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.ad-card__badge {
+  position: absolute;
+  top: 0.6rem;
+  left: 0.6rem;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background: var(--citrus);
+  color: #1c241c;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.ad-card__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.85rem 0.95rem 0.95rem;
+}
+
+.ad-card__price {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--leaf-deep);
+}
+
+.ad-card__unit {
+  margin-left: 0.1rem;
+  font-size: 0.95rem;
+}
+
+.ad-card__price--deal {
+  font-size: 1.05rem;
+}
+
+.ad-card__price--pending {
+  font-family: var(--font-body);
+  font-size: 0.9rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.ad-card__deal {
+  margin: 0;
+  font-size: 0.75rem;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.ad-card__name {
+  margin: 0.15rem 0 0;
+  font-family: var(--font-body);
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--ink);
+}
+
+.ad-card__details {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.ad-card__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin: 0.15rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ad-card__tags li {
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel-soft);
+  font-size: 0.72rem;
+  color: var(--ink);
+}
+
+.ad-card__kroger {
+  margin: auto 0 0;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.ad-card__kroger a {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.ad-card__kroger a:hover,
+.ad-card__kroger a:focus-visible {
+  text-decoration: underline;
+}
+
+.ad-card__fine {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.ad-card__fine summary {
+  cursor: pointer;
+}
+
+.ad-card__fine p {
+  margin: 0.3rem 0 0;
+  line-height: 1.4;
+}
+
+/* A bundle deal: its items sit together in one tinted box. */
+.ad-bundle {
+  margin-bottom: 1.75rem;
+  padding: 1rem 1rem 0.85rem;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--citrus);
+  border-radius: 18px;
+  background: var(--panel-soft);
+}
+
+.ad-bundle__header {
+  margin-bottom: 0.85rem;
+}
+
+.ad-bundle__header h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  color: var(--ink);
+}
+
+.ad-bundle__header h2::first-letter {
+  text-transform: uppercase;
+}
+
+.ad-bundle__header p {
+  margin: 0.25rem 0 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.ad-bundle > .ad-card__fine {
+  margin-top: 0.75rem;
+}
+
+.ad-section-title {
+  margin: 0 0 0.85rem;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  color: var(--ink);
+}
+
+/* The Shop button on a deal card. */
+.ad-card__shop {
+  margin-top: 0.6rem;
+  padding: 0.45rem 0.9rem;
+  border: 1px solid var(--leaf-deep);
+  border-radius: 999px;
+  background: var(--leaf-deep);
+  color: #fff;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ad-card__shop--alone {
+  margin-top: auto;
+}
+
+.ad-card__shop:hover,
+.ad-card__shop:focus-visible {
+  filter: brightness(1.1);
+}
+
+.ad-card__shop:focus-visible {
+  outline: 2px solid var(--leaf);
+  outline-offset: 2px;
+}
+
+/* Shop this deal: a list of Kroger products to add to the cart. */
+.shop-deal .visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.shop-deal__terms {
+  margin: 0.25rem 0 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.shop-deal__controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.75rem;
+}
+
+.shop-deal__search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.shop-deal__search input,
+.shop-deal__modality select,
+.shop-deal__buy input {
+  padding: 0.4rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--input-bg);
+  color: var(--ink);
+  font: inherit;
+}
+
+.shop-deal__search input {
+  width: min(16rem, 60vw);
+}
+
+.shop-deal__hint,
+.shop-deal__notice {
+  margin: 0 0 0.75rem;
+  font-size: 0.875rem;
+}
+
+.shop-deal__hint {
+  color: var(--muted);
+}
+
+.shop-deal__notice {
+  padding: 0.5rem 0.75rem;
+  border-radius: 10px;
+  background: var(--panel-soft);
+  color: var(--ink);
+}
+
+.shop-deal__notice--error {
+  border-left: 4px solid #c2412d;
+}
+
+.shop-deal__notice--ok {
+  border-left: 4px solid var(--leaf);
+}
+
+.shop-deal__list {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shop-deal__product {
+  display: grid;
+  grid-template-columns: 4rem 1fr auto;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+.shop-deal__image {
+  display: grid;
+  place-items: center;
+  width: 4rem;
+  height: 4rem;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.shop-deal__image img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.shop-deal__name,
+.shop-deal__price {
+  margin: 0;
+  line-height: 1.35;
+}
+
+.shop-deal__name {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.shop-deal__name a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.shop-deal__name a:hover,
+.shop-deal__name a:focus-visible {
+  text-decoration: underline;
+}
+
+.shop-deal__price {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.shop-deal__was {
+  text-decoration: line-through;
+}
+
+.shop-deal__buy {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.shop-deal__buy input {
+  width: 3.75rem;
+}
+
+@media (max-width: 34rem) {
+  .shop-deal__product {
+    grid-template-columns: 3rem 1fr;
+  }
+
+  .shop-deal__image {
+    width: 3rem;
+    height: 3rem;
+  }
+
+  .shop-deal__buy {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+  }
+}
+
+/* Recipes on sale: index cards for recipes saving $3+, a list for the rest. */
+.sale-recipes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr));
+  gap: 1rem;
+  margin: 0 0 1.5rem;
+  padding: 0.5rem 0 0;
+  list-style: none;
+}
+
+.sale-recipe {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.95rem 1rem 0.9rem 1.15rem;
+  border: 1px solid var(--line);
+  border-left: 5px solid var(--leaf);
+  border-radius: 6px 16px 16px 6px;
+  background: var(--panel);
+  box-shadow: 0 6px 18px rgba(34, 52, 36, 0.08);
+  color: var(--ink);
+}
+
+.sale-recipe__head {
+  display: flex;
+  gap: 0.75rem;
+  align-items: start;
+  justify-content: space-between;
+}
+
+.sale-recipe__head h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.18rem;
+  line-height: 1.2;
+}
+
+.sale-recipe__badge {
+  position: static;
+  white-space: nowrap;
+}
+
+.sale-recipe__meta {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.sale-recipe__lines {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875rem;
+}
+
+.sale-recipe__lines li {
+  display: grid;
+  grid-template-columns: 2rem 1fr auto;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.sale-recipe__thumb {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.sale-recipe__thumb img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.sale-recipe__deal {
+  color: var(--muted);
+}
+
+.sale-recipe__save {
+  font-weight: 700;
+  color: var(--leaf-deep);
+}
+
+.sale-recipe__actions {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: auto;
+  padding-top: 0.4rem;
+}
+
+.sale-rest summary {
+  cursor: pointer;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  color: var(--ink);
+}
+
+.sale-rest ul {
+  margin: 0.6rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sale-rest__link {
+  width: 100%;
+  padding: 0.35rem 0;
+  border: none;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sale-rest__link:hover,
+.sale-rest__link:focus-visible {
+  color: var(--leaf-deep);
+}
+
+.sale-rest__amount {
+  display: inline-block;
+  min-width: 3.5rem;
+  font-weight: 700;
+}
+
+.sale-rest__lines {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+/* Shop page tabs: the settings tabs, as buttons. */
+.shop-tabs {
+  margin-bottom: 0.5rem;
+}
+
+.shop-tabs .settings-tab {
+  border: none;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.shop-tabs .settings-tab:focus-visible {
+  outline: 2px solid var(--leaf);
+  outline-offset: -2px;
+}
+
+.shop-page .weekly-ad {
+  margin-top: 1rem;
+}
+
+/* Order dialog: a product that is on this week's ad. */
+.order-sale {
+  display: inline-block;
+  margin: 0.2rem 0 0.1rem;
+  padding: 0.1rem 0.55rem;
+  border-radius: 999px;
+  background: var(--citrus);
+  color: #1c241c;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+/* Choose recipes: a two-panel form, then the shortlist and the debate's plan. */
+.choose {
+  margin-top: 1.25rem;
+  color: var(--ink);
+}
+
+.choose-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr));
+  gap: 1rem;
+}
+
+.choose-panel {
+  margin: 0;
+  padding: 1rem 1.1rem 1.15rem;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  box-shadow: 0 6px 18px rgba(34, 52, 36, 0.08);
+  min-width: 0;
+}
+
+.choose-panel legend {
+  float: left;
+  width: 100%;
+  margin: 0 0 0.85rem;
+  padding: 0;
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+}
+
+.choose-counts {
+  clear: both;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.6rem;
+}
+
+.choose-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin-top: 0.85rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--line);
+}
+
+/* A number with − and + buttons. */
+.stepper {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.stepper__label,
+.choose-field > span {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.stepper__controls {
+  display: grid;
+  grid-template-columns: 2rem minmax(2.5rem, 1fr) 2rem;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--input-bg);
+  overflow: hidden;
+}
+
+.stepper__controls button {
+  height: 2.2rem;
+  border: none;
+  background: none;
+  color: var(--leaf-deep);
+  font: inherit;
+  font-size: 1.15rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.stepper__controls button:hover:not(:disabled) {
+  background: var(--panel-soft);
+}
+
+.stepper__controls button:disabled {
+  color: var(--muted);
+  opacity: 0.45;
+  cursor: default;
+}
+
+.stepper__controls input {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 1.05rem;
+  font-weight: 700;
+  text-align: center;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.stepper__controls input::-webkit-inner-spin-button,
+.stepper__controls input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.choose-field {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.choose-field select {
+  width: 100%;
+  min-width: 0;
+  height: 2.25rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--input-bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.stepper__controls:focus-within,
+.choose-field select:focus-visible {
+  outline: 2px solid var(--leaf);
+  outline-offset: 1px;
+}
+
+.choose-priorities {
+  clear: both;
+  display: grid;
+  gap: 0.7rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.choose-priorities li {
+  display: grid;
+  grid-template-columns: 2rem 1fr;
+  gap: 0.65rem;
+  align-items: end;
+}
+
+.choose-rank {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2.25rem;
+  border-radius: 10px;
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.choose-rank--1 {
+  background: var(--leaf-deep);
+  color: var(--btn-fg);
+}
+
+.choose-rank--2 {
+  background: var(--leaf);
+  color: var(--btn-fg);
+}
+
+.choose-rank--3 {
+  background: var(--citrus);
+  color: #1c241c;
+}
+
+.choose-submit {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.choose-submit p {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.choose-btn {
+  padding: 0.65rem 1.35rem;
+  border: 1px solid var(--leaf-deep);
+  border-radius: 999px;
+  background: var(--leaf-deep);
+  color: var(--btn-fg);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.choose-btn--quiet {
+  background: transparent;
+  color: var(--leaf-deep);
+}
+
+.choose-btn:hover:not(:disabled),
+.choose-btn:focus-visible {
+  filter: brightness(1.1);
+}
+
+.choose-btn--quiet:hover:not(:disabled) {
+  background: var(--panel-soft);
+}
+
+.choose-btn:focus-visible {
+  outline: 2px solid var(--leaf);
+  outline-offset: 2px;
+}
+
+.choose-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.choose-error {
+  margin: 1rem 0 0;
+  padding: 0.65rem 0.9rem;
+  border-left: 4px solid #b0563d;
+  border-radius: 6px;
+  background: var(--panel);
+}
+
+/* After "Find recipes". */
+.choose-shortlist {
+  margin-top: 1.5rem;
+}
+
+.choose-go {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 1.5rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1rem 1.15rem;
+  border: 1px solid var(--line);
+  border-left: 5px solid var(--leaf);
+  border-radius: 6px 16px 16px 6px;
+  background: var(--panel);
+}
+
+.choose-go h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+}
+
+.choose-go p {
+  max-width: 34rem;
+  margin: 0.2rem 0 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.choose-notes {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0.75rem 0 0;
+  padding: 0 0 0 1.1rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.choose-details {
+  margin-top: 1.25rem;
+}
+
+.choose-details > summary {
+  cursor: pointer;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  color: var(--ink);
+}
+
+.choose-candidates h3 {
+  margin: 1rem 0 0.4rem;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+}
+
+.choose-candidates h3 span {
+  font-family: var(--font-body);
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.choose-candidates ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.choose-candidates li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.9rem;
+}
+
+.choose-guess {
+  margin-left: 0.4rem;
+  padding: 0.05rem 0.4rem;
+  border: 1px dashed var(--line);
+  border-radius: 999px;
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+.choose-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.choose-chips span {
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: var(--panel-soft);
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.choose-chips .choose-chip--sale {
+  background: var(--citrus);
+  color: #1c241c;
+  font-weight: 700;
+}
+
+/* The debate running: three steps. */
+.choose-progress {
+  margin-top: 1rem;
+  padding: 1rem 1.15rem;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+}
+
+.choose-progress ol {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.choose-progress li {
+  padding-top: 0.5rem;
+  border-top: 4px solid var(--line);
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.choose-progress li.is-done {
+  border-color: var(--leaf);
+  color: var(--ink);
+}
+
+.choose-progress li.is-now {
+  border-color: var(--citrus);
+  color: var(--ink);
+  animation: choose-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes choose-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .choose-progress li.is-now {
+    animation: none;
+  }
+}
+
+.choose-progress p {
+  margin: 0.6rem 0 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+/* The final plan: one card per day. */
+.choose-plan {
+  margin-top: 1.5rem;
+}
+
+.choose-plan > h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+}
+
+.choose-plan__summary {
+  max-width: 46rem;
+  margin: 0.35rem 0 1rem;
+  color: var(--muted);
+}
+
+.choose-days {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.choose-day {
+  padding: 0.9rem 1rem 1rem;
+  border: 1px solid var(--line);
+  border-top: 5px solid var(--leaf);
+  border-radius: 8px 8px 16px 16px;
+  background: var(--panel);
+  box-shadow: 0 6px 18px rgba(34, 52, 36, 0.08);
+}
+
+.choose-day h3 {
+  margin: 0 0 0.6rem;
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+}
+
+.choose-day ul {
+  display: grid;
+  gap: 0.7rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.choose-meal {
+  display: grid;
+  gap: 0.15rem;
+  justify-items: start;
+}
+
+.choose-meal + .choose-meal {
+  padding-top: 0.7rem;
+  border-top: 1px solid var(--line);
+}
+
+.choose-meal__kind {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--leaf-deep);
+}
+
+.choose-meal__title {
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.choose-meal--leftovers .choose-meal__title {
+  color: var(--muted);
+}
+
+.choose-tag {
+  margin-top: 0.15rem;
+  padding: 0.1rem 0.5rem;
+  border: 1px dashed var(--leaf);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  color: var(--leaf-deep);
+}
+
+.choose-tag--batch {
+  border-style: solid;
+  border-color: var(--citrus);
+  background: var(--citrus);
+  color: #1c241c;
+  font-weight: 700;
+}
+
+.choose-meal__why {
+  margin: 0.2rem 0 0;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.choose-tradeoffs {
+  margin-top: 1.25rem;
+  padding: 0.9rem 1.1rem;
+  border-radius: 12px;
+  background: var(--panel-soft);
+}
+
+.choose-tradeoffs h3 {
+  margin: 0 0 0.4rem;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+}
+
+.choose-tradeoffs ul {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0 0 0 1.1rem;
+  font-size: 0.9rem;
+}
+
+/* The debate transcript. */
+.choose-round h3 {
+  margin: 1rem 0 0.5rem;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+}
+
+.choose-turns {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  gap: 0.75rem;
+}
+
+.choose-turn {
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--leaf-deep);
+  border-radius: 6px 12px 12px 6px;
+  background: var(--panel);
+  font-size: 0.85rem;
+}
+
+.choose-turn--2 {
+  border-left-color: var(--leaf);
+}
+
+.choose-turn--3 {
+  border-left-color: var(--citrus);
+}
+
+.choose-turn h4 {
+  margin: 0 0 0.35rem;
+  font-size: 0.9rem;
+}
+
+.choose-turn p {
+  margin: 0 0 0.5rem;
+  line-height: 1.45;
+}
+
+.choose-turn ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+}
+
+.choose-turn li span {
+  font-weight: 700;
+}
+
+.choose-cost {
+  margin: 1rem 0 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+@media (max-width: 34rem) {
+  .choose-counts,
+  .choose-row {
+    grid-template-columns: 1fr;
+  }
+
+  .choose-btn {
+    width: 100%;
+  }
+}
+
+.choose-turn__emphasis {
+  display: block;
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.choose-turn--planner {
+  border-left-color: var(--ink);
+}
+
+.choose-turn .choose-swaps {
+  display: grid;
+  gap: 0.35rem;
+  color: var(--ink);
+}
+
+.choose-swaps li {
+  padding-left: 0.9rem;
+  text-indent: -0.9rem;
+}
+
+.choose-swaps li::before {
+  content: "⇄ ";
+  color: var(--leaf);
+}
+
+.choose-swaps--none {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.choose-decisions {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0 0 0 1.1rem;
+  font-size: 0.9rem;
+}
+
+.choose-chips .choose-chip--pick {
+  border: 1px solid var(--leaf);
+  background: transparent;
+  color: var(--leaf-deep);
+}
+
+.choose-leftovers {
+  margin-top: 0.85rem;
+}
+
+.choose-leftovers small {
+  font-size: 0.78rem;
+  line-height: 1.35;
+  color: var(--muted);
+}
