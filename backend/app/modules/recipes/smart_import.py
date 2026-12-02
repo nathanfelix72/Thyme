@@ -62,6 +62,9 @@ class SourceFile:
     path: str  # display path inside the zip, e.g. "Dinners/Shepherd's Pie.docx"
     data: "bytes | Callable[[], bytes]"  # bytes, or a loader run inside the job (Drive downloads)
     tags: list[str] = field(default_factory=list)
+    # "file": converters; "url": a recipe web page, fetched inside the job (path is the URL);
+    # "text": pasted recipe text (data is the text, path is a display name).
+    kind: str = "file"
 
     def load(self) -> bytes:
         return self.data() if callable(self.data) else self.data
@@ -165,6 +168,8 @@ def walk_zip(data: bytes) -> tuple[list[SourceFile], list[Skipped]]:
             ext = converters.extension(parts[-1])
             if ext == ".zip":
                 skipped.append(Skipped(path, "skipped (nested zip)"))
+            elif ext in converters.IMAGE_EXTS:
+                skipped.append(Skipped(path, converters.PHOTO_REASON))
             elif ext not in converters.SUPPORTED_EXTS:
                 skipped.append(Skipped(path, "skipped (unsupported type)"))
             elif info.flag_bits & 0x1:
@@ -205,6 +210,8 @@ def collect_sources(uploads: list[tuple[str, bytes]]) -> tuple[list[SourceFile],
             found, not_taken = walk_zip(data)
             sources.extend(found)
             skipped.extend(not_taken)
+        elif ext in converters.IMAGE_EXTS:
+            skipped.append(Skipped(base, converters.PHOTO_REASON))
         elif ext not in converters.SUPPORTED_EXTS:
             skipped.append(Skipped(base, "skipped (unsupported type)"))
         elif len(data) > MAX_FILE_BYTES:
@@ -254,10 +261,15 @@ class ImportItem:
     duplicate_kind: str | None = None  # "import" | "library"
     duplicate_of: str | None = None
     committed: bool = False
+    source_kind: str = "file"
 
     @property
     def title(self) -> str:
         return self.recipe.title
+
+    @property
+    def image_url(self) -> str | None:
+        return self.recipe.image_url  # a link only (JSON-LD / the page), never a copy
 
 
 @dataclass
@@ -388,12 +400,35 @@ def mark_duplicates(items: list[ImportItem], library: list[Recipe]) -> None:
 
 def _parse_source(
     user_id: str, source: SourceFile, data: bytes, on_progress: Callable[[dict[str, Any]], None]
-) -> list[tuple[Recipe, str]]:
-    """One file -> [(recipe, source_doc)]. Each spreadsheet sheet is its own source."""
-    from app.modules.recipes.service import ingest_lines
+) -> list[tuple[Recipe, str | None]]:
+    """One source -> [(recipe, source_doc)]. A source is a file, a web page or pasted text, and all
+    three go through the same extraction pipeline; each spreadsheet sheet / JSON recipe is its own."""
+    from app.modules.recipes.service import ingest_from_url, ingest_lines, ingest_pasted_text
+
+    if source.kind == "url":
+        from app.modules.recipes.web import UrlFetchError, recipe_page_from_url
+
+        try:
+            page = recipe_page_from_url(source.path)
+        except UrlFetchError as exc:
+            raise SourceLoadError(str(exc)) from exc
+        recipes = ingest_from_url(
+            user_id,
+            source_url=page.final_url,
+            text=page.text,
+            persist=False,
+            on_progress=on_progress,
+            image_url=page.image_url,
+        )
+        return [(recipe, None) for recipe in recipes]  # a web recipe's origin is its source_url
+    if source.kind == "text":
+        pasted = ingest_pasted_text(
+            user_id, data.decode("utf-8", errors="replace"), source_doc=source.path, persist=False, on_progress=on_progress
+        )
+        return [(recipe, source.path) for recipe in pasted]
 
     sections = converters.convert_sections(source.path, data)
-    out: list[tuple[Recipe, str]] = []
+    out: list[tuple[Recipe, str | None]] = []
     multi = len(sections) > 1
     stem, dot, ext = source.basename.rpartition(".")
     for section in sections:
@@ -407,6 +442,8 @@ def _parse_source(
             on_progress=on_progress,
             persist=False,
         )
+        if section.image_url:  # e.g. JSON-LD "image": kept as a link
+            recipes = [r.model_copy(update={"image_url": section.image_url}) for r in recipes]
         out.extend((recipe, label) for recipe in recipes)
     return out
 
@@ -430,10 +467,11 @@ def _run(job: Job, sources: list[SourceFile], store: RecipeStore | None) -> None
                         source_file=source.path,
                         folder_tags=list(source.tags),
                         warnings=_warnings(recipe),
+                        source_kind=source.kind,
                     )
                     job.items.append(item)
                 if not any(item.source_file == source.path for item in job.items):
-                    job.failed.append(Skipped(source.path, "no recipe found in this file"))
+                    job.failed.append(Skipped(source.path, "no recipe found" + (" on this page" if source.kind == "url" else " in this file")))
             except (ConversionError, SourceLoadError) as exc:
                 job.failed.append(Skipped(source.path, str(exc)))
             except Exception as exc:  # noqa: BLE001 — one bad file must not stop the rest
@@ -465,13 +503,15 @@ def start_job(
 ) -> Job:
     if active_job(user_id):
         raise SmartImportError("You already have an import running. Wait for it or cancel it first.")
-    if not sources:
-        raise SmartImportError("No supported recipe files found.")
+    if not sources and not skipped:
+        raise SmartImportError("Add a file, a link, or paste a recipe.")
+    # (Nothing importable but some things skipped, e.g. only photos: the job finishes at once so the
+    # review summary can say why.)
     job = Job(id=uuid.uuid4().hex, user_id=user_id, files_total=len(sources), skipped=skipped)
     with _JOBS_LOCK:
         _purge_locked()
         _JOBS[job.id] = job
-    if background:
+    if background and sources:
         threading.Thread(target=_run, args=(job, sources, store), name=f"smart-import-{job.id[:6]}", daemon=True).start()
     else:  # tests
         _run(job, sources, store)
@@ -483,7 +523,7 @@ def start_job(
 
 @dataclass
 class CommitResult:
-    imported: list[dict[str, str]] = field(default_factory=list)
+    imported: list[dict[str, Any]] = field(default_factory=list)
     failed: list[dict[str, str]] = field(default_factory=list)
     not_selected: int = 0
 
@@ -533,7 +573,15 @@ def commit(
             continue
         title = str(selection.get("title") or item.title).strip()[:200] or item.title
         tags = _clean_tags(selection.get("tags") if isinstance(selection.get("tags"), list) else item.recipe.tags)
-        chosen.append((item, item.recipe.model_copy(update={"title": title, "tags": tags})))
+        keep_image = selection.get("use_image", True) is not False  # "Use this image" unchecked -> drop the link
+        chosen.append(
+            (
+                item,
+                item.recipe.model_copy(
+                    update={"title": title, "tags": tags, "image_url": item.recipe.image_url if keep_image else None}
+                ),
+            )
+        )
     result.not_selected = len([i for i in job.items if i.id not in seen and not i.committed])
 
     valid: list[tuple[ImportItem, Recipe]] = []
@@ -554,5 +602,12 @@ def commit(
         else:
             for (item, _), recipe in zip(valid, saved):
                 item.committed = True
-                result.imported.append({"id": item.id, "title": recipe.title, "recipe_id": recipe.recipe_id})
+                result.imported.append(
+                    {
+                        "id": item.id,
+                        "title": recipe.title,
+                        "recipe_id": recipe.recipe_id,
+                        "needs_check": len(recipe.needs_check),  # ingredient lines to fix ("Fix now")
+                    }
+                )
     return result

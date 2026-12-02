@@ -21,7 +21,7 @@ from app.modules.drive import access, client as drive_client, walker
 from app.modules.drive.client import DriveClient, DriveError
 from app.modules.drive.link_store import DriveLink, LocalDriveLinkStore
 from app.modules.drive.links import BadDriveLink, parse_drive_link
-from app.modules.recipes import smart_import as si
+from app.modules.recipes import converters, smart_import as si
 from app.modules.recipes.store import LocalRecipeStore
 from test_smart_import import PUMPKIN, STEW, make_docx, make_xlsx
 
@@ -244,7 +244,7 @@ def test_walk_shared_with_me_folder_recursively(fake):
     # the chosen folder's own name is never a tag
     assert all("family recipes" not in tags for tags in by_path.values())
     reasons = {(s.path, s.reason) for s in skipped}
-    assert ("Dinners/Photo.jpg", "skipped (unsupported type)") in reasons
+    assert ("Dinners/Photo.jpg", converters.PHOTO_REASON) in reasons  # photos: coming soon
     assert ("Dinners/Slides", "skipped (unsupported type)") in reasons
     assert ("Dinners/Form", "skipped (unsupported type)") in reasons
     assert not any("Old Draft" in s.path for s in skipped) and not any("Old Draft" in s.path for s in sources)  # trashed: gone
@@ -644,7 +644,7 @@ def test_import_a_shared_with_me_folder_end_to_end(client, drive_app, fake):
     assert res.status_code == 200, res.text
     start = res.json()
     assert start["files_total"] == 7
-    assert {s["reason"] for s in start["skipped"]} == {"skipped (unsupported type)"}
+    assert {s["reason"] for s in start["skipped"]} == {"skipped (unsupported type)", converters.PHOTO_REASON}
 
     done = _wait(client, start["job_id"])
     assert done["status"] == "done" and done["failed"] == []

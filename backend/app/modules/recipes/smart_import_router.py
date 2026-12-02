@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from typing import Any
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from app.modules.recipes import input_detect
 from app.modules.recipes import smart_import as si
 from app.modules.shared.auth import get_current_user_id
 
@@ -25,6 +29,8 @@ class ItemOut(BaseModel):
     tags: list[str]
     folder_tags: list[str]
     ingredient_count: int
+    image_url: str | None = None  # the page's / JSON-LD's picture, as a link ("Use this image")
+    source_kind: str = "file"  # file | url | text
     warnings: list[str]
     selected: bool
     duplicate_kind: str | None = None
@@ -57,6 +63,7 @@ class SelectionIn(BaseModel):
     id: str
     title: str | None = None
     tags: list[str] | None = None
+    use_image: bool = True  # unchecked "Use this image" sends false
 
 
 class CommitIn(BaseModel):
@@ -64,7 +71,7 @@ class CommitIn(BaseModel):
 
 
 class CommitOut(BaseModel):
-    imported: list[dict[str, str]]
+    imported: list[dict[str, Any]]  # id, title, recipe_id, needs_check (ingredient lines to fix)
     failed: list[dict[str, str]]
     not_selected: int
     skipped: list[dict[str, str]]
@@ -88,20 +95,86 @@ async def _read_capped(upload: UploadFile, budget: int) -> bytes:
     return data
 
 
+class DriveNotConnected(Exception):
+    """The input has a Google Drive link but Drive isn't connected (or its access expired)."""
+
+
+SOCIAL_REASON = f"skipped ({input_detect.SOCIAL_MESSAGE})"
+
+
+def _collect_drive(user_id: str, links: list[str], sources: list[si.SourceFile], skipped: list[si.Skipped]) -> None:
+    """Drive links -> source files (downloads happen later, inside the job)."""
+    from app.modules.drive import access, walker
+    from app.modules.drive.client import DriveClient, DriveError
+    from app.modules.drive.links import BadDriveLink, parse_drive_link
+
+    session = access.resolve(user_id)
+    if session is None:
+        raise DriveNotConnected("Connect Google Drive to import from this link.")
+    client = DriveClient(session.access_token)
+    for link in links:
+        try:
+            file_id = parse_drive_link(link)
+        except BadDriveLink as exc:
+            skipped.append(si.Skipped(link, f"skipped ({exc})"))
+            continue
+        try:
+            found, not_taken, _name = walker.collect(client, walker.get_item(client, file_id))
+        except DriveError as exc:
+            if exc.code == "reconnect":
+                raise DriveNotConnected(str(exc)) from exc
+            skipped.append(si.Skipped(link, f"skipped ({exc})"))
+            continue
+        sources.extend(found)
+        skipped.extend(not_taken)
+
+
+def _build_sources(
+    user_id: str, uploads: list[tuple[str, bytes]], text: str, detection: input_detect.Detection
+) -> tuple[list[si.SourceFile], list[si.Skipped]]:
+    """Everything the person gave (files, links, pasted text/JSON) -> job sources + a skipped report."""
+    sources, skipped = si.collect_sources(uploads) if uploads else ([], [])
+    if detection.kind == "links":
+        web = list(dict.fromkeys(detection.web))
+        if len(web) > input_detect.MAX_URLS:
+            raise si.SmartImportError(f"That is {len(web)} links; the limit is {input_detect.MAX_URLS} per import.")
+        sources.extend(si.SourceFile(url, b"", kind="url") for url in web)
+        skipped.extend(si.Skipped(url, SOCIAL_REASON) for url in dict.fromkeys(detection.social))
+        if detection.drive:
+            _collect_drive(user_id, list(dict.fromkeys(detection.drive)), sources, skipped)
+    elif detection.kind == "json":
+        sources.append(si.SourceFile("Pasted JSON.json", text.strip().encode("utf-8")))  # the .json converter handles it
+    elif detection.kind == "text":
+        sources.append(si.SourceFile("Pasted recipe", text.strip().encode("utf-8"), kind="text"))
+    if len(sources) > si.MAX_FILES:
+        raise si.SmartImportError(f"That is {len(sources)} items; the limit is {si.MAX_FILES} per import.")
+    return sources, skipped
+
+
 @router.post("", response_model=StartResponse)
 async def start_import(
-    files: list[UploadFile] = File(...),
+    files: list[UploadFile] | None = File(default=None),
+    text: str = Form(default=""),
+    input_kind: str = Form(default=""),  # the person's correction of what the text is: web | drive | text
     user_id: str = Depends(get_current_user_id),
-) -> StartResponse:
+) -> StartResponse | JSONResponse:
+    """Start ONE import job from any mix of files, web links, Drive links and pasted text/JSON.
+    (Callers that send only `files` behave exactly as before.) Nothing is saved until commit."""
     uploads: list[tuple[str, bytes]] = []
     remaining = si.MAX_REQUEST_BYTES
-    for upload in files:
+    for upload in files or []:
         data = await _read_capped(upload, remaining)
         remaining -= len(data)
         uploads.append((upload.filename or "upload", data))
+    if len(text.encode("utf-8")) > si.MAX_FILE_BYTES:
+        raise HTTPException(status_code=413, detail="That pasted text is larger than 10 MB.")
+    detection = input_detect.classify_input(text, input_kind if input_kind in input_detect.OVERRIDES else None)
     try:
-        sources, skipped = await run_in_threadpool(si.collect_sources, uploads)
+        sources, skipped = await run_in_threadpool(_build_sources, user_id, uploads, text, detection)
         job = si.start_job(user_id, sources, skipped)
+    except DriveNotConnected as exc:
+        # The UI shows its Connect Google Drive button when it sees this code.
+        return JSONResponse(status_code=403, content={"detail": str(exc), "code": "drive_not_connected"})
     except si.SmartImportError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return StartResponse(job_id=job.id, files_total=job.files_total, skipped=_skipped(skipped))
@@ -136,6 +209,8 @@ def job_status(
                 tags=i.recipe.tags,
                 folder_tags=i.folder_tags,
                 ingredient_count=len(i.recipe.ingredients),
+                image_url=i.image_url,
+                source_kind=i.source_kind,
                 warnings=i.warnings,
                 selected=i.selected,
                 duplicate_kind=i.duplicate_kind,

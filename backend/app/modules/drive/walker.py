@@ -71,7 +71,9 @@ def _plan_file(meta: dict[str, Any]) -> tuple[str, str] | str:
         if int(meta.get("size") or 0) > si.MAX_FILE_BYTES:
             return "skipped (file over 10 MB)"
         return (name, "download")
-    # Images are recognised so the vision stage can pick them up; until then they are skipped.
+    # Photos are recognised so a future vision stage can pick them up; until then they are listed.
+    if ext in converters.IMAGE_EXTS or meta.get("mimeType", "").startswith("image/"):
+        return converters.PHOTO_REASON
     return "skipped (unsupported type)"
 
 

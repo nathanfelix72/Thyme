@@ -182,7 +182,7 @@ export function SearchPage() {
             </p>
           </div>
           <div className="page-header-links">
-            <Link to="/upload" className="text-btn">Import recipes</Link>
+            <Link to="/upload" className="text-btn">Add recipes</Link>
             <Link to="/library" className="text-btn">Library</Link>
           </div>
         </div>

@@ -20,7 +20,14 @@ from app.modules.recipes.extract import DocLine, extract_lines
 # Extensions the pipeline can read (stage 2 adds images).
 TEXT_EXTS = (".pdf", ".txt", ".md")
 OFFICE_EXTS = (".docx", ".xlsx", ".csv")
-SUPPORTED_EXTS = TEXT_EXTS + OFFICE_EXTS
+DATA_EXTS = (".json",)
+SUPPORTED_EXTS = TEXT_EXTS + OFFICE_EXTS + DATA_EXTS
+# Photos are accepted, but reading them needs the (not yet built) vision stage.
+IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif")
+PHOTO_REASON = "photo: reading photos is coming soon"
+
+MAX_JSON_TEXT_CHARS = 400_000  # pretty-printed non-recipe JSON must fit what the pipeline can read
+MAX_JSON_RECIPES = 200
 
 # docx/xlsx are zip files: refuse ones that would inflate past this.
 MAX_OFFICE_UNCOMPRESSED_BYTES = 100 * 1024 * 1024
@@ -39,6 +46,7 @@ class Section:
 
     name: str | None
     lines: list[DocLine] = field(default_factory=list)
+    image_url: str | None = None  # the source's own picture link (JSON-LD `image`), never downloaded
 
     @property
     def text(self) -> str:
@@ -57,6 +65,8 @@ def convert_sections(filename: str, data: bytes) -> list[Section]:
         return [Section(None, docx_lines(data))]
     if ext == ".xlsx":
         return xlsx_sections(data)
+    if ext == ".json":
+        return json_sections(data)
     if ext == ".csv":
         return [Section(None, csv_lines(data))]
     return [Section(None, extract_lines(filename, data))]
@@ -260,3 +270,57 @@ def csv_lines(data: bytes) -> list[DocLine]:
         if line:
             lines.append(DocLine(line))
     return lines
+
+
+# ---- json -----------------------------------------------------------------
+
+
+def _find_recipes(node: Any, found: list[dict], depth: int = 0) -> None:
+    """schema.org Recipe objects anywhere in the JSON: a single object, a list, an @graph, an
+    ItemList, or nested a few levels deep. A found recipe is not searched inside."""
+    from app.modules.recipes.web import _is_recipe
+
+    if depth > 8 or len(found) >= MAX_JSON_RECIPES:
+        return
+    if isinstance(node, list):
+        for item in node:
+            _find_recipes(item, found, depth + 1)
+    elif isinstance(node, dict):
+        if _is_recipe(node):
+            found.append(node)
+            return
+        for value in node.values():
+            if isinstance(value, (dict, list)):
+                _find_recipes(value, found, depth + 1)
+
+
+def json_sections(data: bytes) -> list[Section]:
+    """Recipe JSON / JSON-LD -> text sections, one per recipe, mapped the same way web import maps
+    a page's JSON-LD (name, ingredients, instructions...). Any other JSON is pretty-printed.
+    Either way the result is just text for the normal pipeline: nothing is rewritten."""
+    import json as jsonlib
+
+    from app.modules.recipes.web import _image_candidates, _usable_image, jsonld_to_text
+
+    try:
+        text = data.decode("utf-8-sig")
+        document = jsonlib.loads(text)
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise ConversionError("This file isn't valid JSON.") from exc
+
+    recipes: list[dict] = []
+    _find_recipes(document, recipes)
+    if recipes:
+        sections: list[Section] = []
+        for node in recipes:
+            lines = [DocLine(line) for line in jsonld_to_text(node).splitlines()]
+            if lines:
+                lines[0].bold = True  # the recipe name, like a heading
+            image = next((u for u in (_usable_image(c, "") for c in _image_candidates(node.get("image"))) if u), None)
+            sections.append(Section(_squash(str(node.get("name") or "")) or None, lines, image))
+        return sections
+
+    pretty = jsonlib.dumps(document, indent=2, ensure_ascii=False)
+    if len(pretty) > MAX_JSON_TEXT_CHARS:
+        raise ConversionError("This JSON is too large to read as a recipe.")
+    return [Section(None, [DocLine(line) for line in pretty.splitlines()])]

@@ -289,7 +289,7 @@ export function LibraryPage() {
               Find
             </Link>
             <Link to="/upload" className="primary-link-btn">
-              ＋ Import recipes
+              ＋ Add recipes
             </Link>
           </div>
         </div>
@@ -339,8 +339,8 @@ export function LibraryPage() {
             <p className="stub-label">Empty box</p>
             <p>
               No recipe cards yet.{" "}
-              <Link to="/upload">Upload a PDF or text file</Link>, pull some
-              in from <Link to="/find">Find</Link>, or browse the{" "}
+              <Link to="/upload">Add recipes</Link> from files, links or pasted text, search with{" "}
+              <Link to="/find">Find</Link>, or browse the{" "}
               <button type="button" className="text-btn" onClick={() => setTab("thyme")}>
                 Thyme library
               </button>

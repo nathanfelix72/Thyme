@@ -216,13 +216,15 @@ def test_junk_ignored_and_unsupported_reported():
             "Drive/Dinners/Thumbs.db": "junk",
             "Drive/Dinners/~$a.docx": "junk",
             "Drive/Dinners/photo.jpg": b"\xff\xd8",
+            "Drive/Dinners/clip.mov": b"x",
             "Drive/Dinners/nested.zip": make_zip({"x.txt": "x"}),
         }
     )
     sources, skipped = si.walk_zip(data)
     assert [s.path for s in sources] == ["Dinners/a.txt"]
     assert {(s.path, s.reason) for s in skipped} == {
-        ("Dinners/photo.jpg", "skipped (unsupported type)"),
+        ("Dinners/photo.jpg", converters.PHOTO_REASON),  # accepted, but reading photos is coming soon
+        ("Dinners/clip.mov", "skipped (unsupported type)"),
         ("Dinners/nested.zip", "skipped (nested zip)"),
     }
 
@@ -304,10 +306,13 @@ def test_encrypted_entries_are_skipped():
 
 def test_standalone_files_and_mixed_uploads():
     sources, skipped = si.collect_sources(
-        [("a/b/Soup.txt", b"soup"), ("pic.jpg", b"x"), ("stuff.zip", make_zip({"Folder/x.txt": "x", "Folder/y.txt": "y"}))]
+        [("a/b/Soup.txt", b"soup"), ("pic.jpg", b"x"), ("movie.mov", b"x"), ("stuff.zip", make_zip({"Folder/x.txt": "x", "Folder/y.txt": "y"}))]
     )
     assert sorted(s.path for s in sources) == ["Folder/x.txt", "Folder/y.txt", "Soup.txt"]  # client paths reduced to the file name
-    assert [(s.path, s.reason) for s in skipped] == [("pic.jpg", "skipped (unsupported type)")]
+    assert [(s.path, s.reason) for s in skipped] == [
+        ("pic.jpg", converters.PHOTO_REASON),
+        ("movie.mov", "skipped (unsupported type)"),
+    ]
 
 
 # ---- duplicate detection --------------------------------------------------
@@ -472,7 +477,7 @@ def test_api_roundtrip_review_then_commit(client, pipeline):
     res = client.post("/api/recipes/smart-import", files=[("files", ("export.zip", zip_bytes, "application/zip"))])
     assert res.status_code == 200, res.text
     start = res.json()
-    assert start["files_total"] == 2 and start["skipped"] == [{"path": "cover.jpg", "reason": "skipped (unsupported type)"}]
+    assert start["files_total"] == 2 and start["skipped"] == [{"path": "cover.jpg", "reason": converters.PHOTO_REASON}]
 
     done = _wait(client, start["job_id"])
     assert done["status"] == "done" and done["percent"] == 100 and len(done["items"]) == 2
@@ -486,7 +491,7 @@ def test_api_roundtrip_review_then_commit(client, pipeline):
         json={"items": [{"id": first["id"], "title": "Renamed", "tags": ["x"]}]},
     ).json()
     assert [i["title"] for i in commit["imported"]] == ["Renamed"] and commit["not_selected"] == 1
-    assert any(s["reason"] == "skipped (unsupported type)" for s in commit["skipped"])
+    assert any(s["reason"] == converters.PHOTO_REASON for s in commit["skipped"])
     assert [r.title for r in store.list_for_user(USER)] == ["Renamed"] and len(indexed) == 1
 
 
@@ -504,8 +509,13 @@ def test_api_jobs_are_private_and_one_at_a_time(client, pipeline):
 
 
 def test_api_rejects_empty_and_oversized_uploads(client, pipeline, monkeypatch):
-    nothing = client.post("/api/recipes/smart-import", files=[("files", ("pic.jpg", b"x", "image/jpeg"))])
-    assert nothing.status_code == 400 and "No supported recipe files" in nothing.json()["detail"]
+    empty = client.post("/api/recipes/smart-import", data={"text": "   "})
+    assert empty.status_code == 400 and "Add a file, a link, or paste a recipe" in empty.json()["detail"]
+    # Only a photo: nothing to import, but the job finishes at once so the summary can say why.
+    only_photo = client.post("/api/recipes/smart-import", files=[("files", ("pic.jpg", b"x", "image/jpeg"))])
+    assert only_photo.status_code == 200 and only_photo.json()["files_total"] == 0
+    done = _wait(client, only_photo.json()["job_id"])
+    assert done["status"] == "done" and done["items"] == [] and done["skipped"][0]["reason"] == converters.PHOTO_REASON
     monkeypatch.setattr(si, "MAX_REQUEST_BYTES", 10)
     big = client.post("/api/recipes/smart-import", files=[("files", ("a.txt", b"x" * 50, "text/plain"))])
     assert big.status_code == 413

@@ -1,0 +1,521 @@
+[
+ {
+  "name": "empty",
+  "input": "",
+  "kind": "empty",
+  "web": [],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "only whitespace",
+  "input": "  \n \n",
+  "kind": "empty",
+  "web": [],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "one website",
+  "input": "https://www.allrecipes.com/recipe/123/cookies/",
+  "kind": "links",
+  "web": [
+   "https://www.allrecipes.com/recipe/123/cookies/"
+  ],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "http is kept as typed",
+  "input": "http://example.com/r",
+  "kind": "links",
+  "web": [
+   "http://example.com/r"
+  ],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "www prefix gets https",
+  "input": "www.example.com/recipe",
+  "kind": "links",
+  "web": [
+   "https://www.example.com/recipe"
+  ],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "www without a path",
+  "input": "www.example.com",
+  "kind": "links",
+  "web": [
+   "https://www.example.com"
+  ],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "three websites, one per line",
+  "input": "https://a.example/1\nhttps://b.example/2\n\n https://c.example/3 ",
+  "kind": "links",
+  "web": [
+   "https://a.example/1",
+   "https://b.example/2",
+   "https://c.example/3"
+  ],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "uppercase scheme",
+  "input": "HTTPS://Example.com/Recipe",
+  "kind": "links",
+  "web": [
+   "HTTPS://Example.com/Recipe"
+  ],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "bare domain with a path",
+  "input": "allrecipes.com/recipe/123",
+  "kind": "links",
+  "web": [
+   "https://allrecipes.com/recipe/123"
+  ],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "bare domain, subdomain and path",
+  "input": "cooking.nytimes.com/recipes/1017518-x",
+  "kind": "links",
+  "web": [
+   "https://cooking.nytimes.com/recipes/1017518-x"
+  ],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "bare domain with a port",
+  "input": "example.org:8080/r/1",
+  "kind": "links",
+  "web": [
+   "https://example.org:8080/r/1"
+  ],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "bare domain list",
+  "input": "allrecipes.com/recipe/1\nfoodnetwork.com/recipes/x",
+  "kind": "links",
+  "web": [
+   "https://allrecipes.com/recipe/1",
+   "https://foodnetwork.com/recipes/x"
+  ],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "bare domain and a full URL",
+  "input": "allrecipes.com/recipe/1\nhttps://b.example/2",
+  "kind": "links",
+  "web": [
+   "https://allrecipes.com/recipe/1",
+   "https://b.example/2"
+  ],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "e.g. is text",
+  "input": "e.g.",
+  "kind": "text",
+  "web": [],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "e.g. with a path-like tail is text",
+  "input": "e.g./",
+  "kind": "text",
+  "web": [],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "a quantity is text",
+  "input": "1.5 cups",
+  "kind": "text",
+  "web": [],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "a fraction-ish token is text",
+  "input": "1.5/2",
+  "kind": "text",
+  "web": [],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "a bare number is text",
+  "input": "2.5",
+  "kind": "text",
+  "web": [],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "domain with no path is text",
+  "input": "allrecipes.com",
+  "kind": "text",
+  "web": [],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "a sentence with a link in it is text",
+  "input": "Grandma's cookies, see https://example.com/c for tips",
+  "kind": "text",
+  "web": [],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "a file name is text",
+  "input": "recipe.txt",
+  "kind": "text",
+  "web": [],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "a title is text",
+  "input": "Chocolate chip cookies",
+  "kind": "text",
+  "web": [],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "version-ish token is text",
+  "input": "v1.2.3/beta",
+  "kind": "text",
+  "web": [],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "drive folder",
+  "input": "https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOp",
+  "kind": "links",
+  "web": [],
+  "drive": [
+   "https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOp"
+  ],
+  "social": []
+ },
+ {
+  "name": "google doc",
+  "input": "https://docs.google.com/document/d/1AbCdEfGhIjKlMnOp/edit",
+  "kind": "links",
+  "web": [],
+  "drive": [
+   "https://docs.google.com/document/d/1AbCdEfGhIjKlMnOp/edit"
+  ],
+  "social": []
+ },
+ {
+  "name": "drive link without a scheme",
+  "input": "drive.google.com/drive/folders/1AbCdEfGhIjKlMnOp",
+  "kind": "links",
+  "web": [],
+  "drive": [
+   "https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOp"
+  ],
+  "social": []
+ },
+ {
+  "name": "drive and website together",
+  "input": "https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOp\nhttps://a.example/1",
+  "kind": "links",
+  "web": [
+   "https://a.example/1"
+  ],
+  "drive": [
+   "https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOp"
+  ],
+  "social": []
+ },
+ {
+  "name": "lookalike host is a website",
+  "input": "https://drive.google.com.evil.example/x",
+  "kind": "links",
+  "web": [
+   "https://drive.google.com.evil.example/x"
+  ],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "lookalike path is a website",
+  "input": "https://evil.example/drive.google.com/x",
+  "kind": "links",
+  "web": [
+   "https://evil.example/drive.google.com/x"
+  ],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "social: instagram",
+  "input": "https://www.instagram.com/p/Cabc123/",
+  "kind": "links",
+  "web": [],
+  "drive": [],
+  "social": [
+   "https://www.instagram.com/p/Cabc123/"
+  ]
+ },
+ {
+  "name": "social: tiktok",
+  "input": "https://www.tiktok.com/@chef/video/1",
+  "kind": "links",
+  "web": [],
+  "drive": [],
+  "social": [
+   "https://www.tiktok.com/@chef/video/1"
+  ]
+ },
+ {
+  "name": "social: youtube",
+  "input": "https://www.youtube.com/watch?v=abc",
+  "kind": "links",
+  "web": [],
+  "drive": [],
+  "social": [
+   "https://www.youtube.com/watch?v=abc"
+  ]
+ },
+ {
+  "name": "social: youtu.be",
+  "input": "https://youtu.be/abc",
+  "kind": "links",
+  "web": [],
+  "drive": [],
+  "social": [
+   "https://youtu.be/abc"
+  ]
+ },
+ {
+  "name": "social: facebook",
+  "input": "https://www.facebook.com/groups/x/posts/1",
+  "kind": "links",
+  "web": [],
+  "drive": [],
+  "social": [
+   "https://www.facebook.com/groups/x/posts/1"
+  ]
+ },
+ {
+  "name": "social: fb.watch",
+  "input": "https://fb.watch/abc/",
+  "kind": "links",
+  "web": [],
+  "drive": [],
+  "social": [
+   "https://fb.watch/abc/"
+  ]
+ },
+ {
+  "name": "social: pinterest",
+  "input": "https://www.pinterest.com/pin/123/",
+  "kind": "links",
+  "web": [],
+  "drive": [],
+  "social": [
+   "https://www.pinterest.com/pin/123/"
+  ]
+ },
+ {
+  "name": "social: pin.it",
+  "input": "https://pin.it/abc",
+  "kind": "links",
+  "web": [],
+  "drive": [],
+  "social": [
+   "https://pin.it/abc"
+  ]
+ },
+ {
+  "name": "social: mobile youtube",
+  "input": "https://m.youtube.com/watch?v=abc",
+  "kind": "links",
+  "web": [],
+  "drive": [],
+  "social": [
+   "https://m.youtube.com/watch?v=abc"
+  ]
+ },
+ {
+  "name": "social without a scheme",
+  "input": "instagram.com/p/abc",
+  "kind": "links",
+  "web": [],
+  "drive": [],
+  "social": [
+   "https://instagram.com/p/abc"
+  ]
+ },
+ {
+  "name": "social mixed with a website",
+  "input": "https://a.example/1\nhttps://youtu.be/abc",
+  "kind": "links",
+  "web": [
+   "https://a.example/1"
+  ],
+  "drive": [],
+  "social": [
+   "https://youtu.be/abc"
+  ]
+ },
+ {
+  "name": "lookalike social is a website",
+  "input": "https://notinstagram.com/p/1",
+  "kind": "links",
+  "web": [
+   "https://notinstagram.com/p/1"
+  ],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "json object",
+  "input": "{\"@type\":\"Recipe\",\"name\":\"Pie\"}",
+  "kind": "json",
+  "web": [],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "json list",
+  "input": "[{\"@type\":\"Recipe\",\"name\":\"Pie\"}]",
+  "kind": "json",
+  "web": [],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "pretty json",
+  "input": "{\n  \"name\": \"Pie\",\n  \"x\": [1, 2]\n}",
+  "kind": "json",
+  "web": [],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "broken json is text",
+  "input": "{\"name\": \"Pie\",",
+  "kind": "text",
+  "web": [],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "braces in a recipe are text",
+  "input": "{1 cup flour}",
+  "kind": "text",
+  "web": [],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "multi-line recipe",
+  "input": "Pumpkin Cookies\n\nIngredients\n2 cups flour\n1 cup pumpkin\n\nBake at 350.",
+  "kind": "text",
+  "web": [],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "recipe whose first line is a link",
+  "input": "https://example.com/c\nSome notes about the recipe",
+  "kind": "text",
+  "web": [],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "a link line plus recipe text",
+  "input": "Cookies\nhttps://example.com/c\n2 cups flour",
+  "kind": "text",
+  "web": [],
+  "drive": [],
+  "social": []
+ },
+ {
+  "name": "override: text beats a link",
+  "input": "https://a.example/1",
+  "kind": "text",
+  "web": [],
+  "drive": [],
+  "social": [],
+  "override": "text"
+ },
+ {
+  "name": "override: website for a link-less line",
+  "input": "chocolate-cake-recipes.example/best",
+  "kind": "links",
+  "web": [
+   "https://chocolate-cake-recipes.example/best"
+  ],
+  "drive": [],
+  "social": [],
+  "override": "web"
+ },
+ {
+  "name": "override: website keeps real links",
+  "input": "https://a.example/1\nb.example/2",
+  "kind": "links",
+  "web": [
+   "https://a.example/1",
+   "https://b.example/2"
+  ],
+  "drive": [],
+  "social": [],
+  "override": "web"
+ },
+ {
+  "name": "override: drive for a pasted id-ish link",
+  "input": "drive.google.com/open?id=1AbCdEfGhIjKlMnOp",
+  "kind": "links",
+  "web": [],
+  "drive": [
+   "https://drive.google.com/open?id=1AbCdEfGhIjKlMnOp"
+  ],
+  "social": [],
+  "override": "drive"
+ },
+ {
+  "name": "override: website on plain prose falls back to text",
+  "input": "Grandma's cookies are great",
+  "kind": "text",
+  "web": [],
+  "drive": [],
+  "social": [],
+  "override": "web"
+ },
+ {
+  "name": "override: text on empty is empty",
+  "input": "",
+  "kind": "empty",
+  "web": [],
+  "drive": [],
+  "social": [],
+  "override": "text"
+ }
+]

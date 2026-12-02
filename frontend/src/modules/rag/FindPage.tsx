@@ -227,7 +227,7 @@ export function FindPage() {
             <h1>What sounds good?</h1>
             <p className="lede">Tell Thyme what you’re in the mood for. It filters recipes first, then helps pick the best fit.</p>
           </div>
-          <Link to="/upload" className="text-btn find-import-link">＋ Import recipes</Link>
+          <Link to="/upload" className="text-btn find-import-link">＋ Add recipes</Link>
         </div>
 
         <div className="chat-thread" aria-live="polite">
