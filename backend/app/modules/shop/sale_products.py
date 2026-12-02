@@ -313,7 +313,7 @@ def _products(
     are still being looked up. Starts lookups as needed."""
     if not kroger_client.configured():
         return {}, False
-    key = f"{ad.flyer_id}-{re.sub(r'[^0-9A-Za-z]', '', location_id)}"
+    key = _lookup_key(ad, location_id)
     now = time.time()
     with _lock:
         run = _memory.get(key)
@@ -339,6 +339,29 @@ def _products(
     if start:
         _spawn(lambda: _lookup_all(run, key, location_id, todo, ad.valid_to))
     return out, loading
+
+
+def _lookup_key(ad: WeeklyAd, location_id: str) -> str:
+    return f"{ad.flyer_id}-{re.sub(r'[^0-9A-Za-z]', '', location_id)}"
+
+
+def saved_products(
+    location_id: str, ad: WeeklyAd, matches: list[SaleMatch]
+) -> dict[int, list[KrogerProduct]]:
+    """The Kroger products already found for matched deals, by item id,
+    without searching Kroger or starting anything."""
+    key = _lookup_key(ad, location_id)
+    with _lock:
+        run = _memory.get(key)
+        found = dict(run.found) if run is not None else None
+    if found is None:
+        found = _read_cache(key)
+    out = {}
+    for m in matches:
+        saved = found.get(_found_key(m.item.id, m.search_term))
+        if saved is not None:
+            out[m.item.id] = saved.products
+    return out
 
 
 def products_for(

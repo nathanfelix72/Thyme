@@ -414,3 +414,32 @@ def test_optional_lines_are_not_shopped_for():
     [found] = recipes_on_sale([recipe], matches)
     assert [line.ingredient for line in found.on_sale] == ["rice"]
     assert found.ingredient_count == 1  # optional lines don't count
+
+
+def test_saved_matches_never_asks_the_model(client, matcher):
+    from app.modules.shop import sale_match
+
+    _save_store()
+    matcher.answer = lambda _p: _answer((2, "ground beef"), term="ground beef")
+    assert sale_match.saved_matches("alice", matcher.ad) is None  # not matched yet
+    assert matcher.prompts == []
+    _get(client)
+    asked = len(matcher.prompts)
+    [match] = sale_match.saved_matches("alice", matcher.ad)
+    assert match.status == "matched" and match.ingredients == ["ground beef"]
+    assert len(matcher.prompts) == asked
+    # After a restart, the saved copy on disk is used.
+    sale_match._memory.clear()
+    assert sale_match.saved_matches("alice", matcher.ad)[0].status == "matched"
+
+
+def test_saved_matches_waits_for_a_running_pass(client, matcher, monkeypatch):
+    from app.modules.shop import sale_match
+
+    _save_store()
+    held = []
+    monkeypatch.setattr(sale_match, "_spawn", held.append)
+    matcher.answer = lambda _p: _answer((2, "ground beef"), term="ground beef")
+    client.get("/api/shop/sale-matches", headers=ALICE)
+    assert held  # a pass is running
+    assert sale_match.saved_matches("alice", matcher.ad) is None

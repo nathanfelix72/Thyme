@@ -87,26 +87,40 @@ def sale_label(product: KrogerProduct, deals: list[dict[str, Any]]) -> str | Non
     return None
 
 
-def for_order(user_id: str, ingredients: list[Ingredient]) -> dict[int, OrderSale]:
-    """Position in `ingredients` -> what's on sale for it. Empty when
-    anything is missing or fails: an order never depends on the ad."""
+@dataclass
+class OrderSales:
+    """What's on sale for an order's ingredients."""
+
+    # False: this week's sales weren't saved yet (the ad isn't loaded or
+    # matched), so nothing is known to be on sale. True with no items: the
+    # sales were checked and none fit this recipe.
+    checked: bool
+    by_pos: dict[int, OrderSale]  # ingredient position -> its sale
+
+
+def for_order(user_id: str, ingredients: list[Ingredient]) -> OrderSales:
+    """What's on sale for each ingredient, from saved results only.
+
+    Starting an order never calls Flipp, asks the model, or searches Kroger
+    for the ad: if this week's sales aren't saved yet, the order goes ahead
+    without them (checked=False) and the order dialog says so.
+    """
+    unchecked = OrderSales(checked=False, by_pos={})
     try:
         saved = get_store().get(user_id).kroger_store
         store = KrogerStore(**saved) if saved else None
         zip_code = flipp.zip_from_address(store.address) if store else None
         if not store or not zip_code:
-            return {}
-        ad = flipp.weekly_ad(zip_code, store.name)
-        if ad.loading:
-            return {}
-        matches = [
-            m for m in sale_match.sale_matches(user_id, ad).matches
-            if m.status == "matched" and m.search_term
-        ]
-        products, _ = sale_products.products_for(store.location_id, ad, matches)
+            return unchecked
+        ad = flipp.saved_ad(zip_code, store.name)
+        found = sale_match.saved_matches(user_id, ad) if ad is not None else None
+        if ad is None or found is None:
+            return unchecked
+        matches = [m for m in found if m.status == "matched" and m.search_term]
+        products = sale_products.saved_products(store.location_id, ad, matches)
     except Exception:  # the ad is a bonus: never block an order on it
         logger.warning("no sale hints for this order", exc_info=True)
-        return {}
+        return unchecked
 
     # Matches name ingredients the way the matcher grouped them.
     by_group: dict[str, list[SaleMatch]] = {}
@@ -121,8 +135,8 @@ def for_order(user_id: str, ingredients: list[Ingredient]) -> dict[int, OrderSal
         key = sale_match._group_key(ingredient.name)
         deals = by_group.get(key or "")
         if deals:
-            found = [(m, products.get(m.item.id, [])) for m in deals]
+            pairs = [(m, products.get(m.item.id, [])) for m in deals]
             out[pos] = OrderSale(
-                note=hint(found), deals=[_deal(m, p) for m, p in found]
+                note=hint(pairs), deals=[_deal(m, p) for m, p in pairs]
             )
-    return out
+    return OrderSales(checked=True, by_pos=out)

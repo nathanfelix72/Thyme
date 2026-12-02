@@ -250,6 +250,9 @@ class ShopContext:
     sale_hints: dict[str, str] = field(default_factory=dict)
     # The same, as deal details: for labelling sale products to the person.
     sale_deals: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    # False when this week's sales weren't saved yet when the order started,
+    # so the agent was told about none. Runs saved before this field: True.
+    sales_checked: bool = True
     budget: CallBudget = field(default_factory=CallBudget)
 
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 
-def _setup(monkeypatch, fail=False):
+def _setup(monkeypatch, *, ad_saved=True, matched=True):
     from app.modules.shop import flipp, sale_hints, sale_match, sale_products
     from app.modules.shop.schemas import KrogerProduct, SaleItem, SaleMatch, WeeklyAd
 
@@ -21,17 +21,19 @@ def _setup(monkeypatch, fail=False):
     })
     monkeypatch.setattr(sale_hints, "get_store",
                         lambda: SimpleNamespace(get=lambda _uid: settings))
+    monkeypatch.setattr(flipp, "saved_ad", lambda _zip, _name: ad if ad_saved else None)
+    monkeypatch.setattr(sale_match, "saved_matches",
+                        lambda _uid, _ad: [match] if matched else None)
+    monkeypatch.setattr(sale_products, "saved_products",
+                        lambda _loc, _ad, _m: {1: [product]})
 
-    def weekly_ad(_zip, _name):
-        if fail:
-            raise flipp.FlippError("down")
-        return ad
+    # Starting an order must never fetch, match or search: these would.
+    def must_not_run(*_args):
+        raise AssertionError("an order start fetched or matched the ad")
 
-    monkeypatch.setattr(flipp, "weekly_ad", weekly_ad)
-    monkeypatch.setattr(sale_match, "sale_matches",
-                        lambda _uid, _ad: SimpleNamespace(matches=[match]))
-    monkeypatch.setattr(sale_products, "products_for",
-                        lambda _loc, _ad, _m: ({1: [product]}, False))
+    monkeypatch.setattr(flipp, "weekly_ad", must_not_run)
+    monkeypatch.setattr(sale_match, "sale_matches", must_not_run)
+    monkeypatch.setattr(sale_products, "products_for", must_not_run)
 
 
 def test_sale_ingredients_get_a_note(monkeypatch):
@@ -39,10 +41,12 @@ def test_sale_ingredients_get_a_note(monkeypatch):
     from app.modules.shop import sale_hints
 
     _setup(monkeypatch)
-    hints = sale_hints.for_order("u1", [
+    sales = sale_hints.for_order("u1", [
         Ingredient(name="flour"),
         Ingredient(name="cheddar cheese, shredded"),
     ])
+    assert sales.checked is True
+    hints = sales.by_pos
     assert list(hints) == [1]
     note = hints[1].note
     assert 'Search "tillamook cheese"' in note
@@ -51,12 +55,33 @@ def test_sale_ingredients_get_a_note(monkeypatch):
     assert hints[1].deals[0]["upcs"] == ["1" * 13]
 
 
-def test_no_ad_means_no_notes(monkeypatch):
+def test_ad_not_loaded_means_not_checked(monkeypatch):
     from app.modules.recipes.schemas import Ingredient
     from app.modules.shop import sale_hints
 
-    _setup(monkeypatch, fail=True)
-    assert sale_hints.for_order("u1", [Ingredient(name="cheddar cheese")]) == {}
+    _setup(monkeypatch, ad_saved=False)
+    sales = sale_hints.for_order("u1", [Ingredient(name="cheddar cheese")])
+    assert sales.checked is False
+    assert sales.by_pos == {}
+
+
+def test_ad_not_matched_means_not_checked(monkeypatch):
+    from app.modules.recipes.schemas import Ingredient
+    from app.modules.shop import sale_hints
+
+    _setup(monkeypatch, matched=False)
+    sales = sale_hints.for_order("u1", [Ingredient(name="cheddar cheese")])
+    assert sales.checked is False
+
+
+def test_checked_with_nothing_on_sale(monkeypatch):
+    from app.modules.recipes.schemas import Ingredient
+    from app.modules.shop import sale_hints
+
+    _setup(monkeypatch)
+    sales = sale_hints.for_order("u1", [Ingredient(name="flour")])
+    assert sales.checked is True
+    assert sales.by_pos == {}
 
 
 def test_the_note_reaches_the_agent_request():

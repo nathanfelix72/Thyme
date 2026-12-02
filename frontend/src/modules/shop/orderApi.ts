@@ -74,6 +74,8 @@ export type Run = {
   searching: boolean;
   approved_total: number;
   items: OrderItem[];
+  /** False: this week's sales hadn't been checked when the order started. */
+  sales_checked: boolean;
 };
 
 export type AddResult = {

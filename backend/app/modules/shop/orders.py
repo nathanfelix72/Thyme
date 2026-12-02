@@ -91,8 +91,9 @@ def start_run(
         location_id=settings.kroger_store["location_id"],
         shopping_preference=settings.shopping_preference,
         excluded=list(settings.always_exclude_ingredients or []),
-        sale_hints={str(pos): sale.note for pos, sale in sales.items()},
-        sale_deals={str(pos): sale.deals for pos, sale in sales.items()},
+        sale_hints={str(pos): sale.note for pos, sale in sales.by_pos.items()},
+        sale_deals={str(pos): sale.deals for pos, sale in sales.by_pos.items()},
+        sales_checked=sales.checked,
         budget=agent.CallBudget(),
     )
     run_id = store.create(user_id, context, ingredients, modality)

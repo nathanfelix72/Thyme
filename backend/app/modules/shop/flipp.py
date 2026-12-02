@@ -404,11 +404,42 @@ def weekly_ad(zip_code: str, store_name: str) -> WeeklyAd:
     flyer = _current_flyer(zip_code, store_name)
     valid_to = str(flyer.get("valid_to") or "")
     items, complete, loading = _flyer_items(int(flyer["id"]), valid_to)
+    return _ad(flyer, items, complete, loading)
+
+
+def saved_ad(zip_code: str, store_name: str) -> WeeklyAd | None:
+    """This week's ad from what is already saved, with every item's details.
+
+    Never calls Flipp and never starts background work, so it is safe
+    where nothing should wait or cost anything (starting an order). None
+    when the store's current ad hasn't been loaded since the server
+    started, has ended, or is missing item details.
+    """
+    with _lock:
+        saved = _chosen.get((zip_code, store_name.casefold()))
+    if saved is None:
+        return None
+    flyer = saved[0]
+    end = _when(flyer.get("valid_to"))
+    if end is None or datetime.now(timezone.utc) > end:
+        return None
+    flyer_id = int(flyer["id"])
+    with _lock:
+        state = _memory.get(flyer_id)
+        items = list(state.items) if state is not None and state.complete else None
+    if items is None:
+        items = _read_cache(flyer_id)  # only complete flyers are saved
+    if items is None:
+        return None
+    return _ad(flyer, items, complete=True, loading=False)
+
+
+def _ad(flyer: dict[str, Any], items: list[SaleItem], complete: bool, loading: bool) -> WeeklyAd:
     return WeeklyAd(
         flyer_id=int(flyer["id"]),
         merchant=str(flyer.get("merchant") or ""),
         valid_from=str(flyer.get("valid_from") or ""),
-        valid_to=valid_to,
+        valid_to=str(flyer.get("valid_to") or ""),
         complete=complete,
         loading=loading,
         items=[deal_terms(i) for i in items],

@@ -159,6 +159,8 @@ class RunView(BaseModel):
     searching: bool
     approved_total: float
     items: list[ItemView]
+    # False: this week's sales hadn't been checked when the order started.
+    sales_checked: bool = True
 
 
 class ProductList(BaseModel):
@@ -258,6 +260,7 @@ def _view(run: Run) -> RunView:
             _item(item, run.context.excluded, run.context.sale_deals.get(str(item.pos), []))
             for item in run.items
         ],
+        sales_checked=run.context.sales_checked,
     )
 
 

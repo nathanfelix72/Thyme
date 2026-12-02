@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { ChooseRecipes } from "./ChooseRecipes";
 import { RecipesOnSale } from "./RecipesOnSale";
 import { WeeklyAd } from "./WeeklyAd";
@@ -12,8 +13,15 @@ const tabs: { id: Tab; label: string }[] = [
   { id: "choose", label: "Choose recipes" },
 ];
 
+function isTab(value: string | null): value is Tab {
+  return tabs.some((t) => t.id === value);
+}
+
 export function ShopPage() {
-  const [tab, setTab] = useState<Tab>("ad");
+  // ?tab=recipes opens a tab directly (the order dialog links there).
+  const [params] = useSearchParams();
+  const asked = params.get("tab");
+  const [tab, setTab] = useState<Tab>(isTab(asked) ? asked : "ad");
 
   return (
     <section className="page-panel shop-page">

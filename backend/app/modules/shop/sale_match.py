@@ -505,6 +505,28 @@ def _match_all(run: _Run, key: str, user_id: str, valid_to: str) -> None:
             _write_cache(key, valid_to, matches, checked)
 
 
+def saved_matches(user_id: str, ad: WeeklyAd) -> list[SaleMatch] | None:
+    """The matches already made for this ad, without asking the model or
+    starting anything. None when the ad hasn't been matched yet or a
+    matching pass is still running."""
+    key = _key(user_id, ad.flyer_id)
+    with _lock:
+        run = _memory.get(key)
+        if run is not None:
+            if run.running:
+                return None
+            matches = list(run.matches)
+        else:
+            matches = None
+    if matches is None:
+        saved = _read_cache(key)
+        if saved is None:
+            return None
+        matches = saved[0]
+    terms = {i.id: i for i in ad.items}
+    return [m.model_copy(update={"item": terms.get(m.item.id, m.item)}) for m in matches]
+
+
 def sale_matches(user_id: str, ad: WeeklyAd) -> SaleMatches:
     """Match progress for this ad; checks new ingredients as needed."""
     ingredients = recipe_ingredient_names(user_id)

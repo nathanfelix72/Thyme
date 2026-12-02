@@ -249,6 +249,30 @@ def test_no_ad_is_not_saved(flipp):
     assert _list_calls(flipp) == 2
 
 
+def test_saved_ad_never_calls_flipp(flipp):
+    from app.modules.shop import flipp as flipp_module
+
+    _save_store()
+    zip_code, name = "45202", "Kroger - Test"
+    assert flipp_module.saved_ad(zip_code, name) is None  # nothing loaded yet
+    assert flipp.calls == []
+    _ad(flipp)
+    flipp.calls.clear()
+    ad = flipp_module.saved_ad(zip_code, name)
+    assert ad is not None and ad.flyer_id == 10 and ad.complete
+    assert [i.name for i in ad.items] == ["Tyson Chicken", "Challenge Butter", "DiGiorno Pizza"]
+    assert flipp.calls == []
+
+
+def test_saved_ad_needs_every_items_details(flipp):
+    from app.modules.shop import flipp as flipp_module
+
+    _save_store()
+    flipp.details_fail = True
+    _ad(flipp)
+    assert flipp_module.saved_ad("45202", "Kroger - Test") is None
+
+
 def test_incomplete_flyer_is_not_saved(flipp, tmp_data):
     _save_store()
     flipp.details_fail = True
