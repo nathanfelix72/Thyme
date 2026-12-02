@@ -1,11 +1,11 @@
 """Choose recipes, step 2: a planner agent that plans with tools.
 
 The planner (the user's model) works on a plan held by code, through
-tools: set_plan writes a plan, find_swaps asks code for the changes that
-raise one priority's score most, swap_meal changes one meal,
-recipe_details reads a recipe's facts, and finish submits the plan. It
-decides what to look at and which changes to take, until it finishes or
-runs out of steps.
+tools: set_plan writes the whole plan (every change is a rewrite, so
+meals linked by leftovers change together), find_swaps asks code for the
+changes that raise one priority's score most, recipe_details reads a
+recipe's facts, and finish submits the plan. It decides what to look at
+and which changes to take, until it finishes or runs out of steps.
 
 Code does all the measuring: it works out the facts (meal_plan.shortlist),
 scores every plan on each priority with a total weighted 3/2/1
@@ -83,7 +83,7 @@ GUIDES = {
 class _Meal(BaseModel):
     day: int
     meal: Literal["breakfast", "lunch", "dinner"]
-    recipe: str = Field(description="The candidate's id, such as d3.")
+    recipe: str = Field(description="The recipe's id, such as r3.")
     leftovers_from_day: int | None = Field(
         default=None,
         description="Set when this meal is leftovers of that earlier day's recipe.",
@@ -101,13 +101,19 @@ class _Facts:
         self.req = req
         self.short = short
         self.recipes = recipes
+        # One short id per recipe (r1, r2, ...), the same in every meal's
+        # list, so the model can't mistake one recipe for two.
         self.ids: dict[str, MealCandidate] = {}  # short id -> candidate
-        self.sid: dict[tuple[str, str], str] = {}  # (meal, recipe id) -> short id
+        self.sid: dict[str, str] = {}  # recipe id -> short id
         self.by_meal: dict[str, set[str]] = {}  # meal -> recipe ids allowed
-        for meal, found in short.candidates.items():
-            for n, c in enumerate(found, 1):
-                self.ids[f"{meal[0]}{n}"] = c
-                self.sid[(meal, c.recipe_id)] = f"{meal[0]}{n}"
+        meals = [m for m in meal_plan.PLANNED_MEALS if m in short.candidates]
+        meals += [m for m in short.candidates if m not in meals]
+        for meal in meals:
+            found = short.candidates[meal]
+            for c in found:
+                if c.recipe_id not in self.sid:
+                    self.sid[c.recipe_id] = f"r{len(self.sid) + 1}"
+                    self.ids[self.sid[c.recipe_id]] = c
             self.by_meal[meal] = {c.recipe_id for c in found}
         self.days = max(short.slots.values(), default=0)
         self.slots = [
@@ -125,9 +131,8 @@ class _Facts:
         when = self.req.start_date + timedelta(days=day - 1)
         return f"Day {day} ({when:%a %b} {when.day})"
 
-    def short_id(self, meal: str, recipe_id: str) -> str:
-        found = self.sid.get((meal, recipe_id))
-        return found or next((s for (_m, r), s in self.sid.items() if r == recipe_id), "?")
+    def short_id(self, recipe_id: str) -> str:
+        return self.sid.get(recipe_id, "?")
 
     def text(self) -> str:
         lines = [f"{self.req.servings} servings per meal.", "", "Slots to fill:"]
@@ -140,9 +145,8 @@ class _Facts:
             if meal not in self.short.slots:
                 continue
             lines += ["", f"{meal.upper()} candidates:"]
-            for sid, c in self.ids.items():
-                if sid[0] == meal[0]:
-                    lines.append(f"{sid} | {_candidate_line(c)}")
+            for c in self.short.candidates.get(meal, []):
+                lines.append(f"{self.sid[c.recipe_id]} | {_candidate_line(c)}")
         return "\n".join(lines)
 
 
@@ -289,23 +293,11 @@ def _fill_gaps(plan: list[PlannedMeal], facts: _Facts) -> list[PlannedMeal]:
 
 
 class set_plan(BaseModel):
-    """Start here: write the whole plan. Replaces the working plan. Returns
-    any rule problems and the plan's score on each priority."""
+    """Write the whole plan; call it again with the whole revised plan to
+    make any change. Returns the rule problems, or, once there are none,
+    the plan's score on each priority."""
 
     meals: list[_Meal]
-
-
-class swap_meal(BaseModel):
-    """Change one meal of the working plan. Returns the new scores, or why
-    the change wasn't made."""
-
-    day: int
-    meal: Literal["breakfast", "lunch", "dinner"]
-    recipe: str = Field(description="The candidate's id, such as d3.")
-    leftovers_from_day: int | None = Field(
-        default=None, description="Set to make this meal leftovers of that day's recipe."
-    )
-    why: str = Field(description="One short sentence on why.")
 
 
 class find_swaps(BaseModel):
@@ -318,7 +310,7 @@ class find_swaps(BaseModel):
 class recipe_details(BaseModel):
     """Every fact about one candidate recipe."""
 
-    recipe: str = Field(description="The candidate's id, such as d3.")
+    recipe: str = Field(description="The recipe's id, such as r3.")
 
 
 class finish(BaseModel):
@@ -331,7 +323,7 @@ class finish(BaseModel):
 
 
 PLANNER_TOOLS: dict[str, type[BaseModel]] = {
-    tool.__name__: tool for tool in (set_plan, swap_meal, find_swaps, recipe_details, finish)
+    tool.__name__: tool for tool in (set_plan, find_swaps, recipe_details, finish)
 }
 
 
@@ -343,8 +335,14 @@ class _Bench:
         self.facts = facts
         self.plan: list[PlannedMeal] = []
         self.problems: list[str] = ["There's no plan yet: call set_plan first."]
-        self.draft: PlanScore | None = None  # the score of the first plan
+        self.draft: PlanScore | None = None  # the first valid plan's score
+        self.total: float | None = None  # the last valid plan's total
         self.finished: finish | None = None
+
+    def valid_score(self) -> PlanScore | None:
+        """The working plan's score, or None while it breaks a rule (an
+        unfinished plan's score would compare unfairly)."""
+        return None if self.problems else self.score()
 
     def score(self) -> PlanScore:
         return meal_plan.score_plan(self.plan, self.facts.short, self.facts.req.priorities)
@@ -360,13 +358,6 @@ class _Bench:
             ],
         }
 
-    def _as_meals(self, plan: list[PlannedMeal]) -> list[_Meal]:
-        return [
-            _Meal(day=p.day, meal=p.meal, recipe=self.facts.short_id(p.meal, p.recipe_id),
-                  leftovers_from_day=p.leftovers_from_day, why=p.why or "-")
-            for p in plan
-        ]
-
     def run(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         """One tool call; the result goes back to the model as JSON."""
         tool = PLANNER_TOOLS.get(name)
@@ -377,24 +368,17 @@ class _Bench:
 
     def _set_plan(self, call: set_plan) -> dict[str, Any]:
         self.plan, self.problems = _check(call.meals, self.facts)
+        if self.problems:
+            return {"problems": self.problems,
+                    "note": "Fix these and call set_plan again with the whole plan."}
+        card = self.score()
+        change = None
+        if self.total is not None and card.total is not None:
+            change = round(card.total - self.total, 1)
         if self.draft is None:
-            self.draft = self.score()
-        return {"problems": self.problems, "score": self._card()}
-
-    def _swap_meal(self, call: swap_meal) -> dict[str, Any]:
-        new = _Meal(day=call.day, meal=call.meal, recipe=call.recipe,
-                    leftovers_from_day=call.leftovers_from_day, why=call.why)
-        meals = [m for m in self._as_meals(self.plan) if (m.day, m.meal) != (call.day, call.meal)]
-        plan, problems = _check([*meals, new], self.facts)
-        added = [p for p in problems if p not in self.problems]
-        if added:
-            return {"changed": False, "problems": added}
-        before = self.score().total
-        self.plan, self.problems = plan, problems
-        after = self.score()
-        change = None if before is None or after.total is None else round(after.total - before, 1)
-        return {"changed": True, "total_change": change, "problems": problems,
-                "score": self._card()}
+            self.draft = card
+        self.total = card.total
+        return {"problems": [], "total_change": change, "score": self._card()}
 
     def _find_swaps(self, call: find_swaps) -> dict[str, Any]:
         ranked = self.facts.req.priorities
@@ -414,7 +398,7 @@ class _Bench:
             "priority": _label(pid),
             "swaps": [
                 {"day": w.day, "meal": w.meal,
-                 "recipe": self.facts.short_id(w.meal, w.recipe_id), "title": w.title,
+                 "recipe": self.facts.short_id(w.recipe_id), "title": w.title,
                  "replaces": w.replaces, "gain": w.gain, "total_change": w.total_change}
                 for w in swaps
             ],
@@ -528,14 +512,6 @@ def _prefix(facts: _Facts) -> str:
     )
 
 
-def _plan_text(meals: list[PlannedMeal], facts: _Facts) -> str:
-    return "\n".join(
-        f"- {facts.day_label(p.day)} {p.meal}: {facts.short_id(p.meal, p.recipe_id)} {p.title}"
-        + (f" (leftovers from day {p.leftovers_from_day})" if p.leftovers_from_day else "")
-        for p in meals
-    )
-
-
 # --- running it ---
 
 
@@ -600,13 +576,14 @@ _TASK = (
     "You are the planner. Plan the meals with your tools:\n"
     "1. set_plan with your best first plan, weighing the priorities by "
     "their order (the total weighs them 3, 2 and 1).\n"
-    "2. Improve it: find_swaps on the priorities where it scores lowest, "
-    "then swap_meal for the changes worth making. A change that lowers "
-    "the total is worth it only for something the scores can't see (a "
-    "dish that won't reheat, the same meat twice in a row). Use "
-    "recipe_details when a recipe's facts matter.\n"
-    "3. finish when no change would clearly help, with a short summary "
-    "and the main trade-offs.\n"
+    "2. Improve it: find_swaps for each of the person's priorities, then "
+    "set_plan again with the whole revised plan to take the changes worth "
+    "making. A change that lowers the total is worth it only for "
+    "something the scores can't see (a dish that won't reheat, the same "
+    "meat twice in a row). Use recipe_details when a recipe's facts "
+    "matter.\n"
+    "3. finish once you've checked every priority and no change would "
+    "clearly help, with a short summary and the main trade-offs.\n"
     "Every result shows the plan's scores: trust them rather than working "
     f"numbers out yourself. You have at most {MAX_TURNS} replies, so "
     "don't check what you already know."
@@ -655,22 +632,16 @@ def _step_text(name: str, args: dict[str, Any], result: dict[str, Any], facts: _
     if "error" in result:
         return f"{name}: {result['error']}"
     if name == "set_plan":
-        total = (result.get("score") or {}).get("total")
         problems = result.get("problems") or []
-        return "Wrote a plan" + (f" (score {total})" if total is not None else "") + (
-            f" with {len(problems)} problem{'s' if len(problems) != 1 else ''} to fix"
-            if problems else "")
-    if name == "swap_meal":
-        where = f"{facts.day_label(args.get('day', 0))} {args.get('meal', '')}"
-        c = facts.ids.get(str(args.get("recipe", "")).casefold())
-        what = c.title if c else str(args.get("recipe"))
-        if args.get("leftovers_from_day"):
-            what += f" (leftovers from day {args['leftovers_from_day']})"
-        if not result.get("changed"):
-            return f"Tried {what} for {where}, but: " + "; ".join(result.get("problems", []))
+        if problems:
+            return f"Wrote a plan with {len(problems)} problem" + (
+                "s" if len(problems) != 1 else "") + " to fix: " + " ".join(problems)
+        total = (result.get("score") or {}).get("total")
         change = result.get("total_change")
-        sign = f" (total {change:+.1f})" if isinstance(change, (int, float)) else ""
-        return f"{where}: {what}{sign}. {args.get('why', '')}".strip()
+        if total is None:
+            return "Wrote a plan."
+        return f"Wrote a plan (score {total}" + (
+            f", {change:+.1f}" if change is not None else "") + ")"
     if name == "find_swaps":
         if result.get("note"):
             return result["note"]
@@ -760,7 +731,7 @@ def _run(job: _Job, facts: _Facts) -> None:
                 thought = ""  # shown once, with the first call it led to
             _update(
                 job, steps=list(steps), cost=job.cost(),
-                score=bench.score() if bench.plan else None, draft_score=bench.draft,
+                score=bench.valid_score(), draft_score=bench.draft,
                 stage="The planner is checking swaps…" if bench.plan else "",
             )
             if bench.finished:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import threading
 
 import pytest
@@ -54,13 +55,13 @@ def _meal(day, meal, recipe, left=None):
 
 def test_facts_give_short_ids_and_slots():
     facts = _facts()
-    assert [c.title for sid, c in facts.ids.items() if sid.startswith("d")] == [
-        "Taco Soup", "Shepherds Pie", "Chicken Picatta"]
-    assert facts.ids["b1"].title == "Pancakes"
+    # One id per recipe, breakfast's first.
+    assert [c.title for c in facts.ids.values()] == [
+        "Pancakes", "Taco Soup", "Shepherds Pie", "Chicken Picatta"]
     assert facts.slots == [(1, "breakfast"), (1, "dinner"), (2, "dinner"), (3, "dinner")]
     text = facts.text()
-    assert "d1 | Taco Soup | 40 min | serves 4 | uses: ground beef, beans" in text
-    assert "d3 | Chicken Picatta | 45 min | serves ? | uses:" in text
+    assert "r2 | Taco Soup | 40 min | serves 4 | uses: ground beef, beans" in text
+    assert "r4 | Chicken Picatta | 45 min | serves ? | uses:" in text
     assert "Day 1: breakfast, dinner" in text
 
 
@@ -68,18 +69,18 @@ def test_check_enforces_the_rules():
     from app.modules.shop.meal_debate import _check
 
     facts = _facts()
-    good = [_meal(1, "breakfast", "b1"), _meal(1, "dinner", "d1"),
-            _meal(2, "dinner", "d2"), _meal(3, "dinner", "d1", left=1)]
+    good = [_meal(1, "breakfast", "r1"), _meal(1, "dinner", "r2"),
+            _meal(2, "dinner", "r3"), _meal(3, "dinner", "r2", left=1)]
     meals, problems = _check(good, facts)
     assert problems == []
     assert meals[-1].leftovers_from_day == 1 and meals[-1].title == "Taco Soup"
 
     bad = [
-        _meal(1, "breakfast", "d1"),          # not a breakfast
+        _meal(1, "breakfast", "r2"),          # not a breakfast
         _meal(1, "dinner", "x9"),             # unknown id
-        _meal(2, "dinner", "d2"),
-        _meal(3, "dinner", "d2"),             # cooked twice
-        _meal(4, "dinner", "d3"),             # no such slot
+        _meal(2, "dinner", "r3"),
+        _meal(3, "dinner", "r3"),             # cooked twice
+        _meal(4, "dinner", "r4"),             # no such slot
     ]
     meals, problems = _check(bad, facts)
     text = " ".join(problems)
@@ -90,26 +91,27 @@ def test_check_enforces_the_rules():
     assert "Not filled: Day 1 breakfast, Day 1 dinner, Day 3 dinner." in text
 
     # Leftovers need allowing, and an earlier day's cooking.
-    _, problems = _check([_meal(2, "dinner", "d1", left=1)], _facts(leftovers=0))
+    _, problems = _check([_meal(2, "dinner", "r2", left=1)], _facts(leftovers=0))
     assert "leftovers aren't allowed in this plan" in " ".join(problems)
-    _, problems = _check([_meal(2, "dinner", "d1", left=1)], facts)
+    _, problems = _check([_meal(2, "dinner", "r2", left=1)], facts)
     assert "must come from a recipe cooked on an earlier day" in " ".join(problems)
     # And they keep 3 days.
+    # Dinner only: no breakfast list, so Taco Soup is r1 here.
     week = _facts(meals={"dinner": 5}, leftovers=3)
-    _, problems = _check([_meal(1, "dinner", "d1"), _meal(5, "dinner", "d1", left=1)],
+    _, problems = _check([_meal(1, "dinner", "r1"), _meal(5, "dinner", "r1", left=1)],
                          week)
     assert "leftovers keep 3 days at most" in " ".join(problems)
-    _, problems = _check([_meal(1, "dinner", "d1"), _meal(4, "dinner", "d1", left=1)],
+    _, problems = _check([_meal(1, "dinner", "r1"), _meal(4, "dinner", "r1", left=1)],
                          week)
     assert not any("keep" in p for p in problems)
     # And no more often than allowed.
     once = _facts(meals={"dinner": 3}, leftovers=1)
-    _, problems = _check([_meal(1, "dinner", "d1"), _meal(2, "dinner", "d1", left=1),
-                          _meal(3, "dinner", "d1", left=1)], once)
+    _, problems = _check([_meal(1, "dinner", "r1"), _meal(2, "dinner", "r1", left=1),
+                          _meal(3, "dinner", "r1", left=1)], once)
     assert "Day 3 dinner: Taco Soup is already eaten again 1 time, the most allowed." in problems
     twice = _facts(meals={"dinner": 3}, leftovers=2)
-    _, problems = _check([_meal(1, "dinner", "d1"), _meal(2, "dinner", "d1", left=1),
-                          _meal(3, "dinner", "d1", left=1)], twice)
+    _, problems = _check([_meal(1, "dinner", "r1"), _meal(2, "dinner", "r1", left=1),
+                          _meal(3, "dinner", "r1", left=1)], twice)
     assert problems == []
 
 
@@ -118,8 +120,8 @@ def test_batches_cover_leftovers():
 
     facts = _facts()  # 2 servings per meal
     meals, _ = _check([
-        _meal(1, "breakfast", "b1"), _meal(1, "dinner", "d1"),
-        _meal(2, "dinner", "d1", left=1), _meal(3, "dinner", "d3"),
+        _meal(1, "breakfast", "r1"), _meal(1, "dinner", "r2"),
+        _meal(2, "dinner", "r2", left=1), _meal(3, "dinner", "r4"),
     ], facts)
     out = {(p.day, p.meal): p.batches for p in batches(meals, facts)}
     assert out[(1, "dinner")] == 1.0  # 4 eaters, serves 4
@@ -156,9 +158,10 @@ def _plan(*meals):
     return ("set_plan", {"meals": [m.model_dump() for m in meals]})
 
 
-# The shortlist sorts by title: d1 Chicken Picatta, d2 Shepherds Pie, d3 Taco Soup.
-FULL = _plan(_meal(1, "breakfast", "b1"), _meal(1, "dinner", "d2"),
-             _meal(2, "dinner", "d1"), _meal(3, "dinner", "d3"))
+# The shortlist sorts by title: r1 Pancakes, then dinners r2 Chicken Picatta,
+# r3 Shepherds Pie, r4 Taco Soup.
+FULL = _plan(_meal(1, "breakfast", "r1"), _meal(1, "dinner", "r3"),
+             _meal(2, "dinner", "r2"), _meal(3, "dinner", "r4"))
 
 
 @pytest.fixture()
@@ -196,19 +199,20 @@ def _run(app, fake, monkeypatch, name=None):
 def test_the_agent_plans_with_its_tools(app, monkeypatch):
     fake = FakeAgent([
         [FULL],
-        [("find_swaps", {"priority": "2"}), ("recipe_details", {"recipe": "d1"})],
-        [("swap_meal", {"day": 3, "meal": "dinner", "recipe": "d2", "leftovers_from_day": 1,
-                        "why": "One less recipe to cook."})],
+        [("find_swaps", {"priority": "2"}), ("recipe_details", {"recipe": "r2"})],
+        [_plan(_meal(1, "breakfast", "r1"), _meal(1, "dinner", "r3"),
+               _meal(2, "dinner", "r2"), _meal(3, "dinner", "r3", left=1))],
         [("finish", {"summary": "A good week.", "trade_offs": ["Less variety."]})],
     ])
     debate = _run(app, fake, monkeypatch)
     assert debate["status"] == "done", debate
     assert [s["tool"] for s in debate["steps"]] == [
-        "set_plan", "find_swaps", "recipe_details", "swap_meal", "finish"]
+        "set_plan", "find_swaps", "recipe_details", "set_plan", "finish"]
     assert debate["steps"][0]["thought"] == "Let me see."
     assert debate["steps"][2]["text"] == "Looked at Chicken Picatta"
-    assert debate["steps"][3]["text"].startswith(
-        "Day 3 dinner: Shepherds Pie (leftovers from day 1)")
+    assert debate["steps"][0]["text"].startswith("Wrote a plan (score ")
+    # A revision says how much it moved the total.
+    assert re.match(r"Wrote a plan \(score [\d.]+, [+-][\d.]+\)", debate["steps"][3]["text"])
     plan = {(p["day"], p["meal"]): p for p in debate["plan"]}
     assert plan[(3, "dinner")]["leftovers_from_day"] == 1
     assert plan[(1, "dinner")]["batches"] == 1.0  # 4 eaters of a 6-serving recipe
@@ -221,7 +225,7 @@ def test_the_agent_plans_with_its_tools(app, monkeypatch):
     # The facts and the task open every turn; every tool call got a reply.
     first = fake.seen[0][0].content
     assert "1. Variety (no repeated protein or cuisine):" in first[0]["text"]
-    assert "d1 | Chicken Picatta" in first[0]["text"]
+    assert "r2 | Chicken Picatta" in first[0]["text"]
     assert "set_plan" in first[1]["text"]
     assert "cache_control" not in first[0]  # not Claude: nothing to cache
     last = fake.seen[-1]
@@ -235,7 +239,7 @@ def test_finish_waits_for_a_valid_plan_and_steps_run_out(app, monkeypatch):
     from app.modules.shop import meal_debate
 
     monkeypatch.setattr(meal_debate, "MAX_TURNS", 4)
-    half = _plan(_meal(1, "breakfast", "b1"), _meal(1, "dinner", "d1"))
+    half = _plan(_meal(1, "breakfast", "r1"), _meal(1, "dinner", "r2"))
     fake = FakeAgent([[half], [("finish", {"summary": "Done."})], "I think it's fine.",
                       [("finish", {"summary": "Done."})]])
     debate = _run(app, fake, monkeypatch)
@@ -251,7 +255,7 @@ def test_finish_waits_for_a_valid_plan_and_steps_run_out(app, monkeypatch):
 
 
 def test_bad_tool_arguments_are_sent_back(app, monkeypatch):
-    fake = FakeAgent([[("swap_meal", {"day": "soon"})], [FULL],
+    fake = FakeAgent([[("set_plan", {"meals": "soon"})], [FULL],
                       [("finish", {"summary": "Done."})]])
     debate = _run(app, fake, monkeypatch)
     assert debate["status"] == "done"
@@ -358,54 +362,45 @@ def _plan_args(*meals):
 def test_set_plan_checks_the_rules_and_scores():
     bench = _bench()
     out = bench.run("set_plan", _plan_args(
-        _meal(1, "breakfast", "b1"), _meal(1, "dinner", "d1"), _meal(2, "dinner", "d2")))
+        _meal(1, "breakfast", "r1"), _meal(1, "dinner", "r2"), _meal(2, "dinner", "r3")))
     assert out["problems"] == ["Not filled: Day 3 dinner."]
+    assert "score" not in out and bench.valid_score() is None  # no score until it's valid
+    assert bench.run("finish", {"summary": "Done."}) == {
+        "finished": False, "problems": ["Not filled: Day 3 dinner."]}
+    assert bench.draft is None
+    out = bench.run("set_plan", _plan_args(
+        _meal(1, "breakfast", "r1"), _meal(1, "dinner", "r2"),
+        _meal(2, "dinner", "r3"), _meal(3, "dinner", "r4")))
+    assert out["problems"] == [] and out["total_change"] is None
     assert [p["priority"] for p in out["score"]["priorities"]] == [
         "Quick to make", "Variety (no repeated protein or cuisine)",
         "Use ingredients I already have"]
-    assert bench.run("finish", {"summary": "Done."}) == {
-        "finished": False, "problems": ["Not filled: Day 3 dinner."]}
-    assert bench.draft is not None  # the first plan is kept as the draft
-
-
-def test_swap_meal_changes_one_meal_or_explains_why_not():
-    bench = _bench()
-    bench.run("set_plan", _plan_args(
-        _meal(1, "breakfast", "b1"), _meal(1, "dinner", "d2"),
-        _meal(2, "dinner", "d3"), _meal(3, "dinner", "d1")))
-    assert bench.problems == []
-    out = bench.run("swap_meal", {"day": 3, "meal": "dinner", "recipe": "d2", "why": "x"})
-    assert out["changed"] is False and "already cooked" in out["problems"][0]
-    out = bench.run("swap_meal", {"day": 1, "meal": "dinner", "recipe": "d1",
-                                  "why": "Quicker."})
-    assert out["changed"] is False  # Taco Soup is cooked on day 3 already
-    out = bench.run("swap_meal", {"day": 3, "meal": "dinner", "recipe": "d3",
-                                  "leftovers_from_day": 2, "why": "Less cooking."})
-    assert out["changed"] is True and out["problems"] == []
+    assert bench.draft is not None  # the first valid plan is the draft
+    out = bench.run("set_plan", _plan_args(
+        _meal(1, "breakfast", "r1"), _meal(1, "dinner", "r2"),
+        _meal(2, "dinner", "r4"), _meal(3, "dinner", "r2", left=1)))
     assert out["total_change"] is not None
-    assert [p.title for p in bench.plan] == [
-        "Pancakes", "Shepherds Pie", "Chicken Picatta", "Chicken Picatta"]
 
 
 def test_find_swaps_by_number_with_exact_gains():
     bench = _bench()
     bench.run("set_plan", _plan_args(
-        _meal(1, "breakfast", "b1"), _meal(1, "dinner", "d2"), _meal(2, "dinner", "d3")))
+        _meal(1, "breakfast", "r1"), _meal(1, "dinner", "r3"), _meal(2, "dinner", "r4")))
     assert "error" in bench.run("find_swaps", {"priority": "1"})  # plan has a gap
     bench.run("set_plan", _plan_args(
-        _meal(1, "breakfast", "b1"), _meal(1, "dinner", "d2"),
-        _meal(2, "dinner", "d3"), _meal(3, "dinner", "d3", left=2)))
+        _meal(1, "breakfast", "r1"), _meal(1, "dinner", "r3"),
+        _meal(2, "dinner", "r4"), _meal(3, "dinner", "r4", left=2)))
     out = bench.run("find_swaps", {"priority": "1"})
     assert out["priority"] == "Quick to make"
     # Taco Soup (40 min) for Shepherds Pie (90 min), named by its id.
-    assert out["swaps"][0]["recipe"] == "d1" and out["swaps"][0]["replaces"] == "Shepherds Pie"
+    assert out["swaps"][0]["recipe"] == "r2" and out["swaps"][0]["replaces"] == "Shepherds Pie"
     assert out["swaps"][0]["gain"] > 0
     assert bench.run("find_swaps", {"priority": "7"})["error"].startswith("Give a priority")
 
 
 def test_recipe_details_and_unknown_tools():
     bench = _bench()
-    out = bench.run("recipe_details", {"recipe": "d1"})
+    out = bench.run("recipe_details", {"recipe": "r2"})
     assert out["facts"].startswith("Taco Soup | 40 min") and "beans" in out["ingredients"]
     assert "isn't a candidate id" in bench.run("recipe_details", {"recipe": "z9"})["error"]
     assert "no tool" in bench.run("buy_groceries", {})["error"]
@@ -433,3 +428,17 @@ def test_claude_caches_the_whole_conversation(monkeypatch):
     assert name == "claude-sonnet-5-5"
     assert bound["cache_control"] == {"type": "ephemeral"}
     assert "find_swaps" in bound["tools"]
+
+
+def test_a_recipe_on_two_meal_lists_has_one_id():
+    from app.modules.shop.meal_debate import _check
+
+    facts = _facts(meals={"lunch": 1, "dinner": 2})
+    text = facts.text()
+    # Taco Soup fits lunch and dinner: the same id in both lists.
+    lunch, dinner = text.split("LUNCH candidates:")[1].split("DINNER candidates:")
+    assert "r1 | Taco Soup" in lunch and "r1 | Taco Soup" in dinner
+    # So cooking it for lunch and again for dinner is plainly the same recipe.
+    _, problems = _check([_meal(1, "lunch", "r1"), _meal(1, "dinner", "r1"),
+                          _meal(2, "dinner", "r2")], facts)
+    assert any("already cooked" in p for p in problems)
