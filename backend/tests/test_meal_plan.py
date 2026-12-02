@@ -270,3 +270,26 @@ def test_meals_being_made_are_on_the_shortlist_and_checked(library):
     twice = [{"day": 1, "meal": "dinner", "recipe_id": "taco-soup"},
              {"day": 1, "meal": "dinner", "recipe_id": "shepherds-pie"}]
     assert _shortlist(library, fixed=twice).status_code == 400
+
+
+def test_the_calendar_says_which_meals_to_plan(library):
+    from app.modules.shop.meal_plan import plan_slots
+    from app.modules.shop.schemas import MealPlanRequest
+
+    cal = [{"day": 1, "meal": "dinner"}, {"day": 3, "meal": "dinner"},
+           {"day": 3, "meal": "lunch"}, {"day": 7, "meal": "dinner"}]
+    req = MealPlanRequest(slots=cal)
+    assert req.meals == {"dinner": 3, "lunch": 1}
+    assert plan_slots(req) == [(1, "dinner"), (3, "lunch"), (3, "dinner"), (7, "dinner")]
+    # Without the calendar, meal n goes on day n.
+    assert plan_slots(MealPlanRequest(meals={"dinner": 2})) == [(1, "dinner"), (2, "dinner")]
+
+    body = _shortlist(library, slots=cal, fixed=[{"day": 7, "meal": "dinner",
+                                                   "recipe_id": "taco-soup"}])
+    assert body.status_code == 200, body.text
+    assert body.json()["days"] == 7
+    off = _shortlist(library, slots=cal, fixed=[{"day": 2, "meal": "dinner",
+                                                  "recipe_id": "taco-soup"}])
+    assert off.status_code == 400 and "isn't on the calendar" in off.json()["detail"]
+    twice = _shortlist(library, slots=cal + cal[:1])
+    assert twice.status_code == 400

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class KrogerPriceMatch(BaseModel):
@@ -251,9 +251,20 @@ class FixedMeal(BaseModel):
 PLAN_PRIORITIES = ["fridge", "use_up", "sale", "pantry"]
 
 
+class PlanSlot(BaseModel):
+    """One meal on the calendar that needs planning."""
+
+    day: int = Field(ge=1, le=14)
+    meal: Literal["breakfast", "lunch", "dinner"]
+
+
 class MealPlanRequest(BaseModel):
-    # "breakfast" / "lunch" / "dinner" -> how many of each to plan.
-    meals: dict[Literal["breakfast", "lunch", "dinner"], int]
+    # "breakfast" / "lunch" / "dinner" -> how many of each to plan. Worked
+    # out from `slots` when the calendar sends them.
+    meals: dict[Literal["breakfast", "lunch", "dinner"], int] = Field(default_factory=dict)
+    # The calendar: exactly which day's meals to plan (day 1 = start_date).
+    # Without it, meal n of each kind goes on day n.
+    slots: list[PlanSlot] = Field(default_factory=list, max_length=42)
     servings: int = Field(default=4, ge=1, le=24)
     max_minutes: int | None = Field(default=None, ge=5, le=24 * 60)
     priorities: list[str] = Field(
@@ -266,6 +277,15 @@ class MealPlanRequest(BaseModel):
     timezone: str | None = Field(default=None, max_length=64)
     # Meals the person is already making; the rest of the plan fits around them.
     fixed: list[FixedMeal] = Field(default_factory=list, max_length=42)
+
+    @model_validator(mode="after")
+    def _count_slots(self) -> "MealPlanRequest":
+        if self.slots:
+            counts: dict = {}
+            for s in self.slots:
+                counts[s.meal] = counts.get(s.meal, 0) + 1
+            self.meals = counts
+        return self
 
     @field_validator("meals")
     @classmethod
@@ -306,6 +326,7 @@ class MealShortlist(BaseModel):
     shortlist_id: str = ""
     slots: dict[str, int]
     servings: int = 4  # people each meal feeds
+    days: int = 0  # the plan's last day
     # Package-table item -> how much the pantry has (base units), when the
     # pantry gives an amount; and the pantry's perishables by name.
     on_hand: dict[str, float] = Field(default_factory=dict)

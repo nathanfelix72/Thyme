@@ -82,9 +82,11 @@ type Debate = {
 
 const MEALS: Meal[] = ["breakfast", "lunch", "dinner"];
 
-// A meal the person is already making; the plan keeps it.
-type FixedMeal = { day: number; meal: Meal; recipe_id: string; title: string };
 type RecipeName = { recipe_id: string; title: string };
+// One calendar cell: plan a meal there, or the person is already making
+// a recipe (typed by its title).
+type Cell = { kind: "plan" } | { kind: "making"; title: string };
+const DAYS = 7;
 const POLL_MS = 2500;
 
 function today(): string {
@@ -93,9 +95,10 @@ function today(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-function dayLabel(day: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + day - 1);
+/** Day 1 is `start` ("2026-12-06"). */
+function dayLabel(day: number, start: string): string {
+  const [y, m, n] = start.split("-").map(Number);
+  const d = new Date(y, m - 1, n + day - 1);
   return d.toLocaleDateString(undefined, {
     weekday: "short",
     month: "short",
@@ -112,21 +115,24 @@ function mealName(meal: string): string {
 export function ChooseRecipes() {
   const { ready, signedIn } = useAuth();
   const [options, setOptions] = useState<Priority[]>([]);
-  const [counts, setCounts] = useState<Record<Meal, number>>({
-    breakfast: 0,
-    lunch: 0,
-    dinner: 5,
-  });
+  const [start, setStart] = useState(today);
+  // "day-meal" -> what's needed there; no entry means no meal to plan.
+  const [cells, setCells] = useState<Record<string, Cell>>(() =>
+    Object.fromEntries(
+      Array.from({ length: DAYS }, (_, n) => [`${n + 1}-dinner`, { kind: "plan" }]),
+    ),
+  );
   const [servings, setServings] = useState(4);
   const [maxMinutes, setMaxMinutes] = useState("");
   const [leftovers, setLeftovers] = useState(0);
-  const [fixed, setFixed] = useState<FixedMeal[]>([]);
   // "Anything else this week?", sent to the planner with the plan.
   const [request, setRequest] = useState("");
   const [recipes, setRecipes] = useState<RecipeName[]>([]);
   const [result, setResult] = useState<Shortlist | null>(null);
   // The form that produced `result`, to notice when it has changed since.
   const [resultForm, setResultForm] = useState<string | null>(null);
+  // The calendar's first day when the shortlist was made, for the plan.
+  const [planStart, setPlanStart] = useState(start);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [debate, setDebate] = useState<Debate | null>(null);
@@ -166,14 +172,29 @@ export function ChooseRecipes() {
     };
   }, [ready, signedIn]);
 
+  const byTitle = new Map(recipes.map((r) => [r.title.toLowerCase(), r]));
+  const chosen = Object.entries(cells)
+    .map(([key, cell]) => {
+      const [day, meal] = key.split("-");
+      return { day: Number(day), meal: meal as Meal, cell };
+    })
+    .sort(
+      (a, b) => a.day - b.day || MEALS.indexOf(a.meal) - MEALS.indexOf(b.meal),
+    );
+  const making = chosen.flatMap(({ day, meal, cell }) => {
+    if (cell.kind !== "making") return [];
+    const recipe = byTitle.get(cell.title.trim().toLowerCase());
+    return [{ day, meal, recipe_id: recipe?.recipe_id ?? "" }];
+  });
+  const unpicked = making.filter((f) => !f.recipe_id).length;
   const form = {
-    meals: counts,
+    slots: chosen.map(({ day, meal }) => ({ day, meal })),
     servings,
     max_minutes: maxMinutes ? Number(maxMinutes) : null,
     leftovers,
-    start_date: today(),
+    start_date: start,
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    fixed: fixed.map(({ day, meal, recipe_id }) => ({ day, meal, recipe_id })),
+    fixed: making.filter((f) => f.recipe_id),
   };
   const formKey = JSON.stringify(form);
   const stale = result !== null && resultForm !== formKey;
@@ -286,6 +307,7 @@ export function ChooseRecipes() {
       }
       setResult(body as Shortlist);
       setResultForm(formKey);
+      setPlanStart(start);
       setDebate(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
@@ -294,7 +316,7 @@ export function ChooseRecipes() {
     }
   }
 
-  const total = MEALS.reduce((n, m) => n + counts[m], 0);
+  const total = chosen.length;
   const shortlisted = result
     ? new Set(
         Object.values(result.candidates).flatMap((c) =>
@@ -308,18 +330,25 @@ export function ChooseRecipes() {
       <form className="choose-form" onSubmit={(e) => void submit(e)}>
         <fieldset className="choose-panel">
           <legend>Meals to plan</legend>
-          <div className="choose-counts">
-            {MEALS.map((meal) => (
-              <Stepper
-                key={meal}
-                label={`${mealName(meal)}s`}
-                value={counts[meal]}
-                min={0}
-                max={14}
-                onChange={(n) => setCounts({ ...counts, [meal]: n })}
-              />
-            ))}
-          </div>
+          <label className="choose-field">
+            <span>Week starting</span>
+            <input
+              type="date"
+              value={start}
+              onChange={(e) => e.target.value && setStart(e.target.value)}
+            />
+          </label>
+          <Calendar
+            start={start}
+            cells={cells}
+            recipes={recipes}
+            onChange={setCells}
+          />
+          {unpicked ? (
+            <small role="alert">
+              Pick a recipe from your list for each meal you're making.
+            </small>
+          ) : null}
           <div className="choose-row">
             <Stepper
               label="Servings per meal"
@@ -363,13 +392,6 @@ export function ChooseRecipes() {
           </label>
         </fieldset>
 
-        <FixedMeals
-          counts={counts}
-          recipes={recipes}
-          fixed={fixed}
-          onChange={setFixed}
-        />
-
         <section className="choose-panel">
           <h3>What every plan aims for</h3>
           <ol className="choose-goals">
@@ -391,7 +413,7 @@ export function ChooseRecipes() {
           <button
             type="submit"
             className="choose-btn choose-btn--quiet"
-            disabled={busy || total === 0}
+            disabled={busy || total === 0 || unpicked > 0}
           >
             {busy ? "Finding recipes…" : "Find recipes"}
           </button>
@@ -459,7 +481,9 @@ export function ChooseRecipes() {
             </ul>
           ) : null}
 
-          {debate ? <DebateView debate={debate} onRevise={revise} /> : null}
+          {debate ? (
+            <DebateView debate={debate} start={planStart} onRevise={revise} />
+          ) : null}
 
           <details className="choose-details">
             <summary>See the shortlist</summary>
@@ -583,116 +607,111 @@ function Stepper({
   );
 }
 
-/** Meals the person is already making: picked by day, meal and recipe. */
-function FixedMeals({
-  counts,
+/** The week as a grid of meals: each cell is not needed, a meal to plan,
+ * or a recipe the person is already making. */
+function Calendar({
+  start,
+  cells,
   recipes,
-  fixed,
   onChange,
 }: {
-  counts: Record<Meal, number>;
+  start: string;
+  cells: Record<string, Cell>;
   recipes: RecipeName[];
-  fixed: FixedMeal[];
-  onChange: (next: FixedMeal[]) => void;
+  onChange: (next: Record<string, Cell>) => void;
 }) {
-  const meals = MEALS.filter((m) => counts[m] > 0);
-  const [day, setDay] = useState(1);
-  const [meal, setMeal] = useState<Meal | "">("");
-  const [title, setTitle] = useState("");
   const listId = useId();
-  const kind = meal || meals[0];
-  const days = kind ? counts[kind] : 0;
-  const recipe = recipes.find(
-    (r) => r.title.toLowerCase() === title.trim().toLowerCase(),
-  );
-  const taken = fixed.some((f) => f.day === day && f.meal === kind);
+  const days = Array.from({ length: DAYS }, (_, n) => n + 1);
 
-  function add() {
-    if (!recipe || !kind || taken) return;
-    onChange(
-      [...fixed, { day, meal: kind, ...recipe }].sort(
-        (a, b) => a.day - b.day || MEALS.indexOf(a.meal) - MEALS.indexOf(b.meal),
-      ),
-    );
-    setTitle("");
+  function set(key: string, cell: Cell | null) {
+    const next = { ...cells };
+    if (cell) next[key] = cell;
+    else delete next[key];
+    onChange(next);
+  }
+
+  /** Plan every day of one meal, or clear them all if they're all planned. */
+  function toggleRow(meal: Meal) {
+    const keys = days.map((d) => `${d}-${meal}`);
+    const next = { ...cells };
+    if (keys.every((k) => next[k])) keys.forEach((k) => delete next[k]);
+    else keys.forEach((k) => (next[k] ??= { kind: "plan" }));
+    onChange(next);
   }
 
   return (
-    <fieldset className="choose-panel">
-      <legend>Meals I'm already making</legend>
-      {fixed.length ? (
-        <ul className="choose-fixed">
-          {fixed.map((f) => (
-            <li key={`${f.day}-${f.meal}`}>
-              {dayLabel(f.day)} · {f.meal}: <strong>{f.title}</strong>{" "}
-              <button
-                type="button"
-                className="text-btn"
-                onClick={() => onChange(fixed.filter((x) => x !== f))}
-              >
-                Remove
-              </button>
-            </li>
+    <>
+      <table className="choose-calendar">
+        <thead>
+          <tr>
+            <th />
+            {days.map((d) => (
+              <th key={d} scope="col">
+                {dayLabel(d, start)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {MEALS.map((meal) => (
+            <tr key={meal}>
+              <th scope="row">
+                {mealName(meal)}{" "}
+                <button
+                  type="button"
+                  className="text-btn"
+                  onClick={() => toggleRow(meal)}
+                >
+                  all
+                </button>
+              </th>
+              {days.map((d) => {
+                const key = `${d}-${meal}`;
+                const cell = cells[key];
+                return (
+                  <td key={key}>
+                    <select
+                      aria-label={`${mealName(meal)}, ${dayLabel(d, start)}`}
+                      value={cell?.kind ?? ""}
+                      onChange={(e) =>
+                        set(
+                          key,
+                          e.target.value === "plan"
+                            ? { kind: "plan" }
+                            : e.target.value === "making"
+                              ? { kind: "making", title: "" }
+                              : null,
+                        )
+                      }
+                    >
+                      <option value="">Not needed</option>
+                      <option value="plan">Plan a meal</option>
+                      <option value="making">I'm making…</option>
+                    </select>
+                    {cell?.kind === "making" ? (
+                      <input
+                        list={listId}
+                        value={cell.title}
+                        placeholder="Recipe"
+                        aria-label={`Recipe for ${meal}, ${dayLabel(d, start)}`}
+                        onChange={(e) =>
+                          set(key, { kind: "making", title: e.target.value })
+                        }
+                      />
+                    ) : null}
+                  </td>
+                );
+              })}
+            </tr>
           ))}
-        </ul>
-      ) : (
-        <p className="choose-hint">
-          Optional. The plan keeps these and fits the rest around them.
-        </p>
-      )}
-      {meals.length ? (
-        <div className="choose-row">
-          <label className="choose-field">
-            <span>Day</span>
-            <select value={day} onChange={(e) => setDay(Number(e.target.value))}>
-              {Array.from({ length: days }, (_, n) => n + 1).map((d) => (
-                <option key={d} value={d}>
-                  {dayLabel(d)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="choose-field">
-            <span>Meal</span>
-            <select
-              value={kind}
-              onChange={(e) => setMeal(e.target.value as Meal)}
-            >
-              {meals.map((m) => (
-                <option key={m} value={m}>
-                  {mealName(m)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="choose-field">
-            <span>Recipe</span>
-            <input
-              list={listId}
-              value={title}
-              placeholder="Start typing a recipe"
-              onChange={(e) => setTitle(e.target.value)}
-            />
-            <datalist id={listId}>
-              {recipes.map((r) => (
-                <option key={r.recipe_id} value={r.title} />
-              ))}
-            </datalist>
-          </label>
-          <button
-            type="button"
-            className="choose-btn choose-btn--quiet"
-            disabled={!recipe || taken || day > days}
-            onClick={add}
-          >
-            Add
-          </button>
-        </div>
-      ) : null}
-      {taken ? (
-        <small>That meal already has a recipe. Remove it first.</small>
-      ) : null}
-    </fieldset>
+        </tbody>
+      </table>
+      <datalist id={listId}>
+        {recipes.map((r) => (
+          <option key={r.recipe_id} value={r.title} />
+        ))}
+      </datalist>
+    </>
   );
 }
 
@@ -748,9 +767,11 @@ function ScoreCard({
 
 function DebateView({
   debate,
+  start,
   onRevise,
 }: {
   debate: Debate;
+  start: string;
   onRevise: (message: string) => Promise<boolean>;
 }) {
   const [message, setMessage] = useState("");
@@ -792,7 +813,10 @@ function DebateView({
       </p>
     );
   }
-  const days = [...new Set(debate.plan.map((p) => p.day))];
+  const days = Array.from(
+    { length: Math.max(DAYS, ...debate.plan.map((p) => p.day)) },
+    (_, n) => n + 1,
+  );
   return (
     <section className="choose-plan">
       <h2>Your meals</h2>
@@ -804,40 +828,46 @@ function DebateView({
       {debate.summary ? (
         <p className="choose-plan__summary">{debate.summary}</p>
       ) : null}
-      <ol className="choose-days">
-        {days.map((day) => (
-          <li key={day} className="choose-day">
-            <h3>{dayLabel(day)}</h3>
-            <ul>
-              {debate.plan
-                .filter((p) => p.day === day)
-                .map((p) => (
-                  <li
-                    key={p.meal}
-                    className={
-                      p.leftovers_from_day
-                        ? "choose-meal choose-meal--leftovers"
-                        : "choose-meal"
-                    }
-                  >
-                    <span className="choose-meal__kind">{p.meal}</span>
-                    <strong className="choose-meal__title">{p.title}</strong>
-                    {p.leftovers_from_day ? (
-                      <span className="choose-tag">
-                        Leftovers from {dayLabel(p.leftovers_from_day)}
-                      </span>
-                    ) : p.batches !== 1 ? (
-                      <span className="choose-tag choose-tag--batch">
-                        Make {p.batches}× the recipe
-                      </span>
+      <table className="choose-calendar choose-calendar--plan">
+        <thead>
+          <tr>
+            <th />
+            {days.map((day) => (
+              <th key={day} scope="col">
+                {dayLabel(day, start)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {MEALS.filter((m) => debate.plan.some((p) => p.meal === m)).map((meal) => (
+            <tr key={meal}>
+              <th scope="row">{mealName(meal)}</th>
+              {days.map((day) => {
+                const p = debate.plan.find((x) => x.day === day && x.meal === meal);
+                return (
+                  <td key={day}>
+                    {p ? (
+                      <>
+                        <strong>{p.title}</strong>
+                        {p.leftovers_from_day ? (
+                          <span className="choose-tag">
+                            Leftovers from {dayLabel(p.leftovers_from_day, start)}
+                          </span>
+                        ) : p.batches !== 1 ? (
+                          <span className="choose-tag choose-tag--batch">
+                            Make {p.batches}× the recipe
+                          </span>
+                        ) : null}
+                      </>
                     ) : null}
-                    {p.why ? <p className="choose-meal__why">{p.why}</p> : null}
-                  </li>
-                ))}
-            </ul>
-          </li>
-        ))}
-      </ol>
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
 
       {debate.score ? (
         <ScoreCard final={debate.score} draft={debate.draft_score} />

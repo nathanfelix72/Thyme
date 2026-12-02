@@ -314,7 +314,8 @@ def shortlist(
         )
 
     out = MealShortlist(slots={m: n for m, n in req.meals.items() if n > 0},
-                        servings=req.servings, fridge=fridge, on_hand=_on_hand(pantry_items))
+                        servings=req.servings, fridge=fridge, on_hand=_on_hand(pantry_items),
+                        days=max((d for d, _ in plan_slots(req)), default=0))
     notes: list[str] = []
     duplicates = 0
     no_servings = 0
@@ -442,6 +443,15 @@ def _count_shared(candidates: dict[str, list[MealCandidate]]) -> None:
             c.shared = {k: len(users[k]) - 1 for k in c.ingredients if len(users[k]) > 1}
 
 
+def plan_slots(req: MealPlanRequest) -> list[tuple[int, str]]:
+    """(day, meal) for every meal to plan, in calendar order."""
+    if req.slots:
+        found = {(s.day, s.meal) for s in req.slots}
+    else:
+        found = {(day, meal) for meal, n in req.meals.items() for day in range(1, n + 1)}
+    return sorted(found, key=lambda s: (s[0], PLANNED_MEALS.index(s[1])))
+
+
 def check(req: MealPlanRequest) -> str | None:
     """Why the form can't be used, or None."""
     if not any(req.meals.get(m, 0) for m in PLANNED_MEALS):
@@ -454,6 +464,13 @@ def check(req: MealPlanRequest) -> str | None:
     slots = [(f.day, f.meal) for f in req.fixed]
     if len(set(slots)) != len(slots):
         return "Two meals you're making are on the same day and meal."
+    if req.slots:
+        wanted = [(s.day, s.meal) for s in req.slots]
+        if len(set(wanted)) != len(wanted):
+            return "A meal is on the calendar twice."
+        if not set(slots) <= set(wanted):
+            return "A meal you're making isn't on the calendar. Add it or remove it."
+        return None
     for f in req.fixed:
         if f.day > req.meals.get(f.meal, 0):
             return (f"You're making something for day {f.day} {f.meal}, but the plan "
@@ -488,7 +505,7 @@ class _Scoring:
         self.cooked_meals = [p for p in self.meals if p.leftovers_from_day is None]
         # Each recipe cooked counts once, however many meals it's eaten at.
         self.cooked = list({p.recipe_id: self.by_id[p.recipe_id] for p in self.cooked_meals}.values())
-        self.days = max(short.slots.values(), default=1)
+        self.days = short.days or max(short.slots.values(), default=1)
         self.servings = short.servings
         self.on_hand = short.on_hand
         self.fridge = short.fridge

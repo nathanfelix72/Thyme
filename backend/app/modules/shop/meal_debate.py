@@ -120,13 +120,8 @@ class _Facts:
                     self.sid[c.recipe_id] = f"r{len(self.sid) + 1}"
                     self.ids[self.sid[c.recipe_id]] = c
             self.by_meal[meal] = {c.recipe_id for c in found}
-        self.days = max(short.slots.values(), default=0)
-        self.slots = [
-            (day, meal)
-            for day in range(1, self.days + 1)
-            for meal in meal_plan.PLANNED_MEALS
-            if day <= short.slots.get(meal, 0)
-        ]
+        self.slots = meal_plan.plan_slots(req)
+        self.days = max((d for d, _ in self.slots), default=0)
         # (day, meal) -> recipe id of the meals the person is already making.
         self.fixed: dict[tuple[int, str], str] = {(f.day, f.meal): f.recipe_id for f in req.fixed}
         self.calendar: list[str] = []
@@ -145,6 +140,8 @@ class _Facts:
         lines = [f"{self.req.servings} servings per meal.", "", "Slots to fill:"]
         for day in range(1, self.days + 1):
             meals = [m for d, m in self.slots if d == day]
+            if not meals:
+                continue
             lines.append(f"- {self.day_label(day)}: {', '.join(meals)}")
         if self.calendar:
             lines += ["", "Free cooking time (from the person's calendar):", *self.calendar]
