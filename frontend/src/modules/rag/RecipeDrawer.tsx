@@ -11,6 +11,7 @@ import {
 } from "./helpers";
 import { RecipeIngredientSelect } from "./RecipeIngredientSelect";
 import { useIngredientOptions } from "./IngredientTypeahead";
+import { LibrarySourceNote } from "./LibrarySourceNote";
 import type { Recipe, RecipeIngredientAlternative } from "./types";
 
 type PriceMatch = {
@@ -995,6 +996,8 @@ export function RecipeDrawer({
                   </ul>
                 </section>
               ) : null}
+
+              {marksOwner === "shared" ? <LibrarySourceNote recipe={active} /> : null}
 
               {active.steps.length > 0 ? (
                 <section className="cook-section">

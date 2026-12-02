@@ -581,7 +581,7 @@ def test_headings_are_kept_out_of_the_numbering_in_the_source_text():
 
 
 def test_the_catalog_version_was_bumped_so_libraries_reseed():
-    assert seed_import.CATALOG_VERSION == 3
+    assert seed_import.CATALOG_VERSION == 4
 
 
 def test_an_older_library_reseeds_with_the_instructions_and_keeps_ratings(shared, tmp_data):
@@ -609,3 +609,11 @@ def test_the_csv_wins_if_it_ever_has_instructions(shared, tmp_data):
     write_results(tmp_data, {"R1": {"status": "found", "steps": ["From a page."], "source_url": "x"}})
     shared_library.reseed_shared_catalog(shared)  # (not reseed(): that helper would blank the CSV again)
     assert shared.get(SHARED_USER_ID, "thyme-R1").steps == ["From the CSV itself."]
+
+
+def test_seeded_shared_recipes_carry_the_source_name_for_attribution(shared):
+    with seed_import.CSV_PATH.open(newline="", encoding="utf-8") as fh:
+        names = {r["recipe_id"]: r.get("source_name", "") for r in csv.DictReader(fh)}
+    shared_library.reseed_shared_catalog(shared)
+    got = {r.recipe_id: r.source_name for r in shared.list_for_user(SHARED_USER_ID)}
+    assert got and all(got[f"thyme-{rid}"] == (n or None) for rid, n in names.items())

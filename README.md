@@ -44,6 +44,20 @@ Open <http://localhost:5173>. API health check: <http://127.0.0.1:8765/api/healt
 
 Most of the app (Find, recipes, search) requires signing in via Cognito. For anonymous local testing only, set `THYME_ALLOW_ANON=true` in `.env`.
 
+### Backfilling Thyme library instructions
+
+The bundled catalog has no instructions, so they are read once from each recipe's own page (its schema.org JSON-LD; no AI) and kept **locally** in `backend/data/catalog_instructions.json`. That file is gitignored and never committed, because the repo is public.
+
+```bash
+cd backend
+../.venv/bin/python scripts/backfill_catalog_instructions.py --dry-run --limit 5   # try a few, writes nothing
+../.venv/bin/python scripts/backfill_catalog_instructions.py                       # full run, roughly 10 minutes
+```
+
+It respects robots.txt, waits about 2 seconds between requests to a site, identifies itself as `ThymeRecipeBot/0.1 (class project)`, and prints found / missing / failed per site. Re-running resumes; `--refresh` refetches everything. Then restart the API, or use **Admin → Reseed Thyme library**, to merge the steps in. Recipes with no entry stay as they are, and the drawer links to the original page for them.
+
+**Deploying:** the file is not in git, so copy `backend/data/catalog_instructions.json` to the server's data folder (`backend/data/` next to the API), then run **Admin → Reseed Thyme library**.
+
 ## LLM / BYOK
 
 | Mode | Who pays | Setup |

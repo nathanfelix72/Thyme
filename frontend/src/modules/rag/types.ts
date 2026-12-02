@@ -66,6 +66,8 @@ export type Recipe = {
   cuisine: string | null;
   tags: string[];
   source_url: string | null;
+  /** Site/blog name for Thyme-library recipes (attribution). */
+  source_name?: string | null;
   source_doc: string | null;
   source_page_start?: number | null;
   source_page_end?: number | null;

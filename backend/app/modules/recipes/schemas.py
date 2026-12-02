@@ -113,6 +113,8 @@ class Recipe(BaseModel):
     needs_check: list[str] = Field(default_factory=list)
     steps: list[str] = Field(default_factory=list)
     source_url: str | None = None
+    # Site/blog the recipe came from (Thyme library: the catalog's source_name), for attribution.
+    source_name: str | None = None
     source_doc: str | None = None
     source_page_start: int | None = None
     source_page_end: int | None = None

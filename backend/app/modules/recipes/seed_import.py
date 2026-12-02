@@ -46,7 +46,7 @@ ProgressFn = Callable[[dict[str, Any]], None] | None
 #   2 = meal_type/category become tags; image_url is read from the CSV
 #   3 = instructions are merged in from the local catalog_instructions.json when it exists
 #       (see catalog_instructions.py), so every library reseeds once to pick them up
-CATALOG_VERSION = 3
+CATALOG_VERSION = 4
 
 
 def _split_lines(raw: str) -> list[str]:
@@ -212,6 +212,7 @@ def import_seed_catalog(
             steps=merged_steps or ([instructions] if instructions else []),
             source_doc="recipes_cleaned.csv",
             source_url=(row.get("source_url") or "").strip() or None,
+            source_name=(row.get("source_name") or "").strip() or None,
             image_url=clean_image_url(row.get("image_url")),
             catalog_version=CATALOG_VERSION if shared else None,
             created_at=stamp,
