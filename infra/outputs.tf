@@ -18,6 +18,18 @@ output "recipes_table" {
   value = aws_dynamodb_table.recipes.name
 }
 
+output "budget_settings_table" {
+  value = aws_dynamodb_table.budget_settings.name
+}
+
+output "recipe_marks_table" {
+  value = aws_dynamodb_table.recipe_marks.name
+}
+
+output "google_drive_table" {
+  value = aws_dynamodb_table.google_drive.name
+}
+
 output "frontend_bucket" {
   value = aws_s3_bucket.frontend.bucket
 }

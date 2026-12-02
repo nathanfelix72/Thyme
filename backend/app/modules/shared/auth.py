@@ -95,6 +95,8 @@ def get_current_user(
 
     if config.ALLOW_ANON and config.THYME_ENV == "local":
         uid = (x_user_id or config.DEFAULT_USER_ID).strip() or config.DEFAULT_USER_ID
+        if uid == "shared":  # reserved owner of the Thyme library (recipes/ids.py)
+            raise HTTPException(status_code=400, detail="Reserved user id.")
         return AuthUser(user_id=uid, email=None, groups=[])
 
     raise HTTPException(

@@ -22,6 +22,7 @@ from typing import Any, Callable
 
 from app.modules.ingredients.service import add_substitute_ids
 from app.modules.recipes.allergen_rules import find_allergens
+from app.modules.recipes.ids import shared_recipe_id
 from app.modules.recipes.ingredients import (
     load_ingredient_table,
     normalize_quantity,
@@ -140,7 +141,13 @@ def import_seed_catalog(
     store: RecipeStore | None = None,
     on_progress: ProgressFn = None,
     replace_existing: bool = False,
+    shared: bool = False,
 ) -> list[Recipe]:
+    """Import the starter catalog into user_id's library.
+
+    shared=True stores it once under the reserved shared owner with deterministic
+    "thyme-<catalog id>" recipe ids (idempotent; ratings survive a reseed).
+    """
     store = store or get_recipe_store()
     rows = list(csv.DictReader(CSV_PATH.read_text(encoding="utf-8").splitlines()))
 
@@ -160,7 +167,7 @@ def import_seed_catalog(
 
         recipe = Recipe(
             user_id=user_id,
-            recipe_id=str(uuid.uuid4()),
+            recipe_id=shared_recipe_id(row["recipe_id"]) if shared else str(uuid.uuid4()),
             source="upload",
             title=title,
             raw_text=_build_raw_text(title, (row.get("description") or "").strip(), lines, instructions),

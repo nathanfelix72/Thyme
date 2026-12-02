@@ -12,6 +12,12 @@ export type RecipeSummary = {
   source_url: string | null;
   source_page_start?: number | null;
   source_page_end?: number | null;
+  /** Thyme-library recipe id this personal copy was made from. */
+  derived_from?: string | null;
+  /** Set on Thyme-library summaries (and on shared recipes shown in My library). */
+  recipe_owner?: "me" | "shared";
+  community_avg?: number | null;
+  community_count?: number;
 };
 
 export type RecipeIngredient = {
@@ -62,6 +68,7 @@ export type SearchHit = {
   score: number;
   reason: string;
   origin: "local" | "web";
+  recipe_owner?: "me" | "shared";
   pantry_matches: string[];
 };
 

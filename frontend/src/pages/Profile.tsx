@@ -4,8 +4,8 @@ import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { apiFetch, PROFILE_UPDATED_EVENT } from "../lib/api";
 import { AllergenChecklist } from "../components/AllergenChecklist";
+import { StarterCopyCleanup } from "../components/StarterCopyCleanup";
 import { SettingsTabs } from "../components/SettingsTabs";
-import { errorDetail } from "../modules/rag/helpers";
 import {
   applyTheme,
   type ThemePreference,
@@ -39,7 +39,6 @@ export function Profile() {
   const [alwaysExclude, setAlwaysExclude] = useState("");
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [seeding, setSeeding] = useState(false);
 
   async function load() {
     const res = await apiFetch("/api/settings");
@@ -104,28 +103,6 @@ export function Profile() {
       setStatus(err instanceof Error ? err.message : "Save failed");
     } finally {
       setBusy(false);
-    }
-  }
-
-  async function onReseedDatabase() {
-    const confirmed = window.confirm(
-      "This will delete every recipe in your library and replace it with the bundled starter collection. Continue?",
-    );
-    if (!confirmed) return;
-    setSeeding(true);
-    setStatus("Re-seeding your recipe database…");
-    try {
-      const res = await apiFetch("/api/recipes/reseed-database", {
-        method: "POST",
-        body: JSON.stringify({}),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(errorDetail(data, "Could not re-seed the database"));
-      setStatus(`Database re-seeded with ${data.uploaded ?? 0} starter recipes.`);
-    } catch (err) {
-      setStatus(err instanceof Error ? err.message : "Could not re-seed the database");
-    } finally {
-      setSeeding(false);
     }
   }
 
@@ -255,20 +232,7 @@ export function Profile() {
         </div>
       ) : null}
 
-      {activeTab === "system" ? (
-        <div className="stub-box" style={{ marginTop: "1.25rem" }}>
-          <p className="stub-label">Starter data</p>
-          <p>
-            Replace your recipe library with the bundled starter collection.
-            This removes recipes you have added; the shared ingredient catalog stays in place.
-          </p>
-          <div className="settings-actions">
-            <button type="button" disabled={seeding} onClick={() => void onReseedDatabase()}>
-              {seeding ? "Re-seeding…" : "Re-seed Database"}
-            </button>
-          </div>
-        </div>
-      ) : null}
+      {activeTab === "system" ? <StarterCopyCleanup /> : null}
     </section>
   );
 }

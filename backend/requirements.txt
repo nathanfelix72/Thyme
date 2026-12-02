@@ -21,3 +21,5 @@ sentence-transformers
 tavily-python
 pytest
 tzdata
+python-docx
+openpyxl

@@ -100,6 +100,10 @@ data "aws_iam_policy_document" "api" {
     resources = [
       aws_dynamodb_table.recipes.arn,
       aws_dynamodb_table.user_secrets.arn,
+      aws_dynamodb_table.budget_settings.arn,
+      aws_dynamodb_table.recipe_marks.arn,
+      "${aws_dynamodb_table.recipe_marks.arn}/index/*",
+      aws_dynamodb_table.google_drive.arn,
     ]
   }
 

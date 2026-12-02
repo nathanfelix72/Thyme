@@ -210,14 +210,22 @@ class DynamoRecipeStore:
         return Recipe.model_validate(_from_dynamo(item))
 
     def list_for_user(self, user_id: str) -> list[Recipe]:
-        resp = self._table.query(
-            KeyConditionExpression="user_id = :uid",
-            ExpressionAttributeValues={":uid": user_id},
-        )
-        return [
-            Recipe.model_validate(_from_dynamo(item))
-            for item in resp.get("Items", [])
-        ]
+        # Paginate: a query returns at most 1 MB, which the ~300-recipe shared
+        # library exceeds.
+        kwargs: dict[str, Any] = {
+            "KeyConditionExpression": "user_id = :uid",
+            "ExpressionAttributeValues": {":uid": user_id},
+        }
+        recipes: list[Recipe] = []
+        while True:
+            resp = self._table.query(**kwargs)
+            recipes.extend(
+                Recipe.model_validate(_from_dynamo(item)) for item in resp.get("Items", [])
+            )
+            last = resp.get("LastEvaluatedKey")
+            if not last:
+                return recipes
+            kwargs["ExclusiveStartKey"] = last
 
     def delete(self, user_id: str, recipe_id: str) -> bool:
         existing = self.get(user_id, recipe_id)

@@ -37,6 +37,13 @@ class Ingredient(BaseModel):
     category: str | None = None
 
 
+class DerivedFrom(BaseModel):
+    """Link from a personal copy back to the Thyme-library recipe it was made from."""
+
+    owner: Literal["shared"] = "shared"
+    recipe_id: str
+
+
 class Recipe(BaseModel):
     user_id: str
     recipe_id: str
@@ -61,6 +68,7 @@ class Recipe(BaseModel):
     source_doc: str | None = None
     source_page_start: int | None = None
     source_page_end: int | None = None
+    derived_from: DerivedFrom | None = None
     created_at: str = Field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat()
     )
@@ -109,6 +117,7 @@ class Recipe(BaseModel):
             source_url=self.source_url,
             source_page_start=self.source_page_start,
             source_page_end=self.source_page_end,
+            derived_from=self.derived_from.recipe_id if self.derived_from else None,
         )
 
 
@@ -126,6 +135,8 @@ class RecipeSummary(BaseModel):
     source_url: str | None = None
     source_page_start: int | None = None
     source_page_end: int | None = None
+    # Thyme-library recipe id this personal copy was made from, if any.
+    derived_from: str | None = None
 
 
 class RecipeSegment(BaseModel):

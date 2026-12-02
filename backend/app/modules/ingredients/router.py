@@ -24,6 +24,7 @@ from app.modules.recipes.ingredients import (
 )
 from app.modules.settings.store import get_store
 from app.modules.shared.auth import get_current_user_id
+from app.modules.shared.kroger_terms import kroger_search_term
 from app.modules.shared.llm import build_chat_model
 from app.modules.shop import kroger
 from app.modules.shop.schemas import IngredientPriceResponse, KrogerPriceMatch
@@ -145,7 +146,7 @@ def ingredient_price(
             detail="No Kroger store selected yet — set one in Settings.",
         )
 
-    term = entry.aliases[0] if entry.aliases else entry.id.replace("_", " ")
+    term = kroger_search_term(entry.id, entry.aliases)
     try:
         matches = kroger.search_products(term, settings.kroger_location_id)
     except httpx.HTTPStatusError as exc:

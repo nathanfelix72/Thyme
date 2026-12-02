@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { AllergenChecklist } from "../components/AllergenChecklist";
 import { apiFetch, PROFILE_UPDATED_EVENT } from "../lib/api";
+import { GoogleSetupGuide } from "../modules/calendar/GoogleSetupGuide";
+import { KrogerStorePicker } from "../components/KrogerStorePicker";
 import { AuthGate } from "../modules/rag/AuthGate";
 import { errorDetail } from "../modules/rag/helpers";
 
@@ -37,10 +39,7 @@ const STEPS: StepDef[] = [
   { id: "help", label: "Your goals", enabled: () => true },
   { id: "calendar", label: "Calendar", enabled: (a) => a.plan },
   { id: "budget", label: "Budget", enabled: (a) => a.budget },
-  // TODO(kroger-linking): the "Your store" step goes here once the Kroger
-  // account-linking branch merges. Flip `enabled` to `(a) => a.shop || a.budget`
-  // and add a `store` case in renderStep(). Until then it never appears.
-  { id: "store", label: "Your store", enabled: () => false },
+  { id: "store", label: "Your store", enabled: (a) => a.shop || a.budget },
   { id: "pantry", label: "Pantry", enabled: (a) => a.shop },
 ];
 
@@ -70,7 +69,22 @@ type About = { display_name: string; default_servings: number; units: Units };
 type Food = { allergies: string[]; exclude: string };
 type BudgetForm = { amount: string; period: BudgetPeriod };
 type PantryItem = { id: string; name: string };
-type GoogleStatus = { configured: boolean; connected: boolean; email: string | null };
+type GoogleStatus = {
+  configured: boolean;
+  connected: boolean;
+  email: string | null;
+  redirect_uri?: string;
+};
+type BrandPreference = "cheapest" | "store_brand" | "name_brand";
+// TODO(shopping-preference): wizard-only for now. Once the shopping_preference
+// setting merges, save these in saveCurrent() ("store" case) via PUT /api/settings.
+type ShopPrefs = { brand: BrandPreference; bulk: boolean };
+const DEFAULT_SHOP_PREFS: ShopPrefs = { brand: "cheapest", bulk: false };
+const BRAND_OPTIONS: { id: BrandPreference; label: string; hint: string }[] = [
+  { id: "cheapest", label: "Cheapest first", hint: "Pick the lowest price, whatever the brand." },
+  { id: "store_brand", label: "Store brand preferred", hint: "Choose the store's own brand when there is one." },
+  { id: "name_brand", label: "Name brand only", hint: "Only suggest name-brand products." },
+];
 
 type Saved = {
   step: StepId;
@@ -79,6 +93,7 @@ type Saved = {
   about: About | null;
   food: Food | null;
   budget: BudgetForm;
+  shopPrefs: ShopPrefs;
 };
 
 const DEFAULT_AREAS: Areas = { find: true, plan: true, shop: true, budget: true };
@@ -120,6 +135,10 @@ function SetupWizard() {
   const [budget, setBudget] = useState<BudgetForm>(
     saved.budget ?? { amount: "", period: "weekly" },
   );
+  const [shopPrefs, setShopPrefs] = useState<ShopPrefs>({
+    ...DEFAULT_SHOP_PREFS,
+    ...saved.shopPrefs,
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -134,9 +153,9 @@ function SetupWizard() {
 
   // Persist progress so the Google round trip (or a refresh) resumes here.
   useEffect(() => {
-    const payload: Saved = { step: current.id, areas, skipped, about, food, budget };
+    const payload: Saved = { step: current.id, areas, skipped, about, food, budget, shopPrefs };
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-  }, [current.id, areas, skipped, about, food, budget]);
+  }, [current.id, areas, skipped, about, food, budget, shopPrefs]);
 
   // First visit with nothing saved: start from what the account already has,
   // so re-running setup shows current values instead of blanks.
@@ -253,7 +272,7 @@ function SetupWizard() {
         return;
       }
       default:
-        // help / calendar / pantry: nothing to save on Next.
+        // help / calendar / store / pantry: nothing to save on Next.
         return;
     }
   }
@@ -372,7 +391,7 @@ function SetupWizard() {
           <CalendarStep
             onError={(message) => {
               setError(message);
-              setNotice(null);
+              if (message) setNotice(null);
             }}
           />
         );
@@ -409,10 +428,58 @@ function SetupWizard() {
             </div>
           </>
         );
+      case "store":
+        return (
+          <>
+            <h2>Your store</h2>
+            <p className="lede">
+              Thyme supports Kroger-family stores (Smith's, King Soopers, Fred Meyer, Ralphs and
+              more). The store you pick is used for prices and budgeting.
+            </p>
+            <KrogerStorePicker />
+            <fieldset className="settings-fieldset setup-store-options">
+              <legend>Other stores</legend>
+              <label className="choice-row is-disabled">
+                <input type="radio" disabled />
+                <span>Walmart, Target and others: coming soon</span>
+              </label>
+            </fieldset>
+            <fieldset className="settings-fieldset setup-store-options">
+              <legend>Shopping preferences</legend>
+              {/* TODO(shopping-preference): connect to the backend setting after that branch merges. */}
+              <div className="settings-form">
+                {BRAND_OPTIONS.map((option) => (
+                  <label key={option.id} className="choice-row">
+                    <input
+                      type="radio"
+                      name="brand-preference"
+                      checked={shopPrefs.brand === option.id}
+                      onChange={() => setShopPrefs({ ...shopPrefs, brand: option.id })}
+                    />
+                    <span>
+                      <strong>{option.label}</strong>
+                      <span className="field-hint">{option.hint}</span>
+                    </span>
+                  </label>
+                ))}
+                <label className="choice-row">
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    checked={shopPrefs.bulk}
+                    onChange={(e) => setShopPrefs({ ...shopPrefs, bulk: e.target.checked })}
+                  />
+                  <span>
+                    <strong>Buy in bulk when it saves money</strong>
+                  </span>
+                </label>
+              </div>
+            </fieldset>
+          </>
+        );
       case "pantry":
         return <PantryStep onError={setError} />;
       default:
-        // "store" — see TODO(kroger-linking) in STEPS. Never reached while disabled.
         return null;
     }
   }
@@ -478,7 +545,7 @@ function SetupWizard() {
   );
 }
 
-function CalendarStep({ onError }: { onError: (message: string) => void }) {
+function CalendarStep({ onError }: { onError: (message: string | null) => void }) {
   const [status, setStatus] = useState<GoogleStatus | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -519,9 +586,8 @@ function CalendarStep({ onError }: { onError: (message: string) => void }) {
         <div className="stub-box">
           <p className="stub-label">One-time setup needed</p>
           <p>
-            Google Calendar needs a free OAuth client before anyone can connect.{" "}
-            <Link to="/plan#google-setup">Set it up on the Plan page</Link>, then come back to
-            Setup — your progress is saved. Or skip this for now.
+            Google Calendar needs a free OAuth client before anyone can connect. Open the guide
+            below to set it up, or skip this for now.
           </p>
         </div>
       ) : (
@@ -531,6 +597,21 @@ function CalendarStep({ onError }: { onError: (message: string) => void }) {
           </button>
         </div>
       )}
+      <details className="setup-help">
+        <summary>How do I connect my calendar?</summary>
+        <GoogleSetupGuide
+          hideHeading
+          configured={Boolean(status?.configured)}
+          redirectUri={
+            status?.redirect_uri || "http://127.0.0.1:8765/api/calendar/google/callback"
+          }
+          onSaved={(next) => {
+            setStatus(next);
+            onError(null);
+          }}
+          onError={onError}
+        />
+      </details>
     </>
   );
 }

@@ -150,6 +150,13 @@ def google_callback(
         qs = urlencode({"google": "error", "detail": "token_exchange_failed"})
         return RedirectResponse(url=f"{frontend}?{qs}", status_code=302)
 
+    # A Drive-only grant (no Calendar scope) is kept out of the Calendar settings so Plan
+    # doesn't look connected; a combined grant falls through and is stored as usual.
+    from app.modules.drive import access as drive_access
+
+    if drive_access.record_grant(user_id, tokens):
+        return RedirectResponse(url=f"{frontend}?{urlencode({'google': 'connected'})}", status_code=302)
+
     refresh = tokens.get("refresh_token")
     access = tokens.get("access_token")
     if not refresh:
@@ -182,6 +189,10 @@ def google_callback(
 def google_disconnect(user_id: str = Depends(get_current_user_id)) -> GoogleStatus:
     store = get_store()
     settings = store.get(user_id)
+    # If this token also carries Drive, keep Drive working on its own.
+    from app.modules.drive import access as drive_access
+
+    drive_access.adopt_if_drive(user_id, settings.google_refresh_token)
     settings.google_refresh_token = None
     settings.google_calendar_email = None
     store.save(settings)

@@ -40,7 +40,7 @@ npm run web
 
 Open <http://localhost:5173>. API health check: <http://127.0.0.1:8765/api/health>.
 
-**5. Get starter data** — once signed in, go to **Profile → System** and click **Seed starter collection**. This imports the bundled recipe set and resolves its ingredients against the shared `ingredients.json` table (see [Ingredients & AI resolution](#ingredients--ai-resolution) below) — no need to build your own data from scratch.
+**5. Starter data loads itself** — nothing to click. On first start the API imports the bundled starter recipes (about 300) **once** into the shared **Thyme library**, resolving their ingredients against the shared `ingredients.json` table (see [Ingredients & AI resolution](#ingredients--ai-resolution) below). It runs in the background, takes roughly 10–30 seconds, and is skipped on later starts. Browse it under **Library → Thyme library**; Find searches it automatically. Rate a recipe 4+ and it also shows up in **My library**, and **Make it my own** copies one into your own library to edit. Admins can re-import it from the **Admin** page (**Reseed Thyme library**). To skip the automatic import (for example in tests), set `THYME_SEED_SHARED_LIBRARY=false`. If you previously copied the starter set into your own library, use **Profile → System → Remove my copied starter recipes** (it shows what will be removed and asks first).
 
 Most of the app (Find, recipes, search) requires signing in via Cognito. For anonymous local testing only, set `THYME_ALLOW_ANON=true` in `.env`.
 

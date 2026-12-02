@@ -8,6 +8,8 @@ import { errorDetail, previewText } from "./helpers";
 import { IngredientTypeahead, useIngredientOptions } from "./IngredientTypeahead";
 import { KeywordBadges } from "./KeywordBadges";
 import { RecipeDrawer } from "./RecipeDrawer";
+import { RatingBadge } from "./RecipeMarks";
+import { useRecipeMarks } from "./useRecipeMarks";
 import type { Recipe, SearchHit } from "./types";
 
 type TurnCitation = { number: number; title: string; sourceDoc: string | null; sourceUrl: string | null; pageStart: number | null; pageEnd: number | null };
@@ -45,6 +47,7 @@ function safeSourceUrl(value: string | null) {
 
 export function FindPage() {
   const { userId } = useAuth();
+  const marks = useRecipeMarks();
   const storageKey = `thyme.find.conversations.${userId || "local"}`;
   const [history, setHistory] = useState<FindHistory>(() => loadHistory(storageKey));
   const { conversations, activeId } = history;
@@ -63,6 +66,11 @@ export function FindPage() {
   const [cuisine, setCuisine] = useState("");
   const [web, setWeb] = useState(false);
   const [selected, setSelected] = useState<Recipe | null>(null);
+  const [selectedOwner, setSelectedOwner] = useState<"me" | "shared">("me");
+  const [makingMine, setMakingMine] = useState(false);
+  const [startInEdit, setStartInEdit] = useState(false);
+  // Id of a copy made via "Make it my own" this session: its edits are saved for real.
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -106,6 +114,24 @@ export function FindPage() {
     if (busy || id === activeId) return;
     setHistory((previous) => ({ ...previous, activeId: id }));
     setMessage(""); setError(""); setSelected(null);
+  }
+
+  async function onMakeMine(recipe: Recipe) {
+    setMakingMine(true);
+    setError("");
+    try {
+      const res = await apiFetch(`/api/recipes/shared/${encodeURIComponent(recipe.recipe_id)}/make-my-own`, { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(errorDetail(data, "Could not copy that recipe"));
+      setSelectedOwner("me");
+      setStartInEdit(true);
+      setCopiedId((data as Recipe).recipe_id);
+      setSelected(data as Recipe);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not copy that recipe");
+    } finally {
+      setMakingMine(false);
+    }
   }
 
   async function onSend(event: FormEvent) {
@@ -232,14 +258,15 @@ export function FindPage() {
                 <div className="chat-recommendations">
                   <p className="recommendation-label">A few good matches</p>
                   {turn.hits.map((hit) => (
-                    <button type="button" className="recommendation-card" key={hit.recipe.recipe_id} onClick={() => setSelected(hit.recipe)}>
-                      <span className="recipe-card-top"><strong>{hit.recipe.title}</strong><span className="source-badge source-local">{hit.origin === "web" ? "Web" : "Your library"}</span></span>
+                    <button type="button" className="recommendation-card" key={hit.recipe.recipe_id} onClick={() => { setSelectedOwner(hit.recipe_owner ?? "me"); setStartInEdit(false); setSelected(hit.recipe); }}>
+                      <span className="recipe-card-top"><strong>{hit.recipe.title}</strong><span className="source-badge source-local">{hit.origin === "web" ? "Web" : hit.recipe_owner === "shared" ? "Thyme library" : "Your library"}</span><RatingBadge rating={marks.ratingOf(hit.recipe.recipe_id, hit.recipe_owner ?? "me")} /></span>
                       <span className="recipe-meta">{hit.recipe.total_time_minutes ? `${hit.recipe.total_time_minutes} min` : "Time varies"}{hit.recipe.cuisine ? ` · ${hit.recipe.cuisine}` : ""}</span>
                       <KeywordBadges keywords={hit.recipe.ingredient_keywords} />
                       {hit.pantry_matches?.length ? (
                         <span className="pantry-match-note">Uses your pantry: {hit.pantry_matches.join(", ")}</span>
                       ) : null}
                       <span className="recipe-preview">{previewText(hit.recipe)}</span>
+                      <span className="recipe-reason">{hit.reason}</span>
                     </button>
                   ))}
                 </div>
@@ -294,7 +321,18 @@ export function FindPage() {
         <p className="find-footnote">Recommendations are based on recipes that match your filters.</p>
       </section>
       </div>
-      <RecipeDrawer recipe={selected} onClose={() => setSelected(null)} />
+      <RecipeDrawer
+        recipe={selected}
+        onClose={() => setSelected(null)}
+        marksEnabled
+        marksOwner={selectedOwner}
+        readOnly={selectedOwner === "shared"}
+        makingMine={makingMine}
+        startInEdit={startInEdit}
+        persistEdits={Boolean(selected && selected.recipe_id === copiedId)}
+        onUpdated={(next) => setSelected(next)}
+        onMakeMine={(recipe) => void onMakeMine(recipe)}
+      />
     </AuthGate>
   );
 }

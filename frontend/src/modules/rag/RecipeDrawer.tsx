@@ -1,3 +1,4 @@
+import { RecipeMarksPanel } from "./RecipeMarks";
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../../lib/api";
 import {
@@ -53,6 +54,16 @@ type Props = {
   deleting?: boolean;
   saving?: boolean;
   saved?: boolean;
+  /** Show rating / made-it / private notes (saved library recipes only). */
+  marksEnabled?: boolean;
+  /** Whose recipe the marks belong to ("shared" = Thyme library). */
+  marksOwner?: "me" | "shared";
+  /** Thyme-library recipe: no edit button; offer onMakeMine instead. */
+  readOnly?: boolean;
+  onMakeMine?: (recipe: Recipe) => void;
+  makingMine?: boolean;
+  /** Open straight into the editor (e.g. right after "Make it my own"). */
+  startInEdit?: boolean;
 };
 
 function EditIcon() {
@@ -159,6 +170,12 @@ export function RecipeDrawer({
   deleting = false,
   saving = false,
   saved = false,
+  marksEnabled = false,
+  marksOwner = "me",
+  readOnly = false,
+  onMakeMine,
+  makingMine = false,
+  startInEdit = false,
 }: Props) {
   const canPersist = persistEdits ?? Boolean(onDelete);
   const ingredientOptions = useIngredientOptions();
@@ -181,7 +198,7 @@ export function RecipeDrawer({
     setMeasurementChoice({});
     setSourceOpen(false);
     setCopied(false);
-    setEditing(false);
+    setEditing(Boolean(startInEdit && recipe && !readOnly));
     setDraft(recipe ? toDraft(recipe) : null);
     setEditBusy(false);
     setEditError(null);
@@ -394,15 +411,17 @@ export function RecipeDrawer({
             <div className="recipe-drawer-title-row">
               <h2 id="recipe-drawer-title">{active.title}</h2>
               <div className="recipe-drawer-icon-actions">
-                <button
-                  type="button"
-                  className="icon-btn"
-                  aria-label="Edit recipe"
-                  title="Edit"
-                  onClick={startEdit}
-                >
-                  <EditIcon />
-                </button>
+                {readOnly ? null : (
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label="Edit recipe"
+                    title="Edit"
+                    onClick={startEdit}
+                  >
+                    <EditIcon />
+                  </button>
+                )}
                 <button
                   type="button"
                   className="icon-btn"
@@ -427,7 +446,7 @@ export function RecipeDrawer({
 
           {!editing ? (
             <p className="recipe-meta">
-              {active.source}
+              {readOnly ? "Thyme library · read-only" : active.source}
               {meta ? ` · ${meta}` : ""}
             </p>
           ) : null}
@@ -458,6 +477,16 @@ export function RecipeDrawer({
               </>
             ) : (
               <>
+                {readOnly && onMakeMine ? (
+                  <button
+                    type="button"
+                    className="drawer-action-btn"
+                    disabled={makingMine}
+                    onClick={() => onMakeMine(active)}
+                  >
+                    {makingMine ? "Copying…" : "Make it my own"}
+                  </button>
+                ) : null}
                 {onSave ? (
                   <button
                     type="button"
@@ -475,6 +504,7 @@ export function RecipeDrawer({
         </header>
 
         <div className="recipe-drawer-body">
+          {marksEnabled && !editing ? <RecipeMarksPanel recipeId={active.recipe_id} owner={marksOwner} /> : null}
           {editing ? (
             <>
               <section className="cook-section">

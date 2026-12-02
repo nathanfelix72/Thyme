@@ -23,7 +23,7 @@ from app.modules.recipes.schemas import (
     UploadResponse,
 )
 from app.modules.recipes.resolve_gaps import rematch_library, resolve_remaining_with_ai
-from app.modules.recipes.seed_import import import_seed_catalog, reseed_recipe_database
+from app.modules.recipes.ids import is_shared_id
 from app.modules.recipes.service import (
     delete_recipe,
     get_recipe,
@@ -41,6 +41,14 @@ from app.modules.shared.llm import build_chat_model
 from app.modules.shared.schemas import StubStatus
 
 router = APIRouter(prefix="/api/recipes", tags=["recipes"])
+
+
+def _reject_shared_write(recipe_id: str) -> None:
+    if is_shared_id(recipe_id):
+        raise HTTPException(
+            status_code=403,
+            detail='Thyme library recipes are read-only. Use "Make it my own" to edit a copy.',
+        )
 
 
 class PasteRequest(BaseModel):
@@ -238,37 +246,6 @@ async def upload_from_url(
     )
 
 
-@router.post("/import-seed-catalog", response_model=UploadResponse)
-async def import_seed_catalog_endpoint(
-    user_id: str = Depends(get_current_user_id),
-) -> UploadResponse:
-    """Import the bundled starter recipe set (recipes/data/recipes_cleaned.csv)
-    into the caller's own library. Purely deterministic — see seed_import.py."""
-    try:
-        recipes = await run_in_threadpool(import_seed_catalog, user_id)
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return UploadResponse(
-        uploaded=len(recipes),
-        recipes=[r.summary() for r in recipes],
-    )
-
-
-@router.post("/reseed-database", response_model=UploadResponse)
-async def reseed_database_endpoint(
-    user_id: str = Depends(get_current_user_id),
-) -> UploadResponse:
-    """Replace the caller's recipe library with the bundled starter seed."""
-    try:
-        recipes = await run_in_threadpool(reseed_recipe_database, user_id)
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return UploadResponse(
-        uploaded=len(recipes),
-        recipes=[recipe.summary() for recipe in recipes],
-    )
-
-
 class ResolveGapsRequest(BaseModel):
     # Tier 1 (re-run the deterministic matcher) always runs. This adds
     # tier 2 — one AI resolution per distinct still-unresolved name across
@@ -381,6 +358,7 @@ def put_recipe(
     user_id: str = Depends(get_current_user_id),
 ) -> Recipe:
     """Update a library recipe and reindex embeddings for search."""
+    _reject_shared_write(recipe_id)
     updates = body.model_dump(exclude_unset=True)
     if not updates:
         recipe = get_recipe(user_id, recipe_id)
@@ -401,6 +379,7 @@ def remove_recipe(
     recipe_id: str,
     user_id: str = Depends(get_current_user_id),
 ) -> dict[str, bool | str]:
+    _reject_shared_write(recipe_id)
     if not delete_recipe(user_id, recipe_id):
         raise HTTPException(status_code=404, detail="Recipe not found")
     return {"deleted": True, "recipe_id": recipe_id}

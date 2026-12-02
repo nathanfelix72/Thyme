@@ -23,6 +23,8 @@ CALENDAR_WRITE_SCOPE = "https://www.googleapis.com/auth/calendar.events.owned"
 GOOGLE_CALENDAR_SCOPES = (
     f"{CALENDAR_READONLY_SCOPE} {CALENDAR_WRITE_SCOPE}"
 )
+# Requested only when a user clicks "Connect Google Drive" (Smart import); never with Calendar.
+DRIVE_READONLY_SCOPE = "https://www.googleapis.com/auth/drive.readonly"
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 GOOGLE_CALENDAR_LIST_URL = (
@@ -43,7 +45,10 @@ def redirect_uri() -> str:
     return config.GOOGLE_REDIRECT_URI
 
 
-def build_auth_url(state: str) -> str:
+def build_auth_url(state: str, scopes: str | None = None) -> str:
+    """scopes defaults to the Calendar scopes. include_granted_scopes=true makes Google
+    return everything the user already granted too, so connecting one feature never
+    drops another."""
     creds = get_credentials()
     if not creds:
         raise RuntimeError("Google OAuth is not configured")
@@ -51,7 +56,7 @@ def build_auth_url(state: str) -> str:
         "client_id": creds.client_id,
         "redirect_uri": redirect_uri(),
         "response_type": "code",
-        "scope": GOOGLE_CALENDAR_SCOPES,
+        "scope": scopes or GOOGLE_CALENDAR_SCOPES,
         "access_type": "offline",
         "prompt": "consent",
         "include_granted_scopes": "true",
@@ -81,7 +86,8 @@ def exchange_code(code: str) -> dict[str, Any]:
         return resp.json()
 
 
-def refresh_access_token(refresh_token: str) -> str:
+def token_response(refresh_token: str) -> dict[str, Any]:
+    """Refresh grant. The response carries `scope`: what this token can actually do."""
     creds = get_credentials()
     if not creds:
         raise RuntimeError("Google OAuth is not configured")
@@ -98,10 +104,13 @@ def refresh_access_token(refresh_token: str) -> str:
         if resp.status_code >= 400:
             raise RuntimeError(f"Google token refresh failed: {resp.text}")
         data = resp.json()
-        access = data.get("access_token")
-        if not access:
+        if not data.get("access_token"):
             raise RuntimeError("Google token refresh returned no access_token")
-        return str(access)
+        return data
+
+
+def refresh_access_token(refresh_token: str) -> str:
+    return str(token_response(refresh_token)["access_token"])
 
 
 def fetch_user_email(access_token: str) -> str | None:

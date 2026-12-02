@@ -21,6 +21,7 @@ class SearchRequest(BaseModel):
     tags: list[str] = Field(default_factory=list)
     query: str | None = None
     include_library: bool = True
+    include_shared: bool = True  # also search the shared Thyme library
     include_web: bool = False  # web is opt-in; Find never enables this
     limit: int = 8
 
@@ -36,6 +37,7 @@ class SearchHit(BaseModel):
     score: float
     reason: str
     origin: Literal["local", "web"] = "local"
+    recipe_owner: Literal["me", "shared"] = "me"  # whose library it came from
     pantry_matches: list[str] = Field(default_factory=list)
 
 

@@ -7,7 +7,8 @@ import re
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from app.modules.recipes.extract import extract_lines
+from app.modules.recipes.extract import DocLine, extract_lines
+from app.modules.recipes.ids import SHARED_USER_ID, is_shared_id
 from app.modules.recipes.normalize import (
     normalize_document,
     recipes_from_web_snippets as normalize_web,
@@ -30,16 +31,23 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _require_ingredient_refs(recipes: list[Recipe]) -> None:
+def _require_ingredient_refs(recipes: list[Recipe], *, allow_unresolved: bool = False) -> None:
+    """Every ingredient id must exist. allow_unresolved lets lines with NO id through
+    (they are flagged in needs_check and fixed later by resolve-gaps); an id that is set
+    but unknown is still refused."""
     from app.modules.ingredients.service import get_ingredient
 
     for recipe in recipes:
         for ingredient in recipe.ingredients:
+            if allow_unresolved and not ingredient.ingredient_id:
+                continue
             if not ingredient.ingredient_id or not get_ingredient(ingredient.ingredient_id):
                 raise ValueError(
                     f"Ingredient '{ingredient.name}' must exist in the ingredient database before saving."
                 )
             for alternative in ingredient.alternatives:
+                if allow_unresolved and not alternative.ingredient_id:
+                    continue
                 if not alternative.ingredient_id or not get_ingredient(alternative.ingredient_id):
                     raise ValueError(
                         f"Alternative '{alternative.name}' must exist in the ingredient database before saving."
@@ -138,6 +146,32 @@ def ingest_upload(
             }
         )
     lines = extract_lines(filename, data)
+    return ingest_lines(
+        user_id,
+        lines,
+        filename=filename,
+        store=store,
+        on_progress=on_progress,
+        persist=persist,
+    )
+
+
+def ingest_lines(
+    user_id: str,
+    lines: list[DocLine],
+    *,
+    filename: str,
+    hint: str | None = None,
+    store: RecipeStore | None = None,
+    on_progress: ProgressFn = None,
+    persist: bool = True,
+) -> list[Recipe]:
+    """Text lines (from any converter) -> verbatim segments + metadata -> recipes.
+
+    `filename` becomes source_doc; `hint` (default: filename) only seeds the title
+    fallback. Shared by uploads and smart import so there is one parsing path.
+    """
+    store = store or get_recipe_store()
     text = "\n".join(ln.text for ln in lines)
     if not text.strip():
         return []
@@ -151,7 +185,7 @@ def ingest_upload(
         )
 
     pairs = normalize_document(
-        user_id, text, lines=lines, hint=filename, on_progress=on_progress
+        user_id, text, lines=lines, hint=hint or filename, on_progress=on_progress
     )
     for segment, _meta in pairs:
         _backfill_segment_pages(segment, lines)
@@ -269,6 +303,7 @@ def persist_recipes(
     recipes: list[Recipe],
     *,
     store: RecipeStore | None = None,
+    allow_unresolved: bool = False,
 ) -> list[Recipe]:
     if not recipes:
         return []
@@ -279,7 +314,7 @@ def persist_recipes(
         data["user_id"] = user_id
         data["source"] = data.get("source") or "web"
         stamped.append(Recipe.model_validate(data))
-    _require_ingredient_refs(stamped)
+    _require_ingredient_refs(stamped, allow_unresolved=allow_unresolved)
     store.put_many(stamped)
     _index_many(user_id, stamped)
     return stamped
@@ -309,6 +344,10 @@ def get_recipe(
     store: RecipeStore | None = None,
 ) -> Recipe | None:
     store = store or get_recipe_store()
+    # Thyme-library ids resolve to the shared catalog for every reader (shop,
+    # budget, calendar and pantry matching all come through here).
+    if is_shared_id(recipe_id):
+        return store.get(SHARED_USER_ID, recipe_id)
     return store.get(user_id, recipe_id)
 
 

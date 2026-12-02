@@ -44,6 +44,12 @@ MONGO_DB_NAME = os.getenv("MONGO_DB_NAME", "thyme")
 AWS_REGION = os.getenv("AWS_REGION", "us-west-1")
 USER_SECRETS_TABLE = os.getenv("USER_SECRETS_TABLE", "thyme-user-secrets")
 RECIPES_TABLE = os.getenv("RECIPES_TABLE", "thyme-recipes")
+BUDGET_TABLE = os.getenv("BUDGET_TABLE", "thyme-budget-settings")
+RECIPE_MARKS_TABLE = os.getenv("RECIPE_MARKS_TABLE", "thyme-recipe-marks")
+GOOGLE_DRIVE_TABLE = os.getenv("GOOGLE_DRIVE_TABLE", "thyme-google-drive")
+
+# Load the starter catalog into the shared Thyme library on startup if it is missing.
+SEED_SHARED_LIBRARY = os.getenv("THYME_SEED_SHARED_LIBRARY", "true").strip().lower() not in ("0", "false", "no")
 COGNITO_USER_POOL_ID = os.getenv("COGNITO_USER_POOL_ID", "us-west-1_Oqxx0Qvpk")
 COGNITO_APP_CLIENT_ID = os.getenv(
     "COGNITO_APP_CLIENT_ID",

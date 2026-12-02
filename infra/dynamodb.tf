@@ -44,3 +44,84 @@ resource "aws_dynamodb_table" "recipes" {
     Purpose = "standardized-recipe-json"
   }
 }
+
+# Per-user budget (amount + weekly/monthly period). One small item per user.
+resource "aws_dynamodb_table" "budget_settings" {
+  name         = "${var.project_name}-budget-settings"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "user_id"
+
+  attribute {
+    name = "user_id"
+    type = "S"
+  }
+
+  server_side_encryption {
+    enabled = true
+  }
+
+  tags = {
+    Project = var.project_name
+    Purpose = "per-user-budget-settings"
+  }
+}
+
+# Per-user recipe marks: star rating, "I made this" history, private notes.
+# One item per (user, recipe). recipe_ref = "<owner>#<recipe_id>" where owner is
+# "me" (personal recipe) or "shared" (Thyme library), so ids never collide.
+# The GSI lets us average community ratings for a shared recipe without a scan.
+resource "aws_dynamodb_table" "recipe_marks" {
+  name         = "${var.project_name}-recipe-marks"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "user_id"
+  range_key    = "recipe_ref"
+
+  attribute {
+    name = "user_id"
+    type = "S"
+  }
+
+  attribute {
+    name = "recipe_ref"
+    type = "S"
+  }
+
+  global_secondary_index {
+    name            = "recipe_ref-index"
+    hash_key        = "recipe_ref"
+    projection_type = "INCLUDE"
+    non_key_attributes = ["rating"]
+  }
+
+  server_side_encryption {
+    enabled = true
+  }
+
+  tags = {
+    Project = var.project_name
+    Purpose = "per-user-recipe-marks"
+  }
+}
+
+# Per-user Google Drive link state for Smart import: a Drive-only refresh token (encrypted
+# by the API with the same key as other user secrets) and a "stopped using Drive" flag.
+# One small item per user.
+resource "aws_dynamodb_table" "google_drive" {
+  name         = "${var.project_name}-google-drive"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "user_id"
+
+  attribute {
+    name = "user_id"
+    type = "S"
+  }
+
+  server_side_encryption {
+    enabled = true
+  }
+
+  tags = {
+    Project = var.project_name
+    Purpose = "per-user-google-drive-link"
+  }
+}

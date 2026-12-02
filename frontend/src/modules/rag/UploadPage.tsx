@@ -1,19 +1,21 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { apiFetch } from "../../lib/api";
 import { AuthGate } from "./AuthGate";
 import { errorDetail } from "./helpers";
 import { RecipeIngredientSelect } from "./RecipeIngredientSelect";
 import { useIngredientOptions } from "./IngredientTypeahead";
+import { SmartImport } from "./SmartImport";
 import type { Recipe } from "./types";
 
-type Source = "url" | "file" | "text";
+type Source = "url" | "file" | "text" | "smart";
 
 const SOURCE_OPTIONS = [
   ["url", "↗", "Recipe URL", "Paste a link to a recipe page."],
   ["file", "↑", "File upload", "Use a PDF, text, or Markdown file."],
   ["text", "▤", "Paste text", "Add recipe text directly."],
+  ["smart", "⇪", "Smart import", "Many files or a whole zip: Word, Excel, CSV, PDF, text."],
 ] as const;
 
 const CUISINE_OPTIONS = [
@@ -32,8 +34,18 @@ const CUISINE_OPTIONS = [
 
 export function UploadPage() {
   const ingredientOptions = useIngredientOptions();
-  const [step, setStep] = useState(1);
-  const [source, setSource] = useState<Source | null>(null);
+  // Coming back from Google (Connect Google Drive) reopens Smart import.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const googleReturn = searchParams.get("google");
+  const [driveNotice] = useState(() =>
+    googleReturn === "connected"
+      ? "Google Drive connected."
+      : googleReturn === "error"
+        ? `Google Drive connection failed${searchParams.get("detail") ? ` (${searchParams.get("detail")})` : ""}. You can try again.`
+        : "",
+  );
+  const [step, setStep] = useState(googleReturn ? 2 : 1);
+  const [source, setSource] = useState<Source | null>(googleReturn ? "smart" : null);
   const [url, setUrl] = useState("");
   const [text, setText] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -42,6 +54,10 @@ export function UploadPage() {
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (googleReturn) setSearchParams({}, { replace: true });
+  }, [googleReturn, setSearchParams]);
 
   async function parseSource(event: FormEvent) {
     event.preventDefault();
@@ -224,7 +240,9 @@ export function UploadPage() {
           </div>
         ) : null}
 
-        {step === 2 ? (
+        {step === 2 && source === "smart" ? <SmartImport onBack={() => setStep(1)} notice={driveNotice} /> : null}
+
+        {step === 2 && source !== "smart" ? (
           <form className="import-step-panel settings-form" onSubmit={parseSource}>
             <h2>
               {source === "url"

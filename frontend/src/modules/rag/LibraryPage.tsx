@@ -6,9 +6,14 @@ import { AuthGate } from "./AuthGate";
 import { errorDetail } from "./helpers";
 import { KeywordBadges } from "./KeywordBadges";
 import { RecipeDrawer } from "./RecipeDrawer";
+import { RatingBadge } from "./RecipeMarks";
+import { ThymeLibraryTab } from "./ThymeLibraryTab";
+import { useRecipeMarks } from "./useRecipeMarks";
 import type { Notice, Recipe, RecipeSummary } from "./types";
 
 type SourceFilter = "all" | "upload" | "web";
+type SortMode = "default" | "rating";
+type LibraryTab = "mine" | "thyme";
 
 function letterKey(title: string): string {
   const ch = (title || "").trim().charAt(0).toUpperCase();
@@ -32,6 +37,15 @@ export function LibraryPage() {
   const [query, setQuery] = useState("");
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
   const [letterTab, setLetterTab] = useState<string>("All");
+  const marks = useRecipeMarks();
+  const [sortMode, setSortMode] = useState<SortMode>("default");
+  const [ratedFourPlus, setRatedFourPlus] = useState(false);
+  const [tab, setTab] = useState<LibraryTab>("mine");
+  const [sharedList, setSharedList] = useState<RecipeSummary[]>([]);
+  const [sharedLoaded, setSharedLoaded] = useState(false);
+  const [selectedOwner, setSelectedOwner] = useState<"me" | "shared">("me");
+  const [makingMine, setMakingMine] = useState(false);
+  const [startInEdit, setStartInEdit] = useState(false);
   const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set());
 
   const loadLibrary = useCallback(async () => {
@@ -54,12 +68,32 @@ export function LibraryPage() {
     loadLibrary().catch((err: Error) =>
       setNotice({ kind: "error", text: err.message }),
     );
+    // The Thyme library is optional context: a failure here must not break My library.
+    apiFetch("/api/recipes/shared")
+      .then((res) => (res.ok ? res.json() : { recipes: [] }))
+      .then((data: { recipes: RecipeSummary[] }) => setSharedList(data.recipes))
+      .catch(() => setSharedList([]))
+      .finally(() => setSharedLoaded(true));
   }, [loadLibrary, ready, signedIn]);
+
+  // "My library" = my own recipes + Thyme-library recipes I rated 4+ (unless I
+  // already made my own copy, which then stands in for the original).
+  const combined = useMemo<RecipeSummary[]>(() => {
+    const copied = new Set(library.map((r) => r.derived_from).filter(Boolean));
+    const lovedShared = sharedList.filter(
+      (r) => (marks.ratingOf(r.recipe_id, "shared") ?? 0) >= 4 && !copied.has(r.recipe_id),
+    );
+    return [
+      ...library.map((r) => ({ ...r, recipe_owner: "me" as const })),
+      ...lovedShared.map((r) => ({ ...r, recipe_owner: "shared" as const })),
+    ];
+  }, [library, sharedList, marks]);
 
   const sourceScoped = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return library.filter((r) => {
+    return combined.filter((r) => {
       if (sourceFilter !== "all" && r.source !== sourceFilter) return false;
+      if (ratedFourPlus && (marks.ratingOf(r.recipe_id, r.recipe_owner ?? "me") ?? 0) < 4) return false;
       if (!q) return true;
       const hay = [
         r.title,
@@ -73,7 +107,7 @@ export function LibraryPage() {
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [library, query, sourceFilter]);
+  }, [combined, query, sourceFilter, ratedFourPlus, marks]);
 
   const letterCounts = useMemo(() => {
     const counts: Record<string, number> = { All: sourceScoped.length };
@@ -85,17 +119,30 @@ export function LibraryPage() {
   }, [sourceScoped]);
 
   const filtered = useMemo(() => {
-    if (letterTab === "All") return sourceScoped;
-    return sourceScoped.filter((r) => letterKey(r.title) === letterTab);
-  }, [sourceScoped, letterTab]);
+    const scoped =
+      letterTab === "All"
+        ? sourceScoped
+        : sourceScoped.filter((r) => letterKey(r.title) === letterTab);
+    if (sortMode !== "rating") return scoped;
+    // Highest first; unrated after rated; "not for me" last. Stable for ties.
+    const weight = (id: string, owner: "me" | "shared") => {
+      const rating = marks.ratingOf(id, owner);
+      return rating === null ? 0.5 : rating === 0 ? -1 : rating;
+    };
+    return [...scoped].sort(
+      (a, b) =>
+        weight(b.recipe_id, b.recipe_owner ?? "me") - weight(a.recipe_id, a.recipe_owner ?? "me"),
+    );
+  }, [sourceScoped, letterTab, sortMode, marks]);
 
   useEffect(() => {
     if (letterTab === "All") return;
     if ((letterCounts[letterTab] || 0) === 0) setLetterTab("All");
   }, [letterCounts, letterTab]);
 
+  const ownFiltered = filtered.filter((r) => r.recipe_owner !== "shared");
   const allFilteredSelected =
-    filtered.length > 0 && filtered.every((r) => checkedIds.has(r.recipe_id));
+    ownFiltered.length > 0 && ownFiltered.every((r) => checkedIds.has(r.recipe_id));
 
   function toggleOne(recipeId: string) {
     setCheckedIds((prev) => {
@@ -110,21 +157,25 @@ export function LibraryPage() {
     setCheckedIds((prev) => {
       const next = new Set(prev);
       if (allFilteredSelected) {
-        for (const r of filtered) next.delete(r.recipe_id);
+        for (const r of ownFiltered) next.delete(r.recipe_id);
       } else {
-        for (const r of filtered) next.add(r.recipe_id);
+        for (const r of ownFiltered) next.add(r.recipe_id);
       }
       return next;
     });
   }
 
-  async function openRecipe(recipeId: string) {
+  async function openRecipe(recipeId: string, owner: "me" | "shared" = "me") {
     setLoadingRecipe(true);
     setNotice({ kind: "progress", text: "Loading recipe…" });
     try {
-      const res = await apiFetch(`/api/recipes/${recipeId}`);
+      const res = await apiFetch(
+        owner === "shared" ? `/api/recipes/shared/${recipeId}` : `/api/recipes/${recipeId}`,
+      );
       const data = await res.json();
       if (!res.ok) throw new Error(errorDetail(data, "Could not load recipe"));
+      setSelectedOwner(owner);
+      setStartInEdit(false);
       setSelected(data as Recipe);
       setNotice(null);
     } catch (err) {
@@ -203,6 +254,31 @@ export function LibraryPage() {
     setDeleting(false);
   }
 
+  async function onMakeMine(recipe: Recipe) {
+    setMakingMine(true);
+    try {
+      const res = await apiFetch(
+        `/api/recipes/shared/${encodeURIComponent(recipe.recipe_id)}/make-my-own`,
+        { method: "POST" },
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(errorDetail(data, "Could not copy that recipe"));
+      await loadLibrary();
+      setSelectedOwner("me");
+      setStartInEdit(true);
+      setSelected(data as Recipe);
+      setTab("mine");
+      setNotice({ kind: "success", text: "Copied to your library — edit away." });
+    } catch (err) {
+      setNotice({
+        kind: "error",
+        text: err instanceof Error ? err.message : "Could not copy that recipe",
+      });
+    } finally {
+      setMakingMine(false);
+    }
+  }
+
   async function onDelete(recipeId: string, title: string) {
     await deleteIds([recipeId], title);
   }
@@ -227,8 +303,8 @@ export function LibraryPage() {
             <h1>Recipe box</h1>
             <p className="lede">
               {email ? `${email} · ` : ""}
-              {library.length} cards
-              {filtered.length !== library.length
+              {combined.length} cards
+              {filtered.length !== combined.length
                 ? ` · ${filtered.length} in this drawer`
                 : ""}
               {loadingList ? " · refreshing…" : ""}
@@ -254,13 +330,44 @@ export function LibraryPage() {
           </p>
         ) : null}
 
-        {library.length === 0 && !loadingList ? (
+        <div className="library-tabs" role="tablist" aria-label="Library">
+          {(
+            [
+              ["mine", "My library"],
+              ["thyme", "Thyme library"],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={tab === value}
+              className={tab === value ? "library-tab is-active" : "library-tab"}
+              onClick={() => setTab(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {tab === "thyme" ? (
+          <ThymeLibraryTab
+            recipes={sharedList}
+            loaded={sharedLoaded}
+            busy={busy}
+            onOpen={(id) => void openRecipe(id, "shared")}
+          />
+        ) : combined.length === 0 && !loadingList ? (
           <div className="stub-box empty-results">
             <p className="stub-label">Empty box</p>
             <p>
               No recipe cards yet.{" "}
-              <Link to="/upload">Upload a PDF or text file</Link>, or pull some
-              in from <Link to="/find">Find</Link>.
+              <Link to="/upload">Upload a PDF or text file</Link>, pull some
+              in from <Link to="/find">Find</Link>, or browse the{" "}
+              <button type="button" className="text-btn" onClick={() => setTab("thyme")}>
+                Thyme library
+              </button>
+              .
             </p>
           </div>
         ) : (
@@ -342,6 +449,26 @@ export function LibraryPage() {
             <div className="recipe-box-drawer" role="tabpanel">
               <div className="recipe-box-drawer-rail">
                 <span className="recipe-box-drawer-tag">{drawerLabel}</span>
+                <div className="library-rating-controls">
+                  <label className="check-row">
+                    Sort
+                    <select
+                      value={sortMode}
+                      onChange={(e) => setSortMode(e.target.value as SortMode)}
+                    >
+                      <option value="default">Default</option>
+                      <option value="rating">My rating</option>
+                    </select>
+                  </label>
+                  <label className="check-row">
+                    <input
+                      type="checkbox"
+                      checked={ratedFourPlus}
+                      onChange={(e) => setRatedFourPlus(e.target.checked)}
+                    />
+                    Rated 4+
+                  </label>
+                </div>
                 <div className="library-bulk-bar recipe-box-bulk">
                   <label className="check-row">
                     <input
@@ -378,7 +505,8 @@ export function LibraryPage() {
               ) : (
                 <ul className="recipe-card-deck">
                   {filtered.map((r, idx) => {
-                    const isChecked = checkedIds.has(r.recipe_id);
+                    const isShared = r.recipe_owner === "shared";
+                    const isChecked = !isShared && checkedIds.has(r.recipe_id);
                     return (
                       <li
                         key={r.recipe_id}
@@ -392,34 +520,41 @@ export function LibraryPage() {
                         <div className="index-card-tab" aria-hidden="true">
                           {letterKey(r.title)}
                         </div>
-                        <label className="index-card-check">
-                          <input
-                            type="checkbox"
-                            checked={isChecked}
-                            disabled={busy}
-                            onChange={() => toggleOne(r.recipe_id)}
-                            aria-label={`Select ${r.title}`}
-                          />
-                        </label>
+                        {isShared ? null : (
+                          <label className="index-card-check">
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              disabled={busy}
+                              onChange={() => toggleOne(r.recipe_id)}
+                              aria-label={`Select ${r.title}`}
+                            />
+                          </label>
+                        )}
                         <button
                           type="button"
                           className="index-card-body"
                           disabled={busy}
-                          onClick={() => openRecipe(r.recipe_id)}
+                          onClick={() => openRecipe(r.recipe_id, isShared ? "shared" : "me")}
                         >
                           <strong>{r.title}</strong>
                           <span className="index-card-meta">
-                            <span
-                              className={`source-badge source-${r.source === "web" ? "web" : "local"}`}
-                            >
-                              {r.source}
-                            </span>
+                            {isShared ? (
+                              <span className="source-badge source-local">Thyme library</span>
+                            ) : (
+                              <span
+                                className={`source-badge source-${r.source === "web" ? "web" : "local"}`}
+                              >
+                                {r.source}
+                              </span>
+                            )}
                             {r.difficulty ? ` · ${r.difficulty}` : ""}
                             {r.total_time_minutes != null
                               ? ` · ${r.total_time_minutes} min`
                               : ""}
                             {r.cuisine ? ` · ${r.cuisine}` : ""}
                           </span>
+                          <RatingBadge rating={marks.ratingOf(r.recipe_id, isShared ? "shared" : "me")} />
                           <KeywordBadges
                             keywords={r.ingredient_keywords}
                             limit={5}
@@ -430,14 +565,16 @@ export function LibraryPage() {
                             </span>
                           ) : null}
                         </button>
-                        <button
-                          type="button"
-                          className="text-btn danger index-card-delete"
-                          disabled={busy}
-                          onClick={() => onDelete(r.recipe_id, r.title)}
-                        >
-                          Remove
-                        </button>
+                        {isShared ? null : (
+                          <button
+                            type="button"
+                            className="text-btn danger index-card-delete"
+                            disabled={busy}
+                            onClick={() => onDelete(r.recipe_id, r.title)}
+                          >
+                            Remove
+                          </button>
+                        )}
                       </li>
                     );
                   })}
@@ -451,9 +588,15 @@ export function LibraryPage() {
       <RecipeDrawer
         recipe={selected}
         onClose={() => setSelected(null)}
-        onDelete={onDelete}
+        onDelete={selectedOwner === "me" ? onDelete : undefined}
         deleting={deleting}
-        persistEdits
+        persistEdits={selectedOwner === "me"}
+        marksEnabled
+        marksOwner={selectedOwner}
+        readOnly={selectedOwner === "shared"}
+        onMakeMine={(recipe) => void onMakeMine(recipe)}
+        makingMine={makingMine}
+        startInEdit={startInEdit}
         onUpdated={(next) => {
           setSelected(next);
           setLibrary((prev) =>

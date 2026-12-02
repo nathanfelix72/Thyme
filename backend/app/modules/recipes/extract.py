@@ -34,6 +34,10 @@ class DocLine:
 def extract_lines(filename: str, data: bytes) -> list[DocLine]:
     """Return document lines, with bold flags when the PDF provides fonts."""
     name = (filename or "").lower()
+    if name.endswith((".docx", ".xlsx", ".csv")):
+        from app.modules.recipes.converters import convert_to_lines
+
+        return convert_to_lines(filename, data)
     is_text = name.endswith((".txt", ".md"))
     if name.endswith(".pdf") or (not is_text and data[:4] == b"%PDF"):
         return _extract_pdf_lines(data)

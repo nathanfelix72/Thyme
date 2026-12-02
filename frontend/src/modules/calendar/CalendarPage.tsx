@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, FormEvent } from "react";
+import type { CSSProperties } from "react";
 import { useSearchParams } from "react-router-dom";
 import { apiFetch } from "../../lib/api";
 import { AuthGate } from "../rag/AuthGate";
 
+import { GoogleSetupGuide } from "./GoogleSetupGuide";
 import { MealPlannerChat } from "./MealPlannerChat";
 import type { MealPlan } from "./MealPlannerChat";
 import "./plan-workspace.css";
@@ -242,10 +243,7 @@ export function CalendarPage() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [clientId, setClientId] = useState("");
-  const [clientSecret, setClientSecret] = useState("");
   const [showSetup, setShowSetup] = useState(true);
-  const [copied, setCopied] = useState(false);
   const [hiddenCalendars, setHiddenCalendars] = useState<Set<string>>(() =>
     readLocalHiddenCalendars(),
   );
@@ -345,32 +343,6 @@ export function CalendarPage() {
     setSearchParams({}, { replace: true });
   }, [searchParams, setSearchParams]);
 
-  async function onSaveAppCredentials(event: FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setError(null);
-    setMessage(null);
-    try {
-      const res = await apiFetch("/api/calendar/google/app-credentials", {
-        method: "PUT",
-        body: JSON.stringify({
-          client_id: clientId.trim(),
-          client_secret: clientSecret.trim(),
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.detail || "Could not save credentials");
-      setStatus(data as GoogleStatus);
-      setClientSecret("");
-      setShowSetup(false);
-      setMessage("Google app setup saved. You can connect your calendar now.");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Save failed");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   const connected = Boolean(status?.connected || week?.connected);
   const configured = status?.configured ?? false;
   const setupVisible = showSetup || !configured;
@@ -417,17 +389,6 @@ export function CalendarPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Disconnect failed");
       setBusy(false);
-    }
-  }
-
-  async function copyRedirectUri() {
-    const uri = status?.redirect_uri || redirectUri;
-    try {
-      await navigator.clipboard.writeText(uri);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setError("Could not copy — select the redirect URI and copy manually.");
     }
   }
 
@@ -628,97 +589,23 @@ export function CalendarPage() {
         </header>
 
         {setupVisible && (
-          <div className="plan-setup" id="google-setup">
-            <h2>One-time Google setup</h2>
-            <p>
-              Google requires a free OAuth client for this app (same idea as
-              Cognito). Do this once; after that everyone just clicks{" "}
-              <strong>Connect Google Calendar</strong> and signs in with Gmail.
-            </p>
-            <ol className="plan-setup-steps">
-              <li>
-                Open{" "}
-                <a
-                  href="https://console.cloud.google.com/apis/credentials"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Google Cloud → Credentials
-                </a>{" "}
-                (create a project if prompted).
-              </li>
-              <li>
-                Enable the{" "}
-                <a
-                  href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Google Calendar API
-                </a>
-                .
-              </li>
-              <li>
-                Configure the OAuth consent screen (External). Add your Gmail as
-                a test user while the app is in testing.
-              </li>
-              <li>
-                Create credentials → <strong>OAuth client ID</strong> → type{" "}
-                <strong>Web application</strong>. Under Authorized redirect
-                URIs, paste exactly:
-                <div className="plan-redirect-row">
-                  <code className="plan-redirect-uri">{redirectUri}</code>
-                  <button
-                    type="button"
-                    className="text-btn"
-                    onClick={() => void copyRedirectUri()}
-                  >
-                    {copied ? "Copied" : "Copy"}
-                  </button>
-                </div>
-              </li>
-              <li>Paste the Client ID and Client secret below, then Save.</li>
-            </ol>
-
-            <form className="settings-form" onSubmit={onSaveAppCredentials}>
-              <label>
-                Client ID
-                <input
-                  value={clientId}
-                  onChange={(e) => setClientId(e.target.value)}
-                  autoComplete="off"
-                  required
-                  placeholder="….apps.googleusercontent.com"
-                />
-              </label>
-              <label>
-                Client secret
-                <input
-                  type="password"
-                  value={clientSecret}
-                  onChange={(e) => setClientSecret(e.target.value)}
-                  autoComplete="off"
-                  required
-                  placeholder="GOCSPX-…"
-                />
-              </label>
-              <div className="settings-actions">
-                <button type="submit" disabled={busy}>
-                  Save Google app setup
-                </button>
-                {configured && (
-                  <button
-                    type="button"
-                    className="text-btn"
-                    disabled={busy}
-                    onClick={() => setShowSetup(false)}
-                  >
-                    Cancel
-                  </button>
-                )}
-              </div>
-            </form>
-          </div>
+          <GoogleSetupGuide
+            id="google-setup"
+            redirectUri={redirectUri}
+            configured={configured}
+            busy={busy}
+            onBusyChange={setBusy}
+            onSaved={(next) => {
+              setStatus(next);
+              setShowSetup(false);
+              setMessage("Google app setup saved. You can connect your calendar now.");
+            }}
+            onError={(msg) => {
+              setError(msg);
+              if (msg === null) setMessage(null);
+            }}
+            onCancel={() => setShowSetup(false)}
+          />
         )}
 
         {message && <p className="settings-status">{message}</p>}

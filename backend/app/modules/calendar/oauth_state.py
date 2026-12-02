@@ -15,7 +15,7 @@ _STATE_TTL_SECONDS = 600
 # Where the callback may send the browser afterwards. The state carries only a
 # key from this allow-list (never a URL), so it can't be turned into an open
 # redirect. Unknown values fall back to the default.
-RETURN_TARGETS: dict[str, str] = {"plan": "/plan", "setup": "/setup"}
+RETURN_TARGETS: dict[str, str] = {"plan": "/plan", "setup": "/setup", "upload": "/upload"}
 DEFAULT_RETURN_TO = "plan"
 
 
