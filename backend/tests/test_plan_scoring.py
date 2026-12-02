@@ -1,0 +1,140 @@
+"""Scoring a plan on each priority, and the swaps code finds (no AI)."""
+
+from __future__ import annotations
+
+import pytest
+
+
+def _c(rid, meal="dinner", **facts):
+    from app.modules.shop.schemas import MealCandidate
+
+    return MealCandidate(recipe_id=rid, title=rid.title(), meal_types=[meal],
+                         meal_types_guessed=False, **facts)
+
+
+def _p(day, rid, meal="dinner", leftovers=None):
+    from app.modules.shop.schemas import PlannedMeal
+
+    return PlannedMeal(day=day, meal=meal, recipe_id=rid, title=rid.title(),
+                       leftovers_from_day=leftovers)
+
+
+def _short(*candidates, dinners=3):
+    from app.modules.shop.schemas import MealShortlist
+
+    short = MealShortlist(slots={"dinner": dinners})
+    for c in candidates:
+        short.candidates.setdefault(c.meal_types[0], []).append(c)
+    return short
+
+
+def _scores(plan, short, priorities):
+    from app.modules.shop.meal_plan import score_plan
+
+    card = score_plan(plan, short, priorities)
+    return card, {p.id: p for p in card.priorities}
+
+
+def test_sale_is_scored_against_the_best_the_shortlist_allows():
+    short = _short(_c("soup", sale_savings=1.0), _c("pie", sale_savings=0.0),
+                   _c("chili", sale_savings=6.0), _c("tacos", sale_savings=3.0))
+    _, s = _scores([_p(1, "soup"), _p(2, "pie")], short, ["sale"])
+    # Two recipes cooked: the best two save $9, this plan $1.
+    assert s["sale"].score == pytest.approx(11.1)
+    assert s["sale"].detail == "$1.00 saved"
+    # Leftovers don't count a recipe's savings twice.
+    _, s = _scores([_p(1, "chili"), _p(2, "chili", leftovers=1)], short, ["sale"])
+    assert s["sale"].score == 100.0
+
+
+def test_unmeasurable_priorities_are_left_out_of_the_total():
+    short = _short(_c("soup", sale_savings=None, total_time_minutes=30),
+                   _c("pie", sale_savings=None, total_time_minutes=90))
+    card, s = _scores([_p(1, "soup")], short, ["sale", "quick", "calendar"])
+    assert s["sale"].score is None and "aren't matched" in s["sale"].detail
+    assert s["calendar"].score is None
+    assert s["quick"].score == 100.0
+    assert card.total == 100.0  # quick alone
+
+
+def test_total_weighs_priorities_3_2_1():
+    short = _short(_c("soup", total_time_minutes=30, sale_savings=0.0, pantry=["salt"]),
+                   _c("pie", total_time_minutes=90, sale_savings=5.0, pantry=[]))
+    # Quickest (quick 100), saves nothing (sale 0), uses the only pantry item (100).
+    card, s = _scores([_p(1, "soup")], short, ["quick", "sale", "pantry"])
+    assert [(p.weight, p.score) for p in card.priorities] == [(3, 100.0), (2, 0.0), (1, 100.0)]
+    assert card.total == pytest.approx((3 * 100 + 0 + 100) / 6, abs=0.1)
+
+
+def test_quick_share_use_up_and_specialty():
+    short = _short(
+        _c("soup", total_time_minutes=20, ingredients=["beef", "beans"],
+           amounts={"beef": "1 lb"}),
+        _c("pie", total_time_minutes=80, ingredients=["beef", "potato"],
+           amounts={"beef": "1 lb", "potato": "2"}),
+        _c("salad", total_time_minutes=10, ingredients=["lettuce", "saffron"]),
+    )
+    _, s = _scores([_p(1, "soup"), _p(2, "pie")], short,
+                   ["quick", "share", "use_up", "avoid_specialty"])
+    assert s["quick"].detail == "50 min on average"
+    # The quickest two average 15 min and the slowest two 50: this is the slowest.
+    assert s["quick"].score == 0.0
+    assert s["share"].detail == "2 of 4 ingredients used by more than one meal"
+    assert s["share"].score == 50.0
+    assert s["use_up"].score == pytest.approx(66.7)  # beef x2 of beef, beef, potato
+    assert s["avoid_specialty"].detail == "2 ingredients used by only one meal"
+
+
+def test_perishables_early_and_variety():
+    short = _short(
+        _c("fish tacos", ingredients=["fish"], perishables=["fish"], cuisine="Mexican"),
+        _c("burritos", ingredients=["beans"], cuisine="Mexican"),
+        _c("curry", ingredients=["lentils"], cuisine="Indian"),
+    )
+    early = [_p(1, "fish tacos"), _p(2, "curry"), _p(3, "burritos")]
+    late = [_p(1, "burritos"), _p(2, "curry"), _p(3, "fish tacos")]
+    _, s = _scores(early, short, ["perishables_early", "variety"])
+    assert s["perishables_early"].score == 100.0
+    assert s["variety"].score == 100.0  # Mexican on days 1 and 3 isn't nearby
+    _, s = _scores(late, short, ["perishables_early"])
+    assert s["perishables_early"].score == 0.0
+    together = [_p(1, "fish tacos"), _p(2, "burritos"), _p(3, "curry")]
+    _, s = _scores(together, short, ["variety"])
+    assert s["variety"].score == 50.0  # 1 of 2 nearby pairs repeats
+    assert s["variety"].detail == "1 nearby repeat of a protein or cuisine"
+
+
+def test_swaps_put_the_biggest_gain_first_one_slot_per_recipe():
+    from app.modules.shop.meal_plan import best_swaps
+
+    short = _short(_c("soup", sale_savings=1.0), _c("pie", sale_savings=0.0),
+                   _c("chili", sale_savings=6.0), _c("tacos", sale_savings=3.0))
+    swaps = best_swaps("sale", [_p(1, "soup"), _p(2, "pie")], short, ["sale"])
+    # Chili is offered once, where it gains most (replacing pie); tacos
+    # then takes the other slot.
+    assert [(w.day, w.recipe_id, w.replaces) for w in swaps] == [
+        (2, "chili", "Pie"), (1, "tacos", "Soup")]
+    assert swaps[0].gain == pytest.approx(66.7)
+    assert swaps[0].total_change == swaps[0].gain  # sale is the only priority
+
+
+def test_swaps_leave_leftovers_alone_and_report_the_cost_to_the_total():
+    from app.modules.shop.meal_plan import best_swaps
+
+    short = _short(
+        _c("soup", sale_savings=0.0, total_time_minutes=20),
+        _c("pie", sale_savings=0.0, total_time_minutes=30),
+        _c("roast", sale_savings=8.0, total_time_minutes=180),
+    )
+    plan = [_p(1, "soup"), _p(2, "soup", leftovers=1), _p(3, "pie")]
+    swaps = best_swaps("sale", plan, short, ["quick", "sale"])
+    assert [(w.day, w.recipe_id) for w in swaps] == [(3, "roast")]
+    assert swaps[0].gain == 100.0
+    assert swaps[0].total_change < 0  # quick (weight 3) loses more than sale gains
+
+
+def test_no_swaps_for_an_unmeasured_priority():
+    from app.modules.shop.meal_plan import best_swaps
+
+    short = _short(_c("soup"), _c("pie"))
+    assert best_swaps("calendar", [_p(1, "soup")], short, ["calendar"]) == []

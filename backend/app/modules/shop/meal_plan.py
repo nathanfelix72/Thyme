@@ -13,6 +13,7 @@ import random
 import re
 import threading
 import uuid
+from collections import Counter
 from functools import lru_cache
 from typing import Callable
 
@@ -21,7 +22,11 @@ from app.modules.shop.schemas import (
     MealCandidate,
     MealPlanRequest,
     MealShortlist,
+    PlannedMeal,
+    PlanScore,
+    PlanSwap,
     Priority,
+    PriorityScore,
 )
 
 MEAL_TYPES = ("breakfast", "lunch", "dinner", "side", "dessert", "snack")
@@ -391,3 +396,229 @@ def check(req: MealPlanRequest) -> str | None:
         return "That priority is coming soon."
     return None
 
+
+# --- scoring a plan: how well it does on each priority, 0-100 ---
+
+# How much the person's 1st, 2nd and 3rd priority count in the total.
+WEIGHTS = (3, 2, 1)
+SWAPS = 3  # swaps offered per priority, at most
+
+# Main proteins, for "no repeated protein on nearby days".
+_PROTEINS = {
+    "chicken", "beef", "pork", "turkey", "steak", "fish", "salmon", "tilapia",
+    "cod", "shrimp", "sausage", "bacon", "ham", "tofu", "lamb",
+}
+
+_Measure = tuple[float | None, str]  # (0-100 or None, the measure in words)
+
+
+class _Scoring:
+    """One plan, ready to measure: the recipes it cooks and the shortlist
+    it was chosen from (for "the best it could have done")."""
+
+    def __init__(self, meals: list[PlannedMeal], short: MealShortlist) -> None:
+        self.by_id = {c.recipe_id: c for found in short.candidates.values() for c in found}
+        self.pool = list(self.by_id.values())
+        self.meals = [p for p in meals if p.recipe_id in self.by_id]
+        self.cooked_meals = [p for p in self.meals if p.leftovers_from_day is None]
+        # Each recipe cooked counts once, however many meals it's eaten at.
+        self.cooked = list({p.recipe_id: self.by_id[p.recipe_id] for p in self.cooked_meals}.values())
+        self.days = max(short.slots.values(), default=1)
+
+    def best_sum(self, value: Callable[[MealCandidate], float]) -> float:
+        """The most `value` this many cooked recipes could add up to."""
+        return sum(sorted((value(c) for c in self.pool), reverse=True)[: len(self.cooked)])
+
+
+def _sale(s: _Scoring) -> _Measure:
+    if all(c.sale_savings is None for c in s.pool):
+        return None, "sale prices aren't matched yet"
+    saved = sum(c.sale_savings or 0.0 for c in s.cooked)
+    best = s.best_sum(lambda c: c.sale_savings or 0.0)
+    if best <= 0:
+        return None, "nothing on sale fits these recipes"
+    return 100 * saved / best, f"${saved:.2f} saved"
+
+
+def _quick(s: _Scoring) -> _Measure:
+    times = [c.total_time_minutes for c in s.cooked if c.total_time_minutes is not None]
+    pool = sorted(c.total_time_minutes for c in s.pool if c.total_time_minutes is not None)
+    if not times:
+        return None, "no cook times"
+    avg = sum(times) / len(times)
+    n = len(times)
+    best, worst = sum(pool[:n]) / n, sum(pool[-n:]) / n
+    score = 100.0 if worst <= best else 100 * (worst - avg) / (worst - best)
+    return score, f"{avg:.0f} min on average"
+
+
+def _pantry(s: _Scoring) -> _Measure:
+    used = sum(len(c.pantry) for c in s.cooked)
+    best = s.best_sum(lambda c: len(c.pantry))
+    if best <= 0:
+        return None, "none of these recipes use pantry items"
+    return 100 * used / best, f"{used} pantry item{'s' if used != 1 else ''} used"
+
+
+def _share(s: _Scoring) -> _Measure:
+    counts = Counter(k for c in s.cooked for k in c.ingredients)
+    lines = sum(counts.values())
+    if not lines:
+        return None, "no ingredients"
+    shared = sum(n for n in counts.values() if n > 1)
+    return 100 * shared / lines, f"{shared} of {lines} ingredients used by more than one meal"
+
+
+def _use_up(s: _Scoring) -> _Measure:
+    counts = Counter(k for c in s.cooked for k in c.ingredients if k in c.amounts)
+    lines = sum(counts.values())
+    if not lines:
+        return None, "the recipes don't give amounts"
+    shared = sum(n for n in counts.values() if n > 1)
+    return 100 * shared / lines, f"{shared} of {lines} measured ingredients bought for more than one meal"
+
+
+def _avoid_specialty(s: _Scoring) -> _Measure:
+    counts = Counter(k for c in s.cooked for k in c.ingredients)
+    if not counts:
+        return None, "no ingredients"
+    once = sum(1 for n in counts.values() if n == 1)
+    return 100 * (1 - once / len(counts)), f"{once} ingredient{'s' if once != 1 else ''} used by only one meal"
+
+
+def _perishables_early(s: _Scoring) -> _Measure:
+    days = [p.day for p in s.cooked_meals if s.by_id[p.recipe_id].perishables]
+    if not days:
+        return 100.0, "no perishables"
+    if s.days <= 1:
+        return 100.0, "a one-day plan"
+    credit = [(s.days - d) / (s.days - 1) for d in days]
+    return 100 * sum(credit) / len(credit), "perishables cooked on day " + ", ".join(
+        str(d) for d in sorted(set(days)))
+
+
+def _variety(s: _Scoring) -> _Measure:
+    def tags(p: PlannedMeal) -> set[str]:
+        c = s.by_id[p.recipe_id]
+        words = {w for k in c.ingredients for w in re.findall(r"[a-z]+", k)}
+        found = {f"protein:{w}" for w in words & _PROTEINS}
+        if c.cuisine:
+            found.add(f"cuisine:{c.cuisine.casefold()}")
+        return found
+
+    meals = [(p.day, tags(p)) for p in s.meals]
+    pairs = repeats = 0
+    for i, (day_a, a) in enumerate(meals):
+        for day_b, b in meals[i + 1:]:
+            if abs(day_a - day_b) <= 1:
+                pairs += 1
+                repeats += bool(a & b)
+    if not pairs:
+        return 100.0, "no meals on nearby days"
+    return 100 * (1 - repeats / pairs), (
+        f"{repeats} nearby repeat{'s' if repeats != 1 else ''} of a protein or cuisine")
+
+
+# Priority id -> how a plan does on it. Priorities missing here (calendar)
+# aren't measured by code.
+MEASURES: dict[str, Callable[[_Scoring], _Measure]] = {
+    "sale": _sale,
+    "quick": _quick,
+    "pantry": _pantry,
+    "share": _share,
+    "use_up": _use_up,
+    "avoid_specialty": _avoid_specialty,
+    "perishables_early": _perishables_early,
+    "variety": _variety,
+}
+
+
+def _priority_label(pid: str) -> str:
+    return next((p.label for p in PRIORITIES if p.id == pid), pid)
+
+
+def score_plan(
+    meals: list[PlannedMeal], short: MealShortlist, priorities: list[str]
+) -> PlanScore:
+    """Each priority's 0-100 score, and the total weighted by the person's
+    order (3/2/1). A priority that can't be measured is left out of the
+    total."""
+    s = _Scoring(meals, short)
+    out: list[PriorityScore] = []
+    for rank, pid in enumerate(priorities, 1):
+        weight = WEIGHTS[rank - 1] if rank <= len(WEIGHTS) else 1
+        measure = MEASURES.get(pid)
+        score, detail = measure(s) if measure and s.meals else (None, "not measured")
+        if score is not None:
+            score = round(min(100.0, max(0.0, score)), 1)
+        out.append(PriorityScore(
+            id=pid, label=_priority_label(pid), rank=rank, weight=weight,
+            score=score, detail=detail,
+        ))
+    scored = [p for p in out if p.score is not None]
+    total = None
+    if scored:
+        total = round(sum(p.score * p.weight for p in scored) / sum(p.weight for p in scored), 1)
+    return PlanScore(total=total, priorities=out)
+
+
+def best_swaps(
+    pid: str,
+    meals: list[PlannedMeal],
+    short: MealShortlist,
+    priorities: list[str],
+    limit: int = SWAPS,
+) -> list[PlanSwap]:
+    """The changes that raise `pid`'s score the most, best first, with what
+    each does to the weighted total. None when code can't measure `pid`.
+
+    Only cooked meals are swapped, to a recipe from that meal's shortlist
+    not already in the plan. A meal whose dish is eaten again as leftovers
+    is left alone (changing it would change those meals too). Each recipe
+    is offered for one slot only, its best.
+    """
+    if pid not in MEASURES:
+        return []
+    order = list(dict.fromkeys([*priorities, pid]))
+
+    def scores(plan: list[PlannedMeal]) -> tuple[float | None, float | None]:
+        card = score_plan(plan, short, order)
+        mine = next(p.score for p in card.priorities if p.id == pid)
+        # The total is over the person's own priorities only.
+        total = score_plan(plan, short, priorities).total if pid not in priorities else card.total
+        return mine, total
+
+    now, now_total = scores(meals)
+    if now is None:
+        return []
+    fed = {(p.leftovers_from_day, p.recipe_id) for p in meals if p.leftovers_from_day}
+    used = {p.recipe_id for p in meals}
+    found: list[PlanSwap] = []
+    for n, p in enumerate(meals):
+        if p.leftovers_from_day is not None or (p.day, p.recipe_id) in fed:
+            continue
+        for c in short.candidates.get(p.meal, []):
+            if c.recipe_id in used:
+                continue
+            tried = [*meals[:n], p.model_copy(update={"recipe_id": c.recipe_id, "title": c.title}),
+                     *meals[n + 1:]]
+            mine, total = scores(tried)
+            if mine is None or mine - now < 0.05:
+                continue
+            found.append(PlanSwap(
+                day=p.day, meal=p.meal, recipe_id=c.recipe_id, title=c.title,
+                replaces=p.title, gain=round(mine - now, 1),
+                total_change=None if total is None or now_total is None
+                else round(total - now_total, 1),
+            ))
+    found.sort(key=lambda w: (-w.gain, -(w.total_change or 0.0), w.day, w.meal))
+    out: list[PlanSwap] = []
+    slots: set[tuple[int, str]] = set()
+    recipes: set[str] = set()
+    for w in found:
+        if (w.day, w.meal) in slots or w.recipe_id in recipes:
+            continue
+        slots.add((w.day, w.meal))
+        recipes.add(w.recipe_id)
+        out.append(w)
+    return out[:limit]

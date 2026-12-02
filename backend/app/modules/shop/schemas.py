@@ -288,6 +288,35 @@ class MealShortlist(BaseModel):
     notes: list[str] = Field(default_factory=list)
 
 
+class PriorityScore(BaseModel):
+    id: str
+    label: str
+    rank: int  # 1 = the person's first priority
+    weight: int  # how much it counts toward the total
+    # 0-100, higher is better (sale, quick and pantry: against the best the
+    # shortlist allows). None when the facts to measure it are missing (no
+    # cook times, sale not matched yet).
+    score: float | None = None
+    detail: str = ""  # the measure in its own units: "$8.50 saved"
+
+
+class PlanScore(BaseModel):
+    total: float | None = None  # weighted 0-100 over the scored priorities
+    priorities: list[PriorityScore] = Field(default_factory=list)
+
+
+class PlanSwap(BaseModel):
+    """One change code found that raises a priority's score."""
+
+    day: int
+    meal: str
+    recipe_id: str  # cook this there instead
+    title: str
+    replaces: str  # the title it replaces
+    gain: float  # points on the priority asked about
+    total_change: float | None = None  # points on the weighted total
+
+
 class DebateRequest(BaseModel):
     """Plan from a shortlist the person was shown (MealShortlist.shortlist_id)."""
 
