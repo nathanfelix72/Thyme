@@ -148,20 +148,15 @@ def _read_slice(user_id: str, piece: Image.Image) -> list[_Read]:
     replace this."""
     from langchain_core.messages import HumanMessage
 
-    from app.modules.settings.store import get_store
-    from app.modules.shared.llm import build_chat_model
+    from app.modules.shop import model_call
 
-    settings = get_store().get(user_id)
-    options = {}
-    if config.SALE_MATCH_CLAUDE_EFFORT:
-        options["output_config"] = {"effort": config.SALE_MATCH_CLAUDE_EFFORT}
-    model = build_chat_model(
-        "anthropic",
-        anthropic_api_key=settings.anthropic_api_key,
-        anthropic_model=config.SALE_MATCH_CLAUDE_MODEL,
-        anthropic_options=options,
-    )
-    reader = model.with_structured_output(_Reads, method="json_schema", include_raw=True)
+    def log(raw: Any) -> None:
+        usage = getattr(raw, "usage_metadata", None) or {}
+        logger.info(
+            "flyer offers: %s in / %s out tokens",
+            usage.get("input_tokens"), usage.get("output_tokens"),
+        )
+
     buf = io.BytesIO()
     piece.save(buf, "JPEG", quality=88)
     message = HumanMessage(content=[
@@ -169,14 +164,11 @@ def _read_slice(user_id: str, piece: Image.Image) -> list[_Read]:
         {"type": "image", "source_type": "base64", "mime_type": "image/jpeg",
          "data": base64.b64encode(buf.getvalue()).decode()},
     ])
-    out = reader.invoke([message])
-    if out.get("parsing_error") or out.get("parsed") is None:
-        raise ValueError(f"unreadable answer: {out.get('parsing_error')}")
-    usage = getattr(out["raw"], "usage_metadata", None) or {}
-    logger.info(
-        "flyer offers: %s in / %s out tokens", usage.get("input_tokens"), usage.get("output_tokens")
+    model = model_call.claude(
+        user_id, config.SALE_MATCH_CLAUDE_MODEL, config.SALE_MATCH_CLAUDE_EFFORT
     )
-    return out["parsed"].offers
+    # One attempt: the whole image would be paid for again.
+    return model_call.ask(model, _Reads, [message], attempts=1, on_raw=log).offers
 
 
 def _words(text: str) -> set[str]:

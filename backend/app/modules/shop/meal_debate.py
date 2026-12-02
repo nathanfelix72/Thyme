@@ -375,21 +375,13 @@ def _ask(
 
     from app.modules.recipes.normalize import _invoke_structured
     from app.modules.settings.store import get_store
-    from app.modules.shared.llm import build_chat_model
+    from app.modules.shop import model_call
 
-    settings = get_store().get(user_id)
-    if settings.provider_for("shop_agent") != "anthropic":
+    if get_store().get(user_id).provider_for("shop_agent") != "anthropic":
         return _invoke_structured(user_id, prefix + "\n\n" + task, schema, task="shop_agent"), 0.0
 
     name = config.MEAL_PLANNER_CLAUDE_MODEL if planner else config.MEAL_CHECKER_CLAUDE_MODEL
     effort = config.MEAL_PLANNER_CLAUDE_EFFORT if planner else ""
-    model = build_chat_model(
-        "anthropic",
-        anthropic_api_key=settings.anthropic_api_key,
-        anthropic_model=name,
-        anthropic_options={"output_config": {"effort": effort}} if effort else {},
-    )
-    structured = model.with_structured_output(schema, method="json_schema", include_raw=True)
     # Only the planner reads the facts twice; the checkers run at the same
     # time, so caching for them would only cost the write.
     first: dict[str, Any] = {"type": "text", "text": prefix}
@@ -397,23 +389,20 @@ def _ask(
         first["cache_control"] = {"type": "ephemeral"}
     message = HumanMessage(content=[first, {"type": "text", "text": task}])
     cost = 0.0
-    last: Exception | None = None
-    for _attempt in range(2):
-        try:
-            out = structured.invoke([message])
-            raw = getattr(out.get("raw"), "response_metadata", None) or {}
-            cost += _cost(name, raw.get("usage") or {})
-            if out.get("parsing_error") or out.get("parsed") is None:
-                raise ValueError(f"unreadable answer: {out.get('parsing_error')}")
-            return out["parsed"], cost
-        except Exception as exc:
-            last = exc
-            if isinstance(exc, ValueError) and "key" in str(exc).lower():
-                break
-    assert last is not None
-    # Tokens already paid for still count toward the plan's cost.
-    last.spent = cost  # type: ignore[attr-defined]
-    raise last
+
+    def price(raw: Any) -> None:
+        nonlocal cost
+        usage = (getattr(raw, "response_metadata", None) or {}).get("usage") or {}
+        cost += _cost(name, usage)
+
+    try:
+        answer = model_call.ask(model_call.claude(user_id, name, effort), schema, [message],
+                                on_raw=price)
+    except Exception as exc:
+        # Tokens already paid for still count toward the plan's cost.
+        exc.spent = cost  # type: ignore[attr-defined]
+        raise
+    return answer, cost
 
 
 def _cost(name: str, usage: dict[str, Any]) -> float:

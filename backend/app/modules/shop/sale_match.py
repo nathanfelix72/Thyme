@@ -256,49 +256,30 @@ def _invoke(user_id: str, prompt: str) -> _BatchAnswer:
     """The user's own model for Shop tasks. Tests replace this.
 
     With Claude this uses its own model setting (a small, cheap one by
-    default) at low effort; other providers use the user's usual model.
+    default) at the configured effort; other providers use the user's
+    usual model.
     """
     from app.modules.recipes.normalize import _invoke_structured
     from app.modules.settings.store import get_store
-    from app.modules.shared.llm import build_chat_model
+    from app.modules.shop import model_call
 
-    settings = get_store().get(user_id)
-    if settings.provider_for("shop_agent") != "anthropic":
+    if get_store().get(user_id).provider_for("shop_agent") != "anthropic":
         result = _invoke_structured(user_id, prompt, _BatchAnswer, task="shop_agent")
         assert isinstance(result, _BatchAnswer)
         return result
 
-    options = {}
-    if config.SALE_MATCH_CLAUDE_EFFORT:
-        options["output_config"] = {"effort": config.SALE_MATCH_CLAUDE_EFFORT}
-    model = build_chat_model(
-        "anthropic",
-        anthropic_api_key=settings.anthropic_api_key,
-        anthropic_model=config.SALE_MATCH_CLAUDE_MODEL,
-        anthropic_options=options,
+    def log(raw: Any) -> None:
+        usage = getattr(raw, "usage_metadata", None) or {}
+        logger.info(
+            "sale matching: %s in / %s out tokens (%s)",
+            usage.get("input_tokens"), usage.get("output_tokens"),
+            config.SALE_MATCH_CLAUDE_MODEL,
+        )
+
+    model = model_call.claude(
+        user_id, config.SALE_MATCH_CLAUDE_MODEL, config.SALE_MATCH_CLAUDE_EFFORT
     )
-    structured = model.with_structured_output(
-        _BatchAnswer, method="json_schema", include_raw=True
-    )
-    last: Exception | None = None
-    for _attempt in range(2):
-        try:
-            out = structured.invoke(prompt)
-            if out.get("parsing_error") or out.get("parsed") is None:
-                raise ValueError(f"unreadable answer: {out.get('parsing_error')}")
-            usage = getattr(out["raw"], "usage_metadata", None) or {}
-            logger.info(
-                "sale matching: %s in / %s out tokens (%s)",
-                usage.get("input_tokens"), usage.get("output_tokens"),
-                config.SALE_MATCH_CLAUDE_MODEL,
-            )
-            return out["parsed"]
-        except Exception as exc:
-            last = exc
-            if isinstance(exc, ValueError) and "key" in str(exc).lower():
-                raise
-    assert last is not None
-    raise last
+    return model_call.ask(model, _BatchAnswer, prompt, on_raw=log)
 
 
 def _same(a: str, b: str) -> bool:
