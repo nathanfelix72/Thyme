@@ -157,6 +157,16 @@ a:hover {
   backdrop-filter: blur(14px);
   transition: width 0.22s ease;
   overflow: hidden;
+  /* Page icons (components/NavIcon.tsx). */
+  --ni-fill: #ffffff;
+  --ni-accent: #c6d96a;
+  --ni-stroke: #2a4a30;
+  --ni-sw: 2.4;
+}
+
+[data-theme="dark"] .sidebar {
+  --ni-fill: #2a3a2a;
+  --ni-stroke: #d7e8cf;
 }
 
 .sidebar-top {
@@ -253,14 +263,22 @@ a:hover {
   background: rgba(255, 255, 255, 0.55);
 }
 
+/* The current page: a dark green row in both themes, with the icon as a cream outline. */
 .sidebar-link.is-active {
-  color: var(--ink);
-  background: rgba(255, 255, 255, 0.72);
+  color: #f5faf3;
+  background: #2a4a30;
+}
+
+.sidebar .sidebar-link.is-active {
+  --ni-fill: #2a4a30;
+  --ni-stroke: #f5faf3;
 }
 
 .sidebar-icon {
+  display: flex;
+  justify-content: center;
   flex-shrink: 0;
-  width: 1.25rem;
+  width: 1.75rem;
   text-align: center;
   font-size: 0.95rem;
   line-height: 1;
@@ -284,6 +302,7 @@ a:hover {
 .sidebar-collapsed .sidebar-btn,
 .sidebar-collapsed .sidebar-user {
   justify-content: center;
+  gap: 0;
   padding-left: 0.45rem;
   padding-right: 0.45rem;
 }
