@@ -748,6 +748,9 @@ def handle(user_id: str, message: str, timezone_name: str, plan: dict[str, Any] 
     try:
         ctx = _build_context(user_id, working, timezone_name)
         on = date.fromisoformat(target["date"])
+        # Undo this night's current leftovers first: otherwise the night before still looks doubled and
+        # "Leftovers" drops out of the choices, so there's no way back to it.
+        _revert_leftovers(working["meals"], _meal_at(working["meals"], target["date"]))
         options = options_for(ctx, on)
     except Exception:  # noqa: BLE001 - e.g. calendar not reachable
         log.warning("busy-day intent failed", exc_info=True)
@@ -758,8 +761,10 @@ def handle(user_id: str, message: str, timezone_name: str, plan: dict[str, Any] 
     if not chosen:
         return BusyEdit(f"I couldn't find a {KIND_LABELS[kind].lower()} option that fits {day_name}. Your plan is unchanged.", plan)
     current = next((m for m in working["meals"] if m["date"] == target["date"]), {}).get("busy_selected")
-    pick = chosen[0]
-    if current in [o["id"] for o in chosen] and len(chosen) > 1:  # asking again for the same kind: show the next recipe
+    # The plan card's buttons name the recipe: "make-ahead for Thursday (Zuppa Toscana)".
+    named = next((o for o in chosen if o.get("meal_name") and f"({o['meal_name']})" in message), None)
+    pick = named or chosen[0]
+    if named is None and current in [o["id"] for o in chosen] and len(chosen) > 1:  # asking again for the same kind: show the next recipe
         pick = chosen[([o["id"] for o in chosen].index(current) + 1) % len(chosen)]
     apply(working["meals"], target["date"], pick, options)
     finalize(working, user_id)

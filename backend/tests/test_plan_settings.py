@@ -187,3 +187,29 @@ def test_make_it_cheaper_leaves_the_meals_youre_making(cal, monkeypatch):
             return 1.0
 
     assert plan_edits._make_cheaper(USER, plan, TZ, Session(), 10) == [] and tried == []
+
+
+def test_a_busy_night_button_picks_the_recipe_it_names(cal):
+    save("s1", "Slow Cooker Chili", minutes=360, styles=["slow_cooker"], hands_on=20)
+    save("s2", "Slow Cooker Stew", minutes=360, styles=["slow_cooker"], hands_on=20)
+    cal.busy[TUE] = [("13:00", "20:00")]
+    plan = run_agent(USER, "Plan my dinners", TZ, [], settings(1))["data"]
+    names = [o["meal_name"] for o in meal(plan, TUE)["busy_options"] if o["kind"] == "slow_cooker"]
+    assert len(names) == 2
+    for name in (names[1], names[0]):
+        plan = run_agent(USER, f"skip Tuesday", TZ, history(plan))["data"]
+        plan = run_agent(USER, f"slow cooker for Tuesday ({name})", TZ, history(plan))["data"]
+        assert meal(plan, TUE)["meal_name"] == name
+
+
+def test_a_busy_night_can_go_to_skip_and_back_to_leftovers(cal):
+    save("a", "Dinner A", minutes=40)
+    cal.hits.append(hit("a", "Dinner A"))
+    cal.busy[TUE] = [("06:00", "20:00")]
+    plan = run_agent(USER, "Plan my dinners", TZ, [], settings(0, 1))["data"]
+    assert meal(plan, TUE)["plan_mode"] == "leftovers" and meal(plan, MON)["batch"] == "double"
+    plan = run_agent(USER, "skip Tuesday", TZ, history(plan))["data"]
+    assert meal(plan, TUE)["plan_mode"] == "skip" and "batch" not in meal(plan, MON)
+    assert "leftovers" in {o["kind"] for o in meal(plan, TUE)["busy_options"]}
+    plan = run_agent(USER, "make Tuesday leftovers", TZ, history(plan))["data"]
+    assert meal(plan, TUE)["plan_mode"] == "leftovers" and meal(plan, MON)["batch"] == "double"

@@ -5,7 +5,7 @@ import { BusyDayChoices } from "../calendar/BusyDayChoices";
 import { isPostable, weekdayName } from "../calendar/busyDays";
 import { RecipeImage } from "../rag/RecipeImage";
 import { ShoppingCard } from "./ShoppingCard";
-import { budgetBadge, buildRows, planSubtitle, whyBullets } from "./planView.ts";
+import { budgetBadge, buildRows, nightChoices, planSubtitle, whyBullets } from "./planView.ts";
 import type { MealPlan, Row } from "./planView.ts";
 import type { usePlanFlow } from "./usePlanFlow";
 
@@ -38,7 +38,8 @@ function MealRow({ row, plan, flow }: { row: Row; plan: MealPlan; flow: Flow }) 
   const recipe = flow.recipes.find((r) => r.recipe_id === row.recipe_id);
   const onCalendar = flow.scheduled.has(row.date) || row.kind === "scheduled";
   const canChange = !flow.locked && row.kind === "meal" && !row.meal.fixed;
-  const choices = !flow.locked && row.kind === "busy" && (row.meal.busy_options?.length ?? 0) > 1;
+  const choices = !flow.locked && row.kind === "busy" ? nightChoices(row.meal, plan.timezone) : [];
+  const stuck = row.meal.status === "unavailable";
   const pictured = row.kind === "meal" || (row.kind === "busy" && row.recipe_id);
   return (
     <li className={`plan-row${row.kind === "empty" ? " is-empty" : ""}${onCalendar ? " is-solid" : ""}`}>
@@ -63,11 +64,16 @@ function MealRow({ row, plan, flow }: { row: Row; plan: MealPlan; flow: Flow }) 
       ) : (
         <span />
       )}
-      {choices ? (
-        <details className="plan-row__choices">
-          <summary>Other ways to handle {row.weekday}</summary>
-          <BusyDayChoices meal={row.meal} timezone={plan.timezone} disabled={flow.planning} onChoose={(text) => void flow.revise(text)} />
-        </details>
+      {choices.length ? (
+        <div className="plan-row__choices">
+          <BusyDayChoices
+            title={stuck ? `Nothing fits ${row.weekday}` : `No time to cook ${row.weekday}: pick one`}
+            note={stuck ? "Your calendar has no time for any of these." : row.meal.busy_note ?? null}
+            choices={choices}
+            disabled={flow.planning}
+            onChoose={(text) => void flow.revise(text)}
+          />
+        </div>
       ) : null}
     </li>
   );

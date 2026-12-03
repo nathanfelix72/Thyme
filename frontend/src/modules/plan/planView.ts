@@ -1,7 +1,7 @@
 // The Plan page's pure logic: reading the prompt, choosing which nights to plan, the conversation sent to the
 // planner (/api/calendar/chat), and every sentence the plan card shows. Free of React so `npm test` covers it.
-import { forChat, isPlanned, optionTitle, optionWhen } from "../calendar/busyDays.ts";
-import type { LeftoverOffer, PlanEvent, PlanMealLike } from "../calendar/busyDays.ts";
+import { busyIntent, forChat, isPlanned, optionTitle, optionWhen } from "../calendar/busyDays.ts";
+import type { BusyKind, LeftoverOffer, PlanEvent, PlanMealLike } from "../calendar/busyDays.ts";
 import type { PlanBudget } from "../budget/budgetView.ts";
 
 export type Meal = "breakfast" | "lunch" | "dinner";
@@ -390,8 +390,44 @@ export function buildRows(plan: MealPlan): Row[] {
       if (meal.status === "already_scheduled") {
         return { ...base, kind: "scheduled" as const, title: scheduledTitle(meal.reason), note: "Already on your calendar", cost: null, tag: null };
       }
+      if (meal.status === "unavailable") {  // no cooking time, and no busy-night way fits either
+        return { ...base, kind: "busy" as const, title: "No dinner yet", note: meal.reason ?? "", cost: null, tag: "Busy night" };
+      }
       return { ...base, kind: "empty" as const, title: "No dinner", note: meal.reason ?? "", cost: null, tag: null };
     });
+}
+
+export type NightChoice = {
+  id: string; kind: BusyKind; title: string; when: string; selected: boolean;
+  /** The chat message choosing it sends; null when it can't be chosen. */
+  command: string | null;
+};
+
+const NEEDS: [BusyKind, string, string][] = [
+  ["slow_cooker", "Slow cooker", "Needs free time to prep that day"],
+  ["leftovers", "Leftovers", "Needs a dinner the night before to double"],
+  ["make_ahead", "Make ahead", "Needs prep time the day before"],
+  ["quick", "Quick meal", "Needs 15 free minutes just before dinner"],
+];
+
+/** The buttons under a busy night: what fits your calendar, or (when nothing does) what each way would need. */
+export function nightChoices(meal: PlannedMeal, timezone: string): NightChoice[] {
+  if (meal.status === "unavailable") {
+    return [
+      ...NEEDS.map(([kind, title, when]) => ({ id: kind, kind, title, when, selected: false, command: null })),
+      { id: "skip", kind: "skip" as const, title: "No dinner planned", when: "Eating out or other plans", selected: true, command: null },
+    ];
+  }
+  if (meal.status !== "busy_day") return [];
+  return (meal.busy_options ?? []).map((option) => {
+    const selected = option.id === meal.busy_selected;
+    // Naming the recipe picks that one when two choices are the same kind.
+    const named = option.meal_name && option.kind !== "skip" ? ` (${option.meal_name})` : "";
+    return {
+      id: option.id, kind: option.kind, title: optionTitle(option), when: optionWhen(option, timezone), selected,
+      command: selected ? null : busyIntent(option.kind, meal.date) + named,
+    };
+  });
 }
 
 /** "5 dinners for 4 · 1 busy night". */

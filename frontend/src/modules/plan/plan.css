@@ -136,7 +136,7 @@
 .plan-row.is-solid .plan-row__day { color: var(--leaf-deep); }
 .plan-row.is-empty strong { color: var(--muted); }
 .plan-row__choices { grid-column: 2 / -1; min-width: 0; font-size: .85rem; }
-.plan-row__choices summary { cursor: pointer; color: var(--muted); }
+.plan-row__choices .busy-option:disabled:not(.is-selected) { opacity: .5; cursor: not-allowed; }
 .plan-offer { display: flex; justify-content: space-between; align-items: center; gap: .5rem 1rem; flex-wrap: wrap; }
 .plan-why summary { cursor: pointer; font-weight: 700; font-size: .9rem; }
 .plan-why ul { margin: .5rem 0 0; padding-left: 1.2rem; display: grid; gap: .3rem; font-size: .88rem; }

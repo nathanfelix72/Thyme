@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  AIMS, addedLine, budgetBadge, customSettings, defaultAims, buildRows, cellsFromPrompt, chatHistory, defaultCells, dinnerDates, firstReminder, freeText, listLine, parsePrompt,
+  AIMS, addedLine, budgetBadge, customSettings, defaultAims, buildRows, cellsFromPrompt, chatHistory, defaultCells, dinnerDates, firstReminder, freeText, listLine, nightChoices, parsePrompt,
   passedNights, planError, planFrom, planSubtitle, replyNote, stripMeals, swapMessage, unpickedCount, weekSummary, whyBullets,
 } from "../src/modules/plan/planView.ts";
 import type { MealPlan, WeekDay } from "../src/modules/plan/planView.ts";
@@ -80,13 +80,14 @@ const plan = (over: Partial<MealPlan> = {}): MealPlan => ({
 
 test("one row per night: cook time and cost, busy nights, scheduled and empty days", () => {
   const rows = buildRows(plan());
-  assert.deepEqual(rows.map((r) => r.kind), ["meal", "busy", "scheduled", "empty"]);
+  assert.deepEqual(rows.map((r) => r.kind), ["meal", "busy", "scheduled", "busy"]);
   assert.equal(rows[0].note.replace(/\s/g, " "), "40 min · start 5:20 PM");
   assert.equal(rows[0].cost, "$20");
   assert.equal(rows[1].tag, "Busy night");
   assert.equal(rows[1].title, "Chili");
   assert.equal(rows[2].title, "Tacos");
   assert.equal(rows[3].note, "No available cooking time.");
+  assert.equal(rows[3].tag, "Busy night");
 });
 
 test("the card's subtitle, badge and reasons", () => {
@@ -163,4 +164,27 @@ test("the shopping list card line", () => {
   assert.equal(listLine(budget), "1 item · about $96 at Kroger · 1 thing you already have is left off");
   assert.equal(listLine({ ...budget, status: "unavailable", message: "Prices unavailable — choose a store" }), "Prices unavailable — choose a store");
   assert.match(listLine(null), /Budget page/);
+});
+
+test("a busy night shows its choices as buttons, and each sends the command that picks that recipe", () => {
+  const meal = {
+    date: "2030-03-07", status: "busy_day", plan_mode: "make_ahead" as const, busy_selected: "make_ahead:a",
+    busy_options: [
+      { id: "make_ahead:a", kind: "make_ahead" as const, recipe_id: "a", meal_name: "Soup", minutes: 20, start: "2030-03-06T17:00:00-07:00" },
+      { id: "make_ahead:b", kind: "make_ahead" as const, recipe_id: "b", meal_name: "Stew", minutes: 20, start: "2030-03-06T17:00:00-07:00" },
+      { id: "skip", kind: "skip" as const, recipe_id: null, meal_name: null, minutes: null, start: null },
+    ],
+  };
+  const choices = nightChoices(meal, "America/Boise");
+  assert.deepEqual(choices.map((c) => [c.title, c.selected, c.command]), [
+    ["Soup", true, null], ["Stew", false, "make-ahead for Thursday (Stew)"], ["Skip: no meal planned", false, "skip Thursday"],
+  ]);
+});
+
+test("a night where nothing fits still shows every way, greyed with what it needs", () => {
+  const choices = nightChoices({ date: "2030-03-07", status: "unavailable", reason: "No available cooking time." }, "America/Boise");
+  assert.deepEqual(choices.map((c) => c.title), ["Slow cooker", "Leftovers", "Make ahead", "Quick meal", "No dinner planned"]);
+  assert.ok(choices.every((c) => c.command === null && c.when));
+  assert.deepEqual(choices.filter((c) => c.selected).map((c) => c.id), ["skip"]);
+  assert.deepEqual(nightChoices({ date: "2030-03-07", status: "proposed" }, "America/Boise"), []);
 });
