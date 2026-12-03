@@ -8,6 +8,7 @@ import { GoogleSetupGuide } from "./GoogleSetupGuide";
 import { eventsFor, isPostable } from "./busyDays";
 import { DraftBar, DraftCardActions, DraftNotes, Progress } from "../plan/DraftReview";
 import { ClearPlans } from "../plan/ClearPlans";
+import { EditWeek } from "../plan/EditWeek";
 import { PlanWizard } from "../plan/PlanWizard";
 import { toRequest } from "../plan/wizard.ts";
 import { DayCards, EmptyWeek, SummaryBar, WeekHeader } from "../plan/WeekCards";
@@ -253,6 +254,8 @@ export function CalendarPage() {
   const [showFull, setShowFull] = useState(false);
   const [planOpen, setPlanOpen] = useState<HTMLElement | null>(null);
   const [opened, setOpened] = useState<Recipe | null>(null);
+  /** The week being edited (its Sunday), or null. */
+  const [editing, setEditing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -579,6 +582,8 @@ export function CalendarPage() {
 
   const today = isoDate(new Date());
   const draft = flow.run?.plan ?? null;
+  const inEdit = editing === flow.start && flow.days.length > 0;
+  const canEdit = connected && !inEdit && !draft && flow.days.some((d) => d.date >= today && (d.events?.length ?? 0) > 0);
   const cards = buildCards({ start: flow.start, days: flow.days, plan: flow.run?.plan ?? null, added: flow.scheduled, budget: flow.budgetWeek, today, timezone: flow.timezone });
   const empty = flow.days.length > 0 && !hasPlanned(cards) && !flow.run;
   const planButton = (
@@ -631,7 +636,7 @@ export function CalendarPage() {
             busy={flow.planning || flow.adding}
             onPrev={() => setWeekStart((d) => addDays(d, -7))}
             onNext={() => setWeekStart((d) => addDays(d, 7))}
-            actions={<>{settingsMenu}{planButton}</>}
+            actions={<>{settingsMenu}{canEdit ? <button type="button" className="plan-btn plan-btn--quiet" onClick={() => setEditing(flow.start)}>Edit week</button> : null}{inEdit ? null : planButton}</>}
           />
           <SummaryBar cards={cards} budget={flow.budgetWeek} week={flow.start} showFull={showFull} onToggleFull={() => setShowFull(!showFull)}>
           {showFull ? (
@@ -772,12 +777,19 @@ export function CalendarPage() {
           </section>
           ) : null}
           </SummaryBar>
-          {empty ? <EmptyWeek actions={planButton} /> : null}
+          {empty && !inEdit ? (
+            <EmptyWeek actions={<>{planButton}{connected ? <p className="week-empty__yourself"><button type="button" className="plan-link" onClick={() => setEditing(flow.start)}>or add meals yourself</button></p> : null}</>} />
+          ) : null}
+          {inEdit ? (
+            <EditWeek key={flow.start} start={flow.start} days={flow.days} today={today} timezone={flow.timezone} cards={cards} recipes={flow.recipes}
+              onClose={() => setEditing(null)} onSaved={() => { flow.reread(); void load(); }} />
+          ) : (<>
           {flow.run && !draft ? <Progress /> : null}
           {draft ? <DraftBar flow={flow} plan={draft} /> : null}
           <DayCards cards={cards} recipes={flow.recipes} onOpen={(id) => void openRecipe(id)}
             extra={draft ? (card) => <DraftCardActions flow={flow} plan={draft} date={card.date} /> : undefined} />
           {draft ? <DraftNotes flow={flow} plan={draft} /> : null}
+          </>)}
           {flow.failure && !flow.run ? <p className="plan-notice" role="alert">{flow.failure}</p> : null}
           {planOpen && flow.days.length ? (
             <PlanWizard

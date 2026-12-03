@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { LiHTMLAttributes, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { RecipeImage } from "../rag/RecipeImage";
 import { labelWord } from "./planView.ts";
@@ -75,15 +75,17 @@ export function MealTile({ meal, recipes, onOpen }: { meal: CardMeal; recipes: P
 }
 
 /** Seven day cards. `extra` adds the draft's or the editor's controls under a card. */
-export function DayCards({ cards, recipes, onOpen, extra }: {
+export function DayCards({ cards, recipes, onOpen, extra, itemProps }: {
   cards: DayCard[]; recipes: PlanRecipe[]; onOpen: (recipeId: string) => void; extra?: (card: DayCard) => ReactNode;
+  /** Drag and drop, in edit mode. */
+  itemProps?: (card: DayCard) => LiHTMLAttributes<HTMLLIElement>;
 }) {
   return (
     <ol className="day-cards">
       {cards.map((card) => {
         const word = labelWord(card.label);
         return (
-          <li key={card.date} data-date={card.date}
+          <li key={card.date} data-date={card.date} {...itemProps?.(card)}
             className={`day-card${card.today ? " is-today" : ""}${card.past ? " is-past" : ""}${card.dinner ? (card.dinner.draft ? " is-draft" : " is-solid") : ""}`}>
             <p className="day-card__date">
               <span>{card.weekday} <strong>{card.day}</strong></span>

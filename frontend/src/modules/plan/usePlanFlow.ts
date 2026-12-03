@@ -187,6 +187,8 @@ export function usePlanFlow(weekStart: Date, showWeek: (start: Date) => void) {
 
   const draftCount = () => draftWeeks(window.localStorage, user, isoDate(new Date())).length;
 
+  const reread = () => setRefresh((n) => n + 1);
+
   /** After "Clear upcoming plans": drop every unfinished draft and read the calendar again. */
   function cleared() {
     for (const week of draftWeeks(window.localStorage, user, isoDate(new Date()))) saveDraft(draftKey(user, week), null);
@@ -279,6 +281,6 @@ export function usePlanFlow(weekStart: Date, showWeek: (start: Date) => void) {
   return {
     timezone, start, week, recipes, days, budgetWeek,
     run, failure, planning, adding, added, locked, scheduled, failedEvents, overGuard, setOverGuard,
-    planWith, revise, swap, cheaper, startOver, addToCalendar, draftCount, cleared,
+    planWith, revise, swap, cheaper, startOver, addToCalendar, draftCount, cleared, reread,
   };
 }

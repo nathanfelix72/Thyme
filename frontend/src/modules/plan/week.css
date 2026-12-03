@@ -71,3 +71,12 @@ button.day-meal__open { cursor: pointer; }
 .day-card .busy-option-icon, .day-card .busy-option-when, .day-card .busy-option-check { display: none; }
 .day-card .busy-option-text strong { font-size: .72rem; line-height: 1.2; }
 .day-card .busy-option-text strong { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Edit week */
+.edit-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1.2rem; padding: .8rem 1.1rem; border-radius: 16px; border: 2px solid var(--leaf); background: var(--plan-card); }
+.edit-bar > p { margin: 0; flex: 1 1 18rem; font-weight: 600; font-size: .92rem; }
+.edit-bar > div { display: flex; gap: .5rem; }
+.edit-bar > .plan-guard { flex-basis: 100%; display: grid; box-sizing: border-box; }
+.day-card[draggable="true"] { cursor: grab; }
+.day-card__move { max-width: 100%; padding: .25rem; border: 1px solid var(--plan-line); border-radius: 8px; background: var(--input-bg); color: var(--ink); font: inherit; font-size: .78rem; }
+.week-empty__yourself { margin: 0; }

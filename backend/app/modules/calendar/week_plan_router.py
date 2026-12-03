@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from app.modules.calendar import upcoming, warmup, week_plan
+from app.modules.calendar import slots, upcoming, warmup, week_plan
 from app.modules.shared.auth import get_current_user_id
 
 router = APIRouter(prefix="/api/plan", tags=["plan"])
@@ -68,3 +68,22 @@ def get_upcoming(
 def clear_upcoming(body: ClearBody, user_id: str = Depends(get_current_user_id)) -> dict:
     zone = _zone(body.timezone_name)
     return _calendar_call(lambda: upcoming.clear(user_id, zone, body.event_ids))
+
+
+class SlotBody(BaseModel):
+    date: date
+    timezone_name: str = Field(default="America/Boise", max_length=64)
+    recipe_id: str | None = Field(default=None, max_length=200)  # None = suggest a different dinner
+    exclude: list[str] = Field(default_factory=list, max_length=100)
+
+
+@router.post("/slot")
+def post_slot(body: SlotBody, user_id: str = Depends(get_current_user_id)) -> dict:
+    """A time for one dinner on one day, for "Edit week"."""
+    zone = _zone(body.timezone_name)
+    try:
+        return slots.slot(user_id, body.date, zone, recipe_id=body.recipe_id, exclude=body.exclude)
+    except slots.NoSuggestion as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
