@@ -43,6 +43,7 @@ DISH_TYPES = (
     "soup", "salad", "bread", "dessert", "cookies", "breakfast", "pasta", "rice",
     "poultry", "meat", "seafood", "veg", "sauce", "drink", "default",
 )
+PrepStyle = Literal["slow_cooker", "pressure_cooker", "make_ahead", "quick", "freezer"]
 DishType = Literal[
     "soup", "salad", "bread", "dessert", "cookies", "breakfast", "pasta", "rice",
     "poultry", "meat", "seafood", "veg", "sauce", "drink", "default",
@@ -63,7 +64,7 @@ def clean_dish_type(value: object, *, keep_default: bool = False) -> str | None:
 
 IMAGE_URL_MAX_CHARS = 2048
 # Derived at read time from image_key / image_url; never written to a recipe store.
-DERIVED_FIELDS = {"image", "thumb"}
+DERIVED_FIELDS = {"image", "thumb", "planning"}
 
 
 def clean_image_url(value: object) -> str | None:
@@ -127,6 +128,10 @@ class Recipe(BaseModel):
     # dish_type_user is the person's own choice and always wins (clearing it returns to automatic).
     dish_type: str | None = None
     dish_type_user: str | None = None
+    # Planning info for busy days (see prep_style.py). None = not stored; derive when needed.
+    # prep_styles is a subset of slow_cooker / pressure_cooker / make_ahead / quick / freezer.
+    hands_on_minutes: int | None = Field(default=None, ge=1, le=24 * 60)
+    prep_styles: list[str] | None = None
     # Set only on Thyme-library recipes: which catalog version wrote them (see seed_import).
     catalog_version: int | None = None
     created_at: str = Field(
@@ -150,6 +155,24 @@ class Recipe(BaseModel):
     @classmethod
     def _check_image_url(cls, value: object) -> str | None:
         return clean_image_url(value)
+
+    @field_validator("prep_styles", mode="before")
+    @classmethod
+    def _check_prep_styles(cls, value: object) -> list[str] | None:
+        if value is None:
+            return None
+        from app.modules.recipes.prep_style import clean_styles
+
+        return clean_styles(value)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def planning(self) -> dict:
+        """What the planner will use: the stored styles / hands-on minutes, or derived ones (automatic)."""
+        from app.modules.recipes.prep_style import effective
+
+        info = effective(self)
+        return {"prep_styles": info.prep_styles, "hands_on_minutes": info.hands_on_minutes, "automatic": self.prep_styles is None}
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -313,6 +336,8 @@ class RecipeMetadata(BaseModel):
     servings: int | None = None
     cuisine: str | None = None
     dish_type: str | None = None
+    prep_styles: list[str] | None = None  # the AI's suggestion (validated); merged with the rules in prep_style.py
+    hands_on_minutes: int | None = None
     ingredient_keywords: list[str] = Field(default_factory=list)
     tags: list[str] = Field(default_factory=list)
     ingredients: list[Ingredient] = Field(default_factory=list)
@@ -348,6 +373,9 @@ class RecipeUpdate(BaseModel):
     # My own choice of illustration; send null to go back to automatic. (The AI's dish_type is
     # never settable from here.)
     dish_type_user: DishType | None = None
+    # How the recipe can be prepared (see prep_style.py). [] = none apply; null = go back to automatic.
+    prep_styles: list[PrepStyle] | None = None
+    hands_on_minutes: int | None = Field(default=None, ge=1, le=24 * 60)
 
 
 class RecipeAssistInput(BaseModel):

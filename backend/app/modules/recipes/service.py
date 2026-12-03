@@ -7,6 +7,7 @@ import re
 from datetime import datetime, timezone
 from typing import Any, Callable
 
+from app.modules.recipes import prep_style
 from app.modules.recipes.extract import DocLine, extract_lines
 from app.modules.recipes.ids import SHARED_USER_ID, is_shared_id
 from app.modules.recipes.normalize import (
@@ -101,9 +102,19 @@ def _from_segment(
     image_url: str | None = None,
 ) -> Recipe:
     stamp = _now()
+    # Busy-day planning info: the AI's suggestion (already validated) merged with the deterministic rules.
+    prep = prep_style.merge_ai(
+        prep_style.derive(
+            title=segment.title, tags=meta.tags, dish_type=meta.dish_type,
+            text="\n".join(meta.steps) or segment.raw_text, total_minutes=meta.total_time_minutes,
+        ),
+        meta.prep_styles, meta.hands_on_minutes, meta.total_time_minutes,
+    )
     return Recipe(
         user_id=user_id,
         recipe_id=str(uuid.uuid4()),
+        prep_styles=prep.prep_styles,
+        hands_on_minutes=prep.hands_on_minutes,
         source=source,
         title=segment.title.strip() or "Untitled recipe",
         raw_text=segment.raw_text.strip(),
@@ -371,7 +382,7 @@ def delete_recipe(
     deleted = store.delete(user_id, recipe_id)
     if deleted:
         from app.modules.rag.index import delete_from_index
-        from app.modules.recipes import images
+        from app.modules.recipes import prep_style, images
 
         delete_from_index(user_id, recipe_id)
         if existing is not None:

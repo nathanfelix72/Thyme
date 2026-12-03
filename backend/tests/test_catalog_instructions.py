@@ -581,7 +581,7 @@ def test_headings_are_kept_out_of_the_numbering_in_the_source_text():
 
 
 def test_the_catalog_version_was_bumped_so_libraries_reseed():
-    assert seed_import.CATALOG_VERSION == 4
+    assert seed_import.CATALOG_VERSION >= 5  # 5 added prep_styles / hands_on_minutes
 
 
 def test_an_older_library_reseeds_with_the_instructions_and_keeps_ratings(shared, tmp_data):

@@ -4434,3 +4434,9 @@ h1 {
 [data-theme="dark"] .pantry-status.is-missing { color: #e0b24a; }
 .pantry-missing-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; font-size: 0.88rem; margin: 0.35rem 0; }
 .pantry-missing-row .field-hint { flex-basis: 100%; }
+
+/* Recipe editor: busy-day planning */
+.prep-styles-editor { border: 1px solid var(--line); border-radius: 12px; padding: .7rem .9rem; margin: .8rem 0 0; display: grid; gap: .5rem; }
+.prep-styles-editor legend { padding: 0 .35rem; font-weight: 700; font-size: .9rem; }
+.prep-styles-options { display: flex; flex-wrap: wrap; gap: .3rem 1rem; }
+.prep-styles-options[aria-disabled="true"] { opacity: .55; }

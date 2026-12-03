@@ -12,6 +12,9 @@ import {
 import { RecipeIngredientSelect } from "./RecipeIngredientSelect";
 import { useIngredientOptions } from "./IngredientTypeahead";
 import { LibrarySourceNote } from "./LibrarySourceNote";
+import { PrepStylesEditor } from "./PrepStylesEditor";
+import type { PrepDraft } from "./PrepStylesEditor";
+import { draftFromPlanning, planningPayload } from "./prepStyles";
 import { RecipeCostLine } from "../budget/RecipeCostLine";
 import type { Recipe, RecipeIngredientAlternative } from "./types";
 
@@ -45,6 +48,7 @@ type EditDraft = {
   ingredients: IngredientDraft[];
   steps: string[];
   raw_text: string;
+  prep: PrepDraft;
 };
 
 type Props = {
@@ -153,6 +157,7 @@ function toDraft(recipe: Recipe): EditDraft {
           })),
     steps: recipe.steps.length > 0 ? [...recipe.steps] : [""],
     raw_text: recipe.raw_text || "",
+    prep: draftFromPlanning(recipe.planning),
   };
 }
 
@@ -337,6 +342,7 @@ export function RecipeDrawer({
       ingredients,
       steps,
       raw_text: editDraft.raw_text,
+      ...planningPayload(editDraft.prep),
     };
 
     try {
@@ -593,6 +599,7 @@ export function RecipeDrawer({
                     placeholder="weeknight, pasta"
                   />
                 </label>
+                <PrepStylesEditor value={draft.prep} onChange={(prep) => setDraft({ ...draft, prep })} />
               </section>
 
               <section className="cook-section">

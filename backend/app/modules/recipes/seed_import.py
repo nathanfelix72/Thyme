@@ -22,7 +22,7 @@ from typing import Any, Callable
 
 from app.modules.ingredients.service import add_substitute_ids
 from app.modules.recipes.allergen_rules import find_allergens
-from app.modules.recipes import catalog_instructions
+from app.modules.recipes import catalog_instructions, prep_style
 from app.modules.recipes.ids import shared_recipe_id
 from app.modules.recipes.ingredients import (
     load_ingredient_table,
@@ -46,7 +46,9 @@ ProgressFn = Callable[[dict[str, Any]], None] | None
 #   2 = meal_type/category become tags; image_url is read from the CSV
 #   3 = instructions are merged in from the local catalog_instructions.json when it exists
 #       (see catalog_instructions.py), so every library reseeds once to pick them up
-CATALOG_VERSION = 4
+#   4 = source_name is stored on each recipe (attribution in the drawer)
+#   5 = prep_styles / hands_on_minutes are derived for busy-day planning (see prep_style.py)
+CATALOG_VERSION = 5
 
 
 def _split_lines(raw: str) -> list[str]:
@@ -193,6 +195,11 @@ def import_seed_catalog(
         if merged_steps:
             instructions = catalog_instructions.render_steps(merged_steps)
         tags = _catalog_tags(row)
+        prep = prep_style.derive(
+            title=title, tags=tags, text=instructions,
+            prep_minutes=_parse_int(row.get("prep_time")), cook_minutes=_parse_int(row.get("cook_time")),
+            total_minutes=_parse_int(row.get("total_time")),
+        )
 
         recipe = Recipe(
             user_id=user_id,
@@ -214,6 +221,8 @@ def import_seed_catalog(
             source_url=(row.get("source_url") or "").strip() or None,
             source_name=(row.get("source_name") or "").strip() or None,
             image_url=clean_image_url(row.get("image_url")),
+            prep_styles=prep.prep_styles,
+            hands_on_minutes=prep.hands_on_minutes,
             catalog_version=CATALOG_VERSION if shared else None,
             created_at=stamp,
             updated_at=stamp,

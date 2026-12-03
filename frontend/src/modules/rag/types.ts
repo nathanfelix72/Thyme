@@ -74,6 +74,8 @@ export type Recipe = {
   updated_at?: string;
   dish_type?: string | null;
   dish_type_user?: string | null;
+  /** Busy-day planning info: stored values, or derived ones when automatic. */
+  planning?: import("./prepStyles").Planning;
   image_url?: string | null;
   image_key?: string | null;
   image?: string | null;
