@@ -33,7 +33,7 @@ export type ThisWeek =
   | { kind: "empty" }
   | { kind: "planned"; dinners: number; label: string; spent: number | null; budget: number | null; percent: number | null };
 
-function money(value: number): string {
+export function money(value: number): string {
   const rounded = Math.round(value * 100) / 100;
   return Number.isInteger(rounded) ? `$${rounded.toLocaleString("en-US")}` : `$${rounded.toFixed(2)}`;
 }
@@ -70,17 +70,30 @@ export function useByDay(useBy: string, today: string): string {
   return parse(useBy).toLocaleDateString("en-US", { weekday: "short" });
 }
 
-export type LeftoverLine = { id: string; text: string };
+/** Coming days of this week (today to Sunday) with no dinner. Lunches don't count. */
+export function openNights(events: unknown[], today: string): number {
+  const taken = new Set((events as { date?: string; extra?: string | null }[]).filter((e) => e.extra !== "lunch").map((e) => e.date));
+  const [y, m, d] = today.split("-").map(Number);
+  const day = new Date(y, m - 1, d);
+  const sunday = (7 - day.getDay()) % 7;
+  return Array.from({ length: sunday + 1 }, (_, i) => isoDate(new Date(y, m - 1, d + i))).filter((date) => !taken.has(date)).length;
+}
+
+/** A use-by date this many days away (or fewer) says "Use soon". */
+export const USE_SOON_DAYS = 2;
+
+export type LeftoverLine = { id: string; text: string; name: string; detail: string; soon: boolean };
 
 /** Leftovers still good (not expired, already made), soonest use-by first: at most two shown, the rest counted. */
 export function leftoversStrip(items: PantryEntry[], today: string): { shown: LeftoverLine[]; more: number } {
   const usable = items
     .filter((i) => i.kind === "leftover" && !i.expired && !i.expected && i.use_by && i.use_by >= today)
     .sort((a, b) => (a.use_by as string).localeCompare(b.use_by as string) || a.name.localeCompare(b.name));
-  const shown = usable.slice(0, LEFTOVER_STRIP_MAX).map((i) => ({
-    id: i.id,
-    text: `${i.name} · ${i.servings ?? "?"} ${i.servings === 1 ? "serving" : "servings"} · use by ${useByDay(i.use_by as string, today)}`,
-  }));
+  const shown = usable.slice(0, LEFTOVER_STRIP_MAX).map((i) => {
+    const detail = `${i.servings ?? "?"} ${i.servings === 1 ? "serving" : "servings"} · use by ${useByDay(i.use_by as string, today)}`;
+    const soon = (parse(i.use_by as string).getTime() - parse(today).getTime()) / 86400000 <= USE_SOON_DAYS;
+    return { id: i.id, text: `${i.name} · ${detail}`, name: i.name, detail, soon };
+  });
   return { shown, more: Math.max(0, usable.length - shown.length) };
 }
 

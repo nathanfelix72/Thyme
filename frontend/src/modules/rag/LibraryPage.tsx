@@ -32,7 +32,8 @@ export function LibraryPage() {
   const marks = useRecipeMarks();
   const [sortMode, setSortMode] = useState<SortMode>("default");
   const [ratedFourPlus, setRatedFourPlus] = useState(false);
-  const [savedOnly, setSavedOnly] = useState(false);
+  // "See all in Library" on Explore arrives with ?saved=1.
+  const [savedOnly, setSavedOnly] = useState(() => new URLSearchParams(window.location.search).get("saved") === "1");
   const [tab, setTab] = useState<LibraryTab>("mine");
   const [sharedList, setSharedList] = useState<RecipeSummary[]>([]);
   const [sharedLoaded, setSharedLoaded] = useState(false);

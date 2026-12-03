@@ -1,13 +1,12 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { apiFetch } from "../../lib/api";
-import { BookmarkButton } from "../rag/BookmarkButton";
 import { errorDetail } from "../rag/helpers";
 import { RecipeDrawer } from "../rag/RecipeDrawer";
-import { RecipeImage } from "../rag/RecipeImage";
 import { savedRecipes } from "../rag/savedView";
 import type { Recipe, RecipeSummary } from "../rag/types";
 import { useRecipeMarks } from "../rag/useRecipeMarks";
-import "./explore-picks.css";
+import { ExploreRecipeCard } from "./ExploreRecipeCard";
 
 /** The recipes saved to try, newest first, in the same card row as the picks. Hidden when there are none. */
 export function SavedForLater() {
@@ -47,21 +46,19 @@ export function SavedForLater() {
   return (
     <>
       {recipes.length ? (
-        <section className="explore-picks" aria-labelledby="explore-saved-title">
-          <h2 id="explore-saved-title">Your saved recipes</h2>
+        <section className="budget-card explore-card explore-saved" aria-labelledby="explore-saved-title">
+          <div className="budget-card__head">
+            <h2 id="explore-saved-title">Saved for later</h2>
+            <Link className="budget-link" to="/library?saved=1">See all in Library →</Link>
+          </div>
+          <p className="explore-card__sub">Recipes you bookmarked to try</p>
           {error ? <p className="assist-error" role="alert">{error}</p> : null}
-          <ul className="explore-picks-row" aria-label="Your saved recipes">
+          <ul className="explore-row" aria-label="Saved for later">
             {recipes.map((r) => (
               <li key={`${r.recipe_owner}#${r.recipe_id}`}>
-                <button type="button" className="explore-pick" onClick={() => void open(r.recipe_id, r.recipe_owner)}>
-                  <RecipeImage recipe={r} variant="thumb" />
-                  <span className="explore-pick-text">
-                    <strong>{r.title}</strong>
-                    <span className="explore-pick-meta"><span>{r.total_time_minutes ? `${r.total_time_minutes} min` : "Time varies"}</span></span>
-                    <span className="source-badge source-local">{r.recipe_owner === "shared" ? "Thyme library" : "Your library"}</span>
-                  </span>
-                </button>
-                <BookmarkButton recipeId={r.recipe_id} owner={r.recipe_owner} title={r.title} />
+                <ExploreRecipeCard recipe={r} bookmarkOwner={r.recipe_owner} onOpen={() => void open(r.recipe_id, r.recipe_owner)}
+                  meta={<span>{r.total_time_minutes ? `${r.total_time_minutes} min` : "Time varies"}</span>}
+                  source={r.recipe_owner === "shared" ? "Thyme library" : "Your library"} />
               </li>
             ))}
           </ul>

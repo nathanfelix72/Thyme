@@ -7,11 +7,10 @@ import { errorDetail } from "../rag/helpers";
 import { IngredientTypeahead, useIngredientOptions } from "../rag/IngredientTypeahead";
 import { pantryStatus } from "../rag/pantryStatus";
 import { RecipeDrawer } from "../rag/RecipeDrawer";
-import { RecipeImage } from "../rag/RecipeImage";
-import { BookmarkButton } from "../rag/BookmarkButton";
 import { RatingBadge } from "../rag/RecipeMarks";
 import { useRecipeMarks } from "../rag/useRecipeMarks";
 import type { Recipe, SearchHit } from "../rag/types";
+import { ExploreRecipeCard } from "./ExploreRecipeCard";
 import { SUGGESTIONS, chatHistory } from "./exploreView";
 import "./explore.css";
 
@@ -181,11 +180,12 @@ export function AskThyme() {
 
   const noPantry = pantryItems.length === 0;
   return (
-    <section className="explore-ask" aria-label="Ask Thyme">
-      <div className="explore-ask-head">
+    <section className="budget-card explore-card explore-ask" aria-label="Ask Thyme">
+      <div className="budget-card__head explore-ask-head">
         <h2>Ask Thyme</h2>
-        <button type="button" className="explore-new-search" onClick={newSearch} disabled={turns.length === 0 && !busy && !message}>↺ New search</button>
+        <button type="button" className="budget-btn budget-btn--quiet" onClick={newSearch} disabled={turns.length === 0 && !busy && !message}>↺ New search</button>
       </div>
+      <p className="explore-card__sub">Search your library and the Thyme library in plain words</p>
 
       <div className="explore-thread" ref={threadRef} aria-live="polite">
         {turns.length === 0 && !busy ? (
@@ -212,33 +212,20 @@ export function AskThyme() {
             {turn.hits?.length ? (
               <div className="explore-results">
                 {turn.hits.map((hit) => (
-                  <div className="save-wrap" key={hit.recipe.recipe_id}>
-                  <button
-                    type="button"
-                    className="explore-result"
-                    onClick={() => { setSelectedOwner(hit.recipe_owner ?? "me"); setStartInEdit(false); setSelected(hit.recipe); }}
-                  >
-                    <RecipeImage recipe={hit.recipe} variant="thumb" />
-                    <span className="explore-result-text">
-                      <span className="explore-result-top">
-                        <strong>{hit.recipe.title}</strong>
-                        <span className="source-badge source-local">{hit.origin === "web" ? "Web" : hit.recipe_owner === "shared" ? "Thyme library" : "Your library"}</span>
-                      </span>
-                      <span className="explore-result-reason">{hit.reason}</span>
-                      <span className="explore-result-meta">
-                        <RatingBadge rating={marks.ratingOf(hit.recipe.recipe_id, hit.recipe_owner ?? "me")} />
-                        <span>{hit.recipe.total_time_minutes ? `${hit.recipe.total_time_minutes} min` : "Time varies"}{hit.recipe.cuisine ? ` · ${hit.recipe.cuisine}` : ""}</span>
-                      </span>
+                  <ExploreRecipeCard key={hit.recipe.recipe_id} recipe={hit.recipe} reason={hit.reason}
+                    bookmarkOwner={hit.origin === "web" ? undefined : hit.recipe_owner ?? "me"}
+                    source={hit.origin === "web" ? "Web" : hit.recipe_owner === "shared" ? "Thyme library" : "Your library"}
+                    onOpen={() => { setSelectedOwner(hit.recipe_owner ?? "me"); setStartInEdit(false); setSelected(hit.recipe); }}
+                    meta={<>
+                      <span>{hit.recipe.total_time_minutes ? `${hit.recipe.total_time_minutes} min` : "Time varies"}{hit.recipe.cuisine ? ` · ${hit.recipe.cuisine}` : ""}</span>
+                      <RatingBadge rating={marks.ratingOf(hit.recipe.recipe_id, hit.recipe_owner ?? "me")} />
                       {hit.pantry_missing != null ? (
                         <span className={`pantry-status ${hit.pantry_missing.length ? "is-missing" : "is-complete"}`}>
                           {hit.pantry_missing.length ? pantryStatus(hit.pantry_missing) : `✓ ${pantryStatus([])}`}
                         </span>
                       ) : null}
                       {hit.pantry_matches?.length ? <span className="pantry-match-note">Uses your pantry: {hit.pantry_matches.join(", ")}</span> : null}
-                    </span>
-                  </button>
-                    {hit.origin === "web" ? null : <BookmarkButton recipeId={hit.recipe.recipe_id} owner={hit.recipe_owner ?? "me"} title={hit.recipe.title} />}
-                  </div>
+                    </>} />
                 ))}
               </div>
             ) : null}
@@ -248,6 +235,8 @@ export function AskThyme() {
         {error ? <p className="chat-error" role="alert">{error}</p> : null}
       </div>
 
+      <div className="explore-ask-row">
+      <span className="explore-ask-label">Filters</span>
       <div className="explore-filters" role="group" aria-label="Filters">
         <label className={`explore-chip${pantryOnly && !noPantry ? " is-on" : ""}${noPantry ? " is-disabled" : ""}`}>
           <input type="checkbox" checked={pantryOnly && !noPantry} onChange={(e) => setPantryOnly(e.target.checked)} disabled={busy || noPantry} />
@@ -283,6 +272,7 @@ export function AskThyme() {
           More filters {moreFilters ? "−" : "+"}
         </button>
       </div>
+      </div>
       {noPantry ? <p className="explore-hint">Your pantry is empty, so there's nothing to match yet. <Link to="/pantry">Add what you have</Link> to use the pantry filter.</p> : null}
       {moreFilters ? (
         <div className="explore-more-filters">
@@ -307,12 +297,15 @@ export function AskThyme() {
           disabled={busy}
           aria-label="Tell me what you have or what you're craving"
         />
-        <button type="submit" className="explore-send" disabled={busy || !message.trim()}>{busy ? "Finding…" : "Send"}</button>
+        <button type="submit" className="budget-btn explore-send" disabled={busy || !message.trim()}>{busy ? "Finding…" : "Send"}</button>
       </form>
+      <div className="explore-ask-row">
+      <span className="explore-ask-label">Try</span>
       <div className="explore-suggestions" aria-label="Suggestions">
         {SUGGESTIONS.map((suggestion) => (
           <button key={suggestion} type="button" disabled={busy} onClick={() => void send(suggestion)}>{suggestion}</button>
         ))}
+      </div>
       </div>
 
       <RecipeDrawer

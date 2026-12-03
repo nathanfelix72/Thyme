@@ -12,9 +12,7 @@
 .bookmark-btn:focus-visible { outline: 2px solid var(--leaf); outline-offset: 2px; }
 
 .save-wrap { position: relative; }
-.save-wrap > .bookmark-btn, .explore-picks-row li > .bookmark-btn { position: absolute; top: .5rem; right: .5rem; z-index: 1; }
-.explore-picks-row li { position: relative; }
-.explore-picks-row .explore-pick-text, .save-wrap .explore-result-text { padding-right: 2.2rem; }
+.save-wrap > .bookmark-btn { position: absolute; top: .5rem; right: .5rem; z-index: 1; }
 .index-card > .bookmark-btn { position: absolute; top: .55rem; right: .55rem; z-index: 1; }
 .index-card .index-card-text strong { padding-right: 2.2rem; }
 
