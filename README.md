@@ -117,6 +117,15 @@ Your household size is the **default servings** setting (set it in the setup wiz
 - **Planned leftovers:** approving a plan that includes a recipe serving more than your household (with no leftovers night planned for it) adds the extra servings to your pantry, available from that meal's day. A double batch or a natural-leftovers recipe whose leftovers night is already in the plan is not added twice.
 - **Perishables:** when drafting, recipes that use fresh produce, fresh herbs, dairy, or an opened can of coconut milk or carton of broth that the plan already bought get an extra weight (`PERISHABLE_INGREDIENT_BONUS` in `budget/planning.py`), on top of the shared-ingredient bonus, so partial packages get used up.
 
+## Comments on Thyme library recipes
+
+Everyone signed in can read and post comments at the bottom of a Thyme library recipe (not on your own copies). Comments show the author's display name as it was when they posted (never an email; "A Thyme cook" if there's none) and when, newest first, ten at a time with "Load more".
+
+- **Guardrails:** plain text only (always rendered as text, never HTML); 1-1000 characters after trimming; line breaks are kept but other control characters, invisible direction overrides and zero-width characters are rejected; 3 comments a minute and 30 a day per user.
+- **Deleting:** you can delete your own comments; admins (the `admins` group) can delete any.
+- **Reporting:** "Report" hides a comment for the reporter and lists it under **Admin → Reported comments**, where an admin can keep it or delete it.
+- **Storage:** Local JSON / MongoDB, or DynamoDB `thyme-recipe-comments` on AWS (see `infra/dynamodb.tf`; the rate limit reads its `user_id`+`created_at` index).
+
 ## LLM / BYOK
 
 | Mode | Who pays | Setup |

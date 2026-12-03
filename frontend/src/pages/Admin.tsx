@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ReportedComments } from "../modules/comments/ReportedComments";
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { apiFetch } from "../lib/api";
@@ -148,6 +149,8 @@ export function Admin() {
         </div>
         {reseedStatus ? <p className="settings-status">{reseedStatus}</p> : null}
       </div>
+
+      <ReportedComments />
 
       {loading ? <p className="settings-status">Loading users…</p> : null}
       {error ? <p className="settings-status">{error}</p> : null}

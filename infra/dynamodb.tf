@@ -131,6 +131,53 @@ resource "aws_dynamodb_table" "planning_sessions" {
   }
 }
 
+# Public comments on Thyme library recipes. One item per comment: recipe_id (PK) plus a sort key
+# "<created_at>#<comment_id>", so a recipe's comments come back newest first. The user_id + created_at index
+# is how the per-user rate limit (3 a minute, 30 a day) counts recent comments without scanning. `reported_by`
+# only exists on reported comments (the admin page reads those with a filtered scan: reports are rare).
+resource "aws_dynamodb_table" "recipe_comments" {
+  name         = "${var.project_name}-recipe-comments"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "recipe_id"
+  range_key    = "sk"
+
+  attribute {
+    name = "recipe_id"
+    type = "S"
+  }
+
+  attribute {
+    name = "sk"
+    type = "S"
+  }
+
+  attribute {
+    name = "user_id"
+    type = "S"
+  }
+
+  attribute {
+    name = "created_at"
+    type = "S"
+  }
+
+  global_secondary_index {
+    name            = "user_id-created_at-index"
+    hash_key        = "user_id"
+    range_key       = "created_at"
+    projection_type = "KEYS_ONLY"
+  }
+
+  server_side_encryption {
+    enabled = true
+  }
+
+  tags = {
+    Project = var.project_name
+    Purpose = "thyme-library-recipe-comments"
+  }
+}
+
 # Per-user Google Drive link state for Smart import: a Drive-only refresh token (encrypted
 # by the API with the same key as other user secrets) and a "stopped using Drive" flag.
 # One small item per user.

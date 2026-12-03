@@ -19,6 +19,8 @@ from app.modules.drive.router import router as drive_router
 from app.modules.ingredients.router import router as ingredients_router
 from app.modules.pantry_router import router as pantry_router
 from app.modules.rag.router import router as rag_router
+from app.modules.recipes.comments_router import admin_router as comment_admin_router
+from app.modules.recipes.comments_router import router as recipe_comments_router
 from app.modules.recipes.images_router import router as recipe_images_router
 from app.modules.recipes.marks_router import router as recipe_marks_router
 from app.modules.recipes.router import router as recipes_router
@@ -78,6 +80,8 @@ app.include_router(drive_router)
 app.include_router(recipe_images_router)
 app.include_router(smart_import_router)  # before recipes_router
 app.include_router(shared_library_router)  # before recipes_router: /shared, /starter-copies
+app.include_router(recipe_comments_router)  # /shared/{id}/comments, also before recipes_router
+app.include_router(comment_admin_router)
 app.include_router(recipes_router)
 app.include_router(ingredients_router)
 app.include_router(pantry_router)

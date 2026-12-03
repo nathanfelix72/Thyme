@@ -1,0 +1,15 @@
+/* Comments on Thyme library recipes */
+.recipe-comments { display: grid; gap: .5rem; }
+.comment-form { display: grid; gap: .35rem; }
+.comment-form textarea { width: 100%; resize: vertical; font: inherit; padding: .5rem .6rem; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+.comment-form-row { display: flex; justify-content: space-between; align-items: center; gap: .6rem; }
+.comment-counter { font-size: .78rem; color: var(--muted); }
+.comment-counter.is-over { color: #b64b42; font-weight: 700; }
+.comment-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .6rem; }
+.comment-list li { padding: .55rem .7rem; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-soft); }
+.comment-list li.is-mine { border-color: color-mix(in srgb, var(--leaf) 55%, var(--line)); }
+.comment-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .6rem; font-size: .82rem; }
+.comment-head time { color: var(--muted); }
+.comment-actions { margin-left: auto; display: inline-flex; gap: .5rem; }
+.comment-reports { color: #b64b42; font-weight: 700; }
+.comment-text { margin: .3rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .92rem; }

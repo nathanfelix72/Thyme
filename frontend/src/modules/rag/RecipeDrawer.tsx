@@ -13,6 +13,8 @@ import { RecipeIngredientSelect } from "./RecipeIngredientSelect";
 import { useIngredientOptions } from "./IngredientTypeahead";
 import { LibrarySourceNote } from "./LibrarySourceNote";
 import { PrepStylesEditor } from "./PrepStylesEditor";
+import { RecipeComments } from "../comments/RecipeComments";
+import { hasComments } from "../comments/commentRules";
 import type { PrepDraft } from "./PrepStylesEditor";
 import { draftFromPlanning, planningPayload } from "./prepStyles";
 import { scaleFactor, scaleIngredient } from "./scaling";
@@ -1079,6 +1081,8 @@ export function RecipeDrawer({
               !active.raw_text?.trim() ? (
                 <p className="lede">This recipe has no cookable content yet.</p>
               ) : null}
+
+              {hasComments(active.recipe_id) ? <RecipeComments recipeId={active.recipe_id} /> : null}
             </>
           )}
         </div>
