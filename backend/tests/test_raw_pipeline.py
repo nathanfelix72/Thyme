@@ -71,7 +71,7 @@ def test_enrich_metadata_no_llm(monkeypatch):
 def test_normalize_document_pairs(monkeypatch):
     source = "Simple Salad\n\nLettuce and vinegar."
     monkeypatch.setattr(
-        "app.modules.recipes.normalize._invoke_structured",
+        "app.modules.recipes.normalize.invoke_structured",
         lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no")),
     )
     events: list[dict] = []
@@ -89,7 +89,7 @@ def test_fallback_single_segment_when_empty_heuristic(monkeypatch):
         lambda text: [],
     )
     monkeypatch.setattr(
-        "app.modules.recipes.normalize._invoke_structured",
+        "app.modules.recipes.normalize.invoke_structured",
         lambda *a, **k: (_ for _ in ()).throw(RuntimeError("offline")),
     )
     text = "One Recipe\n\nJust dump everything in a pan."
@@ -118,7 +118,7 @@ def test_clean_web_snippet_keeps_ingredients_and_steps(monkeypatch):
         )
 
     monkeypatch.setattr(
-        "app.modules.recipes.normalize._invoke_structured", fake_structured
+        "app.modules.recipes.normalize.invoke_structured", fake_structured
     )
     noisy = (
         "Share on Facebook Subscribe now Related Recipes Ad: buy pans\n"
@@ -147,7 +147,7 @@ def test_clean_web_snippet_skips_non_recipe(monkeypatch):
     from app.modules.recipes.schemas import WebRecipeClean
 
     monkeypatch.setattr(
-        "app.modules.recipes.normalize._invoke_structured",
+        "app.modules.recipes.normalize.invoke_structured",
         lambda *a, **k: WebRecipeClean(
             title="Not a recipe",
             ingredients=[],
@@ -160,7 +160,7 @@ def test_clean_web_snippet_skips_non_recipe(monkeypatch):
 
 
 def test_invoke_structured_retries_then_json_fallback(monkeypatch):
-    from app.modules.recipes.normalize import _invoke_structured
+    from app.modules.recipes.normalize import invoke_structured
     from app.modules.recipes.schemas import WebRecipeClean
 
     class BoomModel:
@@ -188,6 +188,6 @@ def test_invoke_structured_retries_then_json_fallback(monkeypatch):
             "ingredient_keywords": ["broth"],
         },
     )
-    result = _invoke_structured("u1", "prompt", WebRecipeClean, max_retries=2)
+    result = invoke_structured("u1", "prompt", WebRecipeClean, max_retries=2)
     assert isinstance(result, WebRecipeClean)
     assert result.title == "Fallback Soup"

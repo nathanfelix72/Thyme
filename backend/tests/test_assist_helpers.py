@@ -27,7 +27,7 @@ def _payload():
 
 def test_assist_summarize(client, monkeypatch):
     monkeypatch.setattr(
-        "app.modules.recipes.helpers._invoke_structured",
+        "app.modules.recipes.helpers.invoke_structured",
         lambda *a, **k: SummarizeOut(
             summary="A quick garlic pasta tossed in olive oil."
         ),
@@ -39,7 +39,7 @@ def test_assist_summarize(client, monkeypatch):
 
 def test_assist_suggest_side(client, monkeypatch):
     monkeypatch.setattr(
-        "app.modules.recipes.helpers._invoke_structured",
+        "app.modules.recipes.helpers.invoke_structured",
         lambda *a, **k: SuggestSideOut(
             sides=["Simple green salad", "Garlic bread"],
             notes="Keep sides light.",
@@ -54,7 +54,7 @@ def test_assist_suggest_side(client, monkeypatch):
 
 def test_assist_scale(client, monkeypatch):
     monkeypatch.setattr(
-        "app.modules.recipes.helpers._invoke_structured",
+        "app.modules.recipes.helpers.invoke_structured",
         lambda *a, **k: ScaleServingsOut(
             ingredients=[
                 Ingredient(name="pasta", quantity="4", unit="cups"),
@@ -74,7 +74,7 @@ def test_assist_scale(client, monkeypatch):
 
 def test_assist_scale_rejects_bad_target(client, monkeypatch):
     monkeypatch.setattr(
-        "app.modules.recipes.helpers._invoke_structured",
+        "app.modules.recipes.helpers.invoke_structured",
         lambda *a, **k: ScaleServingsOut(ingredients=[]),
     )
     body = {**_payload(), "target_servings": 0}

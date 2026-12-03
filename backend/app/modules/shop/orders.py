@@ -12,7 +12,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from app.modules.recipes.schemas import Ingredient
 from app.modules.settings.store import get_store
-from app.modules.shop import agent, kroger_account, kroger_client
+from app.modules.shop import agent, kroger_account, kroger_client, sale_hints
 from app.modules.shop.kroger_client import (
     KrogerAuthError,
     KrogerCartUnknown,
@@ -28,7 +28,7 @@ from app.modules.shop.runs import (
     get_run_store,
     sellable,
 )
-from app.modules.shop.schemas import KrogerProduct
+from app.modules.shop.schemas import CartItem, KrogerProduct
 
 logger = logging.getLogger(__name__)
 
@@ -84,12 +84,16 @@ def start_run(
     if store.active_runs(user_id) >= MAX_ACTIVE_RUNS:
         raise Conflict("Wait for your current searches to finish first.")
 
+    sales = sale_hints.for_order(user_id, ingredients)
     # Preferences and store always come from saved settings, never the request.
     context = replace(
         recipe,
         location_id=settings.kroger_store["location_id"],
         shopping_preference=settings.shopping_preference,
         excluded=list(settings.always_exclude_ingredients or []),
+        sale_hints={str(pos): sale.note for pos, sale in sales.by_pos.items()},
+        sale_deals={str(pos): sale.deals for pos, sale in sales.by_pos.items()},
+        sales_checked=sales.checked,
         budget=agent.CallBudget(),
     )
     run_id = store.create(user_id, context, ingredients, modality)
@@ -98,7 +102,11 @@ def start_run(
         def search() -> Any:
             graph = agent.build_agent(model, context, InMemorySaver())
             result = agent.start(
-                graph, _THREAD, ingredient, preference=context.shopping_preference
+                graph,
+                _THREAD,
+                ingredient,
+                preference=context.shopping_preference,
+                sale=context.sale_hints.get(str(pos), ""),
             )
             return result, agent.snapshot(graph, _THREAD)
 
@@ -132,7 +140,12 @@ def retry_item(user_id: str, run_id: str, pos: int, version: int, note: str) -> 
             result = agent.retry(graph, _THREAD, note)
         else:
             result = agent.start(
-                graph, _THREAD, item.ingredient, note, context.shopping_preference
+                graph,
+                _THREAD,
+                item.ingredient,
+                note,
+                context.shopping_preference,
+                context.sale_hints.get(str(pos), ""),
             )
         return result, agent.snapshot(graph, _THREAD)
 
@@ -239,3 +252,23 @@ def add_approved(user_id: str, run_id: str) -> AddOutcome:
     if changed:
         message += f" {len(changed)} changed and need another look."
     return AddOutcome(added=len(ready), sent_back=len(changed), message=message)
+
+
+def add_product(
+    user_id: str, location_id: str, upc: str, quantity: int, modality: Modality
+) -> AddOutcome:
+    """Add one product the shopper picked from a deal, sent at most once.
+    The click is the approval; the product is checked again first."""
+    token = kroger_account.user_access_token(user_id)
+    now = kroger_client.get_product(upc, location_id)
+    if not sellable(now, modality):
+        raise Conflict(f"{now.name} isn’t available for {modality.lower()} right now.")
+    line = CartItem(upc=upc, quantity=quantity, modality=modality)
+    try:
+        kroger_client.add_to_cart(token, [line])
+    except KrogerCartUnknown as exc:
+        return AddOutcome(unknown=quantity, message=str(exc))
+    except KrogerAuthError:
+        kroger_account.forget(user_id)
+        raise
+    return AddOutcome(added=quantity, message=f"Added {quantity} × {now.name} to your cart.")

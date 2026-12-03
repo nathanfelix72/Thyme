@@ -245,6 +245,14 @@ class ShopContext:
     raw_text: str = ""
     shopping_preference: str = "cheapest"
     excluded: list[str] = field(default_factory=list)
+    # Ingredient position (as text, since it is saved as JSON) -> what is
+    # on sale for it this week.
+    sale_hints: dict[str, str] = field(default_factory=dict)
+    # The same, as deal details: for labelling sale products to the person.
+    sale_deals: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    # False when this week's sales weren't saved yet when the order started,
+    # so the agent was told about none. Runs saved before this field: True.
+    sales_checked: bool = True
     budget: CallBudget = field(default_factory=CallBudget)
 
 
@@ -309,7 +317,7 @@ def model_for(settings: UserSettings) -> Any:
     return model.bind_tools(list(TOOLS.values()))
 
 
-def _invoke_within(model: Any, messages: list[AnyMessage], seconds: float) -> AIMessage:
+def invoke_within(model: Any, messages: list[AnyMessage], seconds: float) -> AIMessage:
     """Call the model, giving up at the deadline even if the provider hangs."""
     box: queue.Queue[tuple[bool, Any]] = queue.Queue(maxsize=1)
 
@@ -507,7 +515,7 @@ def build_agent(model: Any, ctx: ShopContext, checkpointer: Any) -> Any:
             return {"outcome": _stopped("needs_choice", _STOPPED, ctx, state["seen"], need)}
         prompt = [SystemMessage(SYSTEM_PROMPT), *state["messages"]]
         try:
-            reply = _invoke_within(model, prompt, left)
+            reply = invoke_within(model, prompt, left)
         except TimeoutError:
             return {"outcome": _stopped("needs_choice", _STOPPED, ctx, state["seen"], need)}
         except Exception as exc:  # noqa: BLE001 — provider errors vary by SDK
@@ -670,11 +678,14 @@ def start(
     ingredient: Ingredient,
     note: str = "",
     preference: str = "",
+    sale: str = "",
 ) -> dict[str, Any]:
     """Run until the agent has something for the person to review."""
     request = f"Ingredient to buy: {ingredient_text(ingredient)[:300]}"
     if preference:
         request += f"\nShopping preference: {preference}"
+    if sale:
+        request += f"\n{sale[:1500]}"
     if note.strip():
         request += f"\nThe person asked: {note.strip()[:MAX_NOTE]}"
     graph.invoke(

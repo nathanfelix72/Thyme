@@ -70,7 +70,7 @@ def _ingredient_matches(left: str, right: str) -> bool:
     )
 
 
-def _pantry_coverage(
+def pantry_coverage(
     recipe: Recipe,
     pantry_items: list[dict],
     pantry_ids: dict[str, str | None],
@@ -109,7 +109,7 @@ def _fuzzy_in_blob(needle: str, blob: str) -> bool:
     return False
 
 
-def _passes_ingredient_filters(
+def passes_ingredient_filters(
     recipe: Recipe,
     include: list[str],
     exclude: list[str],
@@ -124,7 +124,7 @@ def _passes_ingredient_filters(
     return True
 
 
-def _merge_excludes(always_exclude: list[str], request_excludes: list[str]) -> list[str]:
+def merge_excludes(always_exclude: list[str], request_excludes: list[str]) -> list[str]:
     always = always_exclude or []
     merged: list[str] = []
     seen: set[str] = set()
@@ -186,7 +186,7 @@ def _reason(recipe: Recipe, score: float, origin: str) -> str:
     return " · ".join(bits)
 
 
-def _reject_reason(
+def reject_reason(
     recipe: Recipe,
     include: list[str],
     exclude: list[str],
@@ -238,7 +238,7 @@ def search(
 
     store = get_recipe_store()
     user_settings = get_store().get(user_id)
-    excludes = _merge_excludes(user_settings.always_exclude_ingredients, req.exclude_ingredients)
+    excludes = merge_excludes(user_settings.always_exclude_ingredients, req.exclude_ingredients)
     allergies = user_settings.allergies or []
     pantry_items = pantry_store.list_items(user_id)
     ingredient_table = load_ingredient_table() if pantry_items else {}
@@ -279,8 +279,8 @@ def search(
             recipe = store.get(user_id, hit["recipe_id"])
             if not recipe:
                 continue
-            pantry_matches = _pantry_coverage(recipe, pantry_items, pantry_ids)
-            why = _reject_reason(
+            pantry_matches = pantry_coverage(recipe, pantry_items, pantry_ids)
+            why = reject_reason(
                 recipe, req.include_ingredients, excludes, req.max_time_minutes,
                 req.include_ingredient_ids, req.exclude_ingredient_ids, allergies,
                 pantry_matches, req.require_pantry_match,
@@ -392,8 +392,8 @@ def search(
                 user_id, snippets, on_progress=progress
             )
             for recipe in candidates:
-                pantry_matches = _pantry_coverage(recipe, pantry_items, pantry_ids)
-                why = _reject_reason(
+                pantry_matches = pantry_coverage(recipe, pantry_items, pantry_ids)
+                why = reject_reason(
                     recipe, req.include_ingredients, excludes, req.max_time_minutes,
                     req.include_ingredient_ids, req.exclude_ingredient_ids, allergies,
                     pantry_matches, req.require_pantry_match,
