@@ -1,0 +1,183 @@
+/* The Plan page's one flow: week strip, prompt, plan card. Uses the app's palette; light and dark. */
+.plan-page {
+  --plan-card: #ffffff;
+  --plan-line: #dde6d7;
+  --plan-open: #dcebd3;
+  --plan-some: #f3edc2;
+  --plan-busy: #f6d9bd;
+  --plan-out: #e7e9e4;
+  --plan-tile-ink: #1c241c;
+}
+[data-theme="dark"] .plan-page {
+  --plan-card: #19231b;
+  --plan-line: rgba(230, 239, 228, 0.14);
+  --plan-open: #243a27;
+  --plan-some: #3b3a1f;
+  --plan-busy: #47301d;
+  --plan-out: #262c26;
+  --plan-tile-ink: #e6efe4;
+}
+.plan-flow, .plan-full { max-width: 900px; margin: 1.1rem auto 0; display: grid; gap: 1rem; min-width: 0; }
+.plan-page .plan-workspace-header { max-width: 900px; margin-inline: auto; }
+.plan-flow > * { min-width: 0; }
+
+/* Week strip */
+.plan-strip, .plan-prompt, .plan-card, .plan-list-card {
+  background: var(--plan-card); border: 1px solid var(--plan-line); border-radius: 16px; padding: 1rem 1.1rem;
+}
+.plan-strip__head { display: flex; justify-content: space-between; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.plan-strip__title { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.plan-strip__title h2 { margin: 0; font-size: 1.15rem; }
+.plan-strip__nav { display: flex; gap: .35rem; }
+.plan-strip__nav button {
+  min-width: 2.2rem; padding: .3rem .6rem; border: 1px solid var(--plan-line); border-radius: 999px; background: transparent; color: var(--ink);
+  font: inherit; cursor: pointer;
+}
+.plan-strip__nav button:disabled { opacity: .5; cursor: default; }
+.plan-strip .plan-settings-menu { position: relative; }
+.plan-strip__days { list-style: none; margin: .85rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(5.2rem, 1fr)); gap: .5rem; }
+.plan-tile {
+  display: flex; flex-direction: column; gap: .15rem; min-width: 0; padding: .55rem .6rem; border-radius: 12px; border: 1px solid transparent;
+  background: var(--plan-out); color: var(--plan-tile-ink); font-size: .78rem; min-height: 5.6rem;
+}
+.plan-tile.is-open { background: var(--plan-open); }
+.plan-tile.is-some { background: var(--plan-some); }
+.plan-tile.is-busy { background: var(--plan-busy); }
+.plan-tile.is-eating_out { background: var(--plan-out); background-image: repeating-linear-gradient(135deg, transparent 0 6px, rgba(128,128,128,.12) 6px 8px); }
+.plan-tile.is-unknown, .plan-tile.is-past { background: var(--plan-out); }
+.plan-tile.is-past { opacity: .55; }
+.plan-tile__day { font-weight: 800; font-size: .85rem; }
+.plan-tile__label { font-weight: 700; }
+.plan-tile__free { opacity: .8; }
+.plan-tile__meal { margin-top: auto; font-weight: 700; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.plan-tile.has-meal.is-draft { border: 2px dashed var(--leaf); }
+.plan-tile.has-meal.is-solid { border: 2px solid var(--leaf); }
+.plan-strip__summary { margin: .8rem 0 0; color: var(--muted); font-size: .9rem; }
+.plan-strip__summary:empty, .plan-strip__connect:empty { display: none; }
+.plan-strip__connect { margin: .35rem 0 0; font-size: .82rem; }
+
+.plan-link { background: none; border: 0; padding: 0; font: inherit; font-weight: 700; color: var(--leaf-deep); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.plan-link:hover { filter: brightness(1.15); }
+
+/* Prompt box */
+.plan-prompt { display: grid; gap: .75rem; }
+.plan-prompt__label { font-weight: 800; font-size: 1.05rem; }
+.plan-prompt textarea {
+  width: 100%; box-sizing: border-box; min-height: 5.5rem; padding: .8rem .9rem; border: 1px solid var(--plan-line); border-radius: 12px;
+  background: var(--input-bg); color: var(--ink); font: inherit; font-size: 1rem; resize: vertical;
+}
+.plan-prompt__chips, .plan-aims { display: flex; flex-wrap: wrap; gap: .45rem; }
+.plan-chip {
+  padding: .35rem .8rem; border: 1px solid var(--plan-line); border-radius: 999px; background: transparent; color: var(--ink);
+  font: inherit; font-size: .85rem; cursor: pointer;
+}
+.plan-chip:hover:not(:disabled) { background: var(--panel-soft); }
+.plan-chip.is-on { background: var(--leaf-deep); border-color: var(--leaf-deep); color: var(--btn-fg); font-weight: 700; }
+.plan-chip:disabled { opacity: .45; cursor: not-allowed; }
+.plan-aim-wrap { display: inline-flex; }
+.plan-prompt__go { display: flex; justify-content: space-between; align-items: center; gap: .75rem 1rem; flex-wrap: wrap; }
+.plan-prompt__uses { color: var(--muted); font-size: .88rem; }
+.plan-prompt__foot { display: flex; justify-content: space-between; align-items: center; gap: .5rem 1rem; flex-wrap: wrap; border-top: 1px solid var(--plan-line); padding-top: .7rem; }
+.plan-prompt__foot p { margin: 0; color: var(--muted); font-size: .82rem; flex: 1 1 18rem; }
+
+.plan-btn {
+  padding: .6rem 1.3rem; border: 1px solid var(--leaf-deep); border-radius: 999px; background: var(--leaf-deep); color: var(--btn-fg);
+  font: inherit; font-weight: 700; cursor: pointer; white-space: nowrap;
+}
+.plan-btn--quiet { background: transparent; color: var(--leaf-deep); }
+.plan-btn--small { padding: .25rem .75rem; font-size: .82rem; }
+.plan-btn:hover:not(:disabled) { filter: brightness(1.1); }
+.plan-btn:focus-visible, .plan-chip:focus-visible, .plan-link:focus-visible { outline: 2px solid var(--leaf); outline-offset: 2px; }
+.plan-btn:disabled { opacity: .5; cursor: not-allowed; }
+
+.plan-notice { margin: 0; padding: .6rem .8rem; border-radius: 10px; background: color-mix(in srgb, #e0b24a 22%, transparent); border: 1px solid color-mix(in srgb, #e0b24a 55%, transparent); font-size: .9rem; }
+.plan-quiet { margin: 0; color: var(--muted); font-size: .85rem; }
+
+/* Customize */
+.plan-customize { display: grid; gap: 1rem; border-top: 1px solid var(--plan-line); padding-top: .9rem; min-width: 0; }
+.plan-customize h3 { margin: 0 0 .4rem; font-size: .95rem; }
+.plan-customize__block { min-width: 0; }
+.plan-customize__row { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .8rem; align-items: end; }
+.plan-customize__note { margin: 0; color: var(--muted); font-size: .82rem; }
+.plan-money { display: flex; align-items: center; gap: .3rem; }
+.plan-money input { width: 100%; }
+
+/* Thread */
+.plan-thread { display: grid; gap: .8rem; }
+.plan-bubble { justify-self: end; max-width: 85%; margin: 0; padding: .6rem .9rem; border-radius: 16px 16px 4px 16px; background: var(--leaf-deep); color: var(--btn-fg); overflow-wrap: anywhere; }
+.plan-progress { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; padding: .8rem 1rem; border: 1px solid var(--plan-line); border-radius: 16px; background: var(--plan-card); }
+.plan-progress .plan-steps { flex-basis: 100%; }
+.plan-progress__dots { display: inline-flex; gap: 3px; }
+.plan-progress__dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--leaf); animation: plan-pulse 1.2s infinite ease-in-out; }
+.plan-progress__dots i:nth-child(2) { animation-delay: .2s; }
+.plan-progress__dots i:nth-child(3) { animation-delay: .4s; }
+@keyframes plan-pulse { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .plan-progress__dots i { animation: none; } }
+.plan-steps summary { cursor: pointer; font-size: .85rem; color: var(--muted); }
+.plan-steps ol { margin: .5rem 0 0; padding-left: 1.2rem; font-size: .85rem; display: grid; gap: .4rem; }
+.plan-steps p { margin: 0; }
+.plan-steps__thought { color: var(--muted); font-style: italic; }
+
+/* Plan card */
+.plan-card { display: grid; gap: .8rem; }
+.plan-card__head { display: flex; justify-content: space-between; align-items: flex-start; gap: .75rem; flex-wrap: wrap; }
+.plan-card__head h2 { margin: 0; font-size: 1.3rem; }
+.plan-card__head p { margin: .2rem 0 0; color: var(--muted); font-size: .9rem; }
+.plan-card__badge { padding: .3rem .7rem; border-radius: 999px; background: var(--plan-open); color: var(--plan-tile-ink); font-weight: 800; font-size: .9rem; white-space: nowrap; }
+.plan-card__note { margin: 0; font-size: .9rem; color: var(--muted); }
+.plan-rows { list-style: none; margin: 0; padding: 0; display: grid; }
+.plan-row {
+  display: grid; grid-template-columns: 2.6rem 3.4rem minmax(0, 1fr) auto auto; gap: .7rem; align-items: center; padding: .6rem 0; border-top: 1px solid var(--plan-line);
+}
+.plan-row:first-child { border-top: 0; }
+.plan-row__day { font-weight: 800; font-size: .85rem; color: var(--muted); }
+.plan-row__pic { width: 3.4rem; height: 3.4rem; border-radius: 12px; overflow: hidden; display: block; }
+.plan-row__pic .recipe-image { width: 100%; height: 100%; aspect-ratio: 1; border-radius: 12px; }
+.plan-row__main { display: grid; gap: .15rem; min-width: 0; }
+.plan-row__main strong { overflow-wrap: anywhere; }
+.plan-row__meta { display: flex; flex-wrap: wrap; gap: .2rem .6rem; color: var(--muted); font-size: .82rem; align-items: center; }
+.plan-tag { padding: .05rem .5rem; border-radius: 999px; background: var(--plan-out); color: var(--plan-tile-ink); font-size: .74rem; font-weight: 700; }
+.plan-tag.is-busy { background: var(--plan-busy); }
+.plan-row__cost { font-weight: 700; font-variant-numeric: tabular-nums; min-width: 2.5rem; text-align: right; }
+.plan-row.is-solid .plan-row__day { color: var(--leaf-deep); }
+.plan-why summary { cursor: pointer; font-weight: 700; font-size: .9rem; }
+.plan-why ul { margin: .5rem 0 0; padding-left: 1.2rem; display: grid; gap: .3rem; font-size: .88rem; }
+.plan-card__actions { display: flex; justify-content: flex-end; gap: .6rem; flex-wrap: wrap; }
+.plan-guard { display: grid; gap: .5rem; width: 100%; padding: .75rem .9rem; border-radius: 12px; border: 1px solid color-mix(in srgb, #c0562f 55%, transparent); background: color-mix(in srgb, #c0562f 14%, transparent); }
+.plan-guard p { margin: 0; font-weight: 700; }
+.plan-guard div { display: flex; gap: .6rem; flex-wrap: wrap; }
+.plan-change { display: grid; gap: .3rem; }
+.plan-change label { font-weight: 700; font-size: .88rem; }
+.plan-change div { display: flex; gap: .5rem; }
+.plan-change input { flex: 1; min-width: 0; padding: .55rem .8rem; border: 1px solid var(--plan-line); border-radius: 999px; background: var(--input-bg); color: var(--ink); font: inherit; }
+.plan-card__again { margin: 0; text-align: right; font-size: .85rem; }
+.plan-done { display: grid; gap: .3rem; padding: .8rem 1rem; border-radius: 12px; background: var(--plan-open); color: var(--plan-tile-ink); }
+.plan-done__line { margin: 0; font-weight: 700; }
+.plan-done .time-saved-note { color: inherit; }
+
+/* Shopping list card and drawer */
+.plan-list-card { display: flex; justify-content: space-between; align-items: center; gap: .8rem 1rem; flex-wrap: wrap; background: var(--panel-soft); }
+.plan-list-card h3 { margin: 0; font-size: 1rem; }
+.plan-list-card p { margin: .15rem 0 0; color: var(--muted); font-size: .88rem; }
+.plan-list-card__actions { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.plan-drawer { position: fixed; inset: 0; z-index: 60; display: flex; justify-content: flex-end; }
+.plan-drawer__scrim { position: absolute; inset: 0; border: 0; background: rgba(0, 0, 0, .4); cursor: default; }
+.plan-drawer__panel { position: relative; width: min(38rem, 100vw); height: 100%; overflow-y: auto; padding: 1rem; background: var(--page-bg); color: var(--ink); box-shadow: var(--shadow); }
+.plan-drawer__close { margin-bottom: .6rem; }
+
+/* Full calendar, collapsed by default */
+.plan-full { margin-bottom: 1.5rem; }
+.plan-full .plan-calendar-pane { height: clamp(26rem, 70vh, 50rem); }
+
+@media (max-width: 640px) {
+  .plan-row { grid-template-columns: 2.2rem 2.8rem minmax(0, 1fr) auto; }
+  .plan-row .plan-btn { grid-column: 2 / -1; justify-self: start; }
+  .plan-row__pic { width: 2.8rem; height: 2.8rem; }
+  .plan-card__actions { justify-content: stretch; }
+  .plan-card__actions .plan-btn { flex: 1; }
+}
+
+/* Grid children may shrink below their content, so nothing pushes past a phone's edge. */
+.plan-flow, .plan-thread, .plan-card, .plan-prompt, .plan-strip { grid-template-columns: minmax(0, 1fr); }
+.plan-thread, .plan-card { min-width: 0; }
+.plan-bubble { justify-self: end; }
