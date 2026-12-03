@@ -331,13 +331,15 @@ def test_rank_by_savings_counts_each_line_and_deal_once():
     from app.modules.shop.schemas import IngredientOnSale, RecipeOnSale
 
     def recipe(title, *lines, count=10):
-        on_sale = [IngredientOnSale(ingredient=n, item_ids=ids) for n, ids in lines]
+        on_sale = [IngredientOnSale(ingredient=n, item_ids=ids, terms=["t"] * len(ids))
+                   for n, ids in lines]
         return RecipeOnSale(
             recipe_id=title, title=title, ingredient_count=count,
             deal_count=len({i for _, ids in lines for i in ids}), on_sale=on_sale,
         )
 
-    savings = {1: 2.0, 2: 0.5, 3: 0.3}  # beef, patties, oil; 4 is unknown
+    # beef, patties, oil; 4 is unknown
+    savings = {(1, "t"): 2.0, (2, "t"): 0.5, (3, "t"): 0.3}
     burgers = recipe(
         "Burgers",
         ("ground beef", [1, 2]),  # best deal only: 2.00
@@ -469,3 +471,48 @@ def test_items_without_details_wait_then_check_every_ingredient(client, matcher)
     second = matcher.prompts[1]
     assert "1: Haas Avocados |" in second and "Answer for all 1 ad items" in second
     assert "1: avocado" in second and "heavy cream" in second  # every ingredient
+
+
+def test_each_ingredient_keeps_the_term_for_its_own_product(client, matcher):
+    """A tile naming two products: each ingredient searches for its own."""
+    from app.modules.shop.sale_match import _BatchAnswer, _ItemAnswer, _Pick
+
+    _save_store()
+    matcher.ad = _ad([_item(1, "Kroger Ground Beef", details="16 oz or Kroger Heavy Cream, 1 pt")])
+    matcher.answer = lambda _p: _BatchAnswer(answers=[_ItemAnswer(
+        item=1,
+        ingredients=[
+            _Pick(number=2, name="ground beef", search_term="kroger ground beef"),
+            _Pick(number=3, name="heavy cream", search_term="Kroger Heavy Cream!"),
+        ],
+        search_term="kroger ground beef",
+    )])
+    [match] = _get(client).json()["matches"]
+    assert match["ingredients"] == ["ground beef", "heavy cream"]
+    assert match["search_term"] == "kroger ground beef"
+    assert match["terms"] == {"heavy cream": "kroger heavy cream"}
+
+
+def test_a_tile_of_two_products_is_two_savings_in_one_recipe():
+    """Peanut butter popcorn: Jif and the popcorn on one tile both save."""
+    from types import SimpleNamespace
+
+    from app.modules.shop.sale_match import rank_by_savings, recipes_on_sale
+    from app.modules.shop.schemas import SaleMatch
+
+    recipe = SimpleNamespace(recipe_id="p", title="Peanut Butter Popcorn", ingredients=[
+        SimpleNamespace(name="creamy peanut butter"), SimpleNamespace(name="microwave popcorn"),
+    ])
+    tile = _item(1, "Jif Peanut Butter", details="28 oz or Orville Redenbacher's Popcorn, 6 ct")
+    match = SaleMatch(item=tile, status="matched",
+                      ingredients=["creamy peanut butter", "microwave popcorn"],
+                      search_term="jif peanut butter",
+                      terms={"microwave popcorn": "orville redenbacher popcorn"})
+    [found] = recipes_on_sale([recipe], [match])
+    assert [(line.item_ids, line.terms) for line in found.on_sale] == [
+        ([1], ["jif peanut butter"]), ([1], ["orville redenbacher popcorn"]),
+    ]
+    savings = {(1, "jif peanut butter"): 1.5, (1, "orville redenbacher popcorn"): 1.0}
+    [ranked] = rank_by_savings([found], savings)
+    assert ranked.savings == 2.5
+    assert [line.savings for line in ranked.on_sale] == [1.5, 1.0]

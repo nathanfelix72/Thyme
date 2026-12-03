@@ -44,7 +44,7 @@ _TERM_MAX = 60
 _TERM_WORDS = 4
 # Raise when the prompt or matching rules change, so saved results are
 # matched again instead of reused.
-_RULES_VERSION = 4
+_RULES_VERSION = 5
 
 _lock = threading.Lock()
 _memory: dict[str, "_Run"] = {}
@@ -53,6 +53,11 @@ _memory: dict[str, "_Run"] = {}
 class _Pick(BaseModel):
     number: int = Field(description="The ingredient's number in the list.")
     name: str = Field(description="The ingredient's name, copied exactly.")
+    search_term: str = Field(
+        default="",
+        description="2-4 words to search a grocery store for the product on "
+        "this ad item that this ingredient is bought as.",
+    )
 
 
 class _ItemAnswer(BaseModel):
@@ -155,24 +160,29 @@ def recipes_on_sale(recipes: list[Any], matches: list[SaleMatch]) -> list[Recipe
     A line is on sale when its ingredient (grouped as the model saw it)
     was matched to an ad item."""
     groups = _ingredient_groups(recipes)
-    deals: dict[str, list[int]] = {}
+    # Folded ingredient name -> (ad item id, the term for its product).
+    deals: dict[str, list[tuple[int, str]]] = {}
     for match in matches:
         if match.status == "matched":
             for name in match.ingredients:
-                ids = deals.setdefault(_folded([name])[0], [])
-                if match.item.id not in ids:
-                    ids.append(match.item.id)
+                found = deals.setdefault(_folded([name])[0], [])
+                if all(i != match.item.id for i, _ in found):
+                    found.append((match.item.id, match.term_for(name)))
     out = []
     for recipe in recipes:
         on_sale: dict[str, IngredientOnSale] = {}  # a repeated line once
         needed = [i for i in recipe.ingredients if not is_optional(i)]
         for ingredient in needed:
             key = group_key(ingredient.name)
-            ids = deals.get(_folded([groups[key]])[0]) if key in groups else None
-            if ids:
+            found = deals.get(_folded([groups[key]])[0]) if key in groups else None
+            if found:
                 on_sale.setdefault(
                     _folded([ingredient.name])[0],
-                    IngredientOnSale(ingredient=ingredient.name, item_ids=ids),
+                    IngredientOnSale(
+                        ingredient=ingredient.name,
+                        item_ids=[i for i, _ in found],
+                        terms=[t for _, t in found],
+                    ),
                 )
         if on_sale:
             lines = list(on_sale.values())
@@ -189,15 +199,20 @@ def recipes_on_sale(recipes: list[Any], matches: list[SaleMatch]) -> list[Recipe
 
 
 def rank_by_savings(
-    recipes: list[RecipeOnSale], savings: dict[int, float]
+    recipes: list[RecipeOnSale], savings: dict[tuple[int, str], float]
 ) -> list[RecipeOnSale]:
-    """Fill in dollars saved and sort: most saved first, then most deals."""
+    """Fill in dollars saved and sort: most saved first, then most deals.
+
+    Savings are by (ad item id, search term): one tile can be two products
+    ("Jif Peanut Butter or Orville Redenbacher's Popcorn"), and a recipe
+    using both saves on each. The same product on two lines counts once."""
     out = []
     for recipe in recipes:
-        chosen: dict[int, float] = {}  # deal -> saving, each deal once
+        chosen: dict[tuple[int, str], float] = {}  # product -> saving, once each
         lines = []
         for line in recipe.on_sale:
-            known = [(savings[i], i) for i in line.item_ids if i in savings]
+            keys = list(zip(line.item_ids, line.terms))
+            known = [(savings[k], k) for k in keys if k in savings]
             best = max(known) if known else None
             if best is not None:
                 chosen[best[1]] = best[0]
@@ -247,6 +262,7 @@ For every ad item, answer with:
   - other products that merely share a word: ice cream is not cream, almond milk is not almonds, bread is not bread flour or breadcrumbs, milk is not coconut milk or milk chocolate;
   - water or ice.
   Prepared meals, snacks, drinks, household and non-food items usually match nothing. When unsure, use an empty list.
+  Give each matched ingredient its own search_term: the words to find the product on this ad item that THIS ingredient is bought as, following the rules for search_term below. On an item naming several products, each ingredient gets the term for its own product: for "Jif Peanut Butter" with details "28 oz or Orville Redenbacher's Popcorn", "creamy peanut butter" gets "jif peanut butter" and "microwave popcorn" gets "orville redenbacher popcorn".
 - search_term: when something matched, the words to find that product in a grocery store's search, which only returns products containing every word. Use the brand (if any) plus 1 to 2 product words, at most 4 words, with no sizes, numbers, punctuation or words like "fresh" or "boneless": e.g. "kroger navel oranges", "ground beef", "digiorno pizza", "heritage farm chicken breasts". Keep it as broad as the deal: for "Tillamook Cheese, Select Varieties" use "tillamook cheese", not "tillamook cheddar cheese". Leave it empty when nothing matched.
 
 Answer for all {len(items)} ad items, using their numbers."""
@@ -308,21 +324,26 @@ def _apply(
         # either can't attach the wrong ingredient) and it shares a word
         # with the ad text (which drops guesses like bacon -> Worcestershire).
         item_words = _item_words(item)
-        picked = list(
-            dict.fromkeys(
-                ingredients[p.number - 1]
-                for p in found.ingredients
-                if 1 <= p.number <= len(ingredients)
+        terms: dict[str, str] = {}
+        for p in found.ingredients:
+            if (
+                1 <= p.number <= len(ingredients)
                 and _same(ingredients[p.number - 1], p.name)
                 and _words(ingredients[p.number - 1]) & item_words
-            )
-        )
+            ):
+                name = ingredients[p.number - 1]
+                terms.setdefault(name, _clean_term(p.search_term))
+        picked = list(terms)
+        term = _clean_term(found.search_term) if picked else ""
+        term = term or next((t for t in terms.values() if t), "")
         out.append(
             SaleMatch(
                 item=item,
                 status="matched" if picked else "unmatched",
                 ingredients=picked,
-                search_term=_clean_term(found.search_term) if picked else "",
+                search_term=term,
+                # Only the ones that differ: the rest use search_term.
+                terms={n: t for n, t in terms.items() if t and t != term},
             )
         )
     return out
@@ -415,6 +436,7 @@ def _sync(run: _Run, ingredients: list[str]) -> None:
                 "ingredients": kept,
                 "status": "matched" if kept else "unmatched",
                 "search_term": match.search_term if kept else "",
+                "terms": {n: t for n, t in match.terms.items() if n in kept},
             })
     run.checked = [c for c in run.checked if _folded([c])[0] in current]
     if run.running:
@@ -505,10 +527,16 @@ def _match_all(run: _Run, key: str, user_id: str, valid_to: str) -> None:
                             continue  # skipped by the model: ask again later
                         old = run.matches[position]
                         picked = list(dict.fromkeys(old.ingredients + result.ingredients))
+                        term = old.search_term or result.search_term
+                        terms = {
+                            **{n: result.term_for(n) for n in result.ingredients},
+                            **{n: old.term_for(n) for n in old.ingredients},
+                        }
                         run.matches[position] = old.model_copy(update={
                             "status": "matched" if picked else "unmatched",
                             "ingredients": picked,
-                            "search_term": old.search_term or result.search_term,
+                            "search_term": term,
+                            "terms": {n: t for n, t in terms.items() if t and t != term},
                         })
                         run.todo.discard(old.item.id)
                         run.fresh.discard(old.item.id)

@@ -34,7 +34,11 @@ def hint(deals: list[tuple[SaleMatch, list[KrogerProduct]]]) -> str:
     """The note for one ingredient."""
     lines = []
     for match, products in deals:
-        line = f'- {_deal_text(match.item)}. Search "{match.search_term}" to find it.'
+        details = " ".join(match.item.details.split())
+        line = f"- {_deal_text(match.item)}"
+        if details:
+            line += f" ({details})"
+        line += f'. Search "{match.search_term}" to find it.'
         if products:
             names = "; ".join(
                 f"{p.name}{f' ({p.size})' if p.size else ''}"
@@ -117,26 +121,30 @@ def for_order(user_id: str, ingredients: list[Ingredient]) -> OrderSales:
         if ad is None or found is None:
             return unchecked
         matches = [m for m in found if m.status == "matched" and m.search_term]
-        products = sale_products.saved_products(store.location_id, ad, matches)
+
+        # Matches name ingredients the way the matcher grouped them. Each
+        # deal is kept with the search term for that ingredient's product,
+        # as a copy, so the rest of this file needs only search_term.
+        by_group: dict[str, list[SaleMatch]] = {}
+        for match in matches:
+            for name in match.ingredients:
+                key = sale_match.group_key(name)
+                own = match.model_copy(update={"search_term": match.term_for(name)})
+                deals = by_group.setdefault(key, []) if key else []
+                if key and all(d.item.id != match.item.id for d in deals):
+                    deals.append(own)
+
+        out = {}
+        for pos, ingredient in enumerate(ingredients):
+            key = sale_match.group_key(ingredient.name)
+            deals = by_group.get(key or "")
+            if deals:
+                products = sale_products.saved_products(store.location_id, ad, deals)
+                pairs = [(m, products.get(m.item.id, [])) for m in deals]
+                out[pos] = OrderSale(
+                    note=hint(pairs), deals=[_deal(m, p) for m, p in pairs]
+                )
     except Exception:  # the ad is a bonus: never block an order on it
         logger.warning("no sale hints for this order", exc_info=True)
         return unchecked
-
-    # Matches name ingredients the way the matcher grouped them.
-    by_group: dict[str, list[SaleMatch]] = {}
-    for match in matches:
-        for name in match.ingredients:
-            key = sale_match.group_key(name)
-            if key and match not in by_group.setdefault(key, []):
-                by_group[key].append(match)
-
-    out = {}
-    for pos, ingredient in enumerate(ingredients):
-        key = sale_match.group_key(ingredient.name)
-        deals = by_group.get(key or "")
-        if deals:
-            pairs = [(m, products.get(m.item.id, [])) for m in deals]
-            out[pos] = OrderSale(
-                note=hint(pairs), deals=[_deal(m, p) for m, p in pairs]
-            )
     return OrderSales(checked=True, by_pos=out)
