@@ -133,10 +133,7 @@ export function CartPage() {
           <div>
             <p className="eyebrow">Cart</p>
             <h1>Your cart</h1>
-            <p className="lede">
-              Everything you’ve added to your Kroger cart through Thyme. After you check out on
-              Kroger, mark it as ordered.
-            </p>
+            <p className="lede">What you’ve added to your Kroger cart. After checkout, mark it as ordered.</p>
           </div>
           <a className="text-btn" href="https://www.kroger.com/cart" target="_blank" rel="noreferrer">
             Open Kroger cart →

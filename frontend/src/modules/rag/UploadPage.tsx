@@ -22,12 +22,9 @@ export function UploadPage() {
       <section className="page-panel import-page">
         <div className="page-header-row">
           <div>
-            <p className="eyebrow">Your recipe library</p>
+            <p className="eyebrow">Library</p>
             <h1>Add recipes</h1>
-            <p className="lede">
-              Bring in favorites from anywhere: a website, a Google Drive folder, a file, or a pasted recipe. You
-              review before anything joins your library.
-            </p>
+            <p className="lede">Bring in recipes from links, Drive, files or text. You review each one first.</p>
           </div>
           <Link to="/explore" className="text-btn">
             Explore more recipes →

@@ -60,3 +60,9 @@ test("tiles: sale savings only with sale data, and plain wording", () => {
   assert.equal(duration(37), "37 min");
   assert.equal(duration(150), "2.5 hr");
 });
+
+test("unavailable prices get a quiet note", () => {
+  const off: PlanBudget = { ...base, status: "unavailable", reason: "no_store" };
+  assert.equal(unavailableNote(off), "Prices unavailable — choose a store");
+  assert.equal(unavailableNote(base), null);
+});

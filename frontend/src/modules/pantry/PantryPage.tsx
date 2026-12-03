@@ -85,7 +85,7 @@ export function PantryPage() {
           <div>
             <p className="eyebrow">My pantry</p>
             <h1>Your ingredients</h1>
-            <p className="lede">Keep track of what you have. Thyme can update this list when you share pantry changes in chat.</p>
+            <p className="lede">Keep track of what you have. Thyme can update it from chat.</p>
           </div>
           <Link className="text-btn" to="/explore">Explore recipes →</Link>
         </div>

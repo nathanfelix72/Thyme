@@ -45,6 +45,7 @@ export function ExplorePage() {
           <div>
             <p className="eyebrow">Explore</p>
             <h1>{greeting(displayName)}</h1>
+            <p className="lede">Find something to cook tonight.</p>
             <Link to="/upload" className="text-btn explore-import-link">＋ Add recipes</Link>
           </div>
           <ThisWeekCard />

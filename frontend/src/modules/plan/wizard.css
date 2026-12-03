@@ -1,7 +1,7 @@
 /* "Plan my week". Inside .plan-page, so the plan colors apply. Fits a 390px screen. */
-.wizard { width: min(36rem, calc(100vw - 1rem)); max-height: min(46rem, calc(100dvh - 1rem)); padding: 0; border: 1px solid var(--plan-line); border-radius: 20px; background: var(--page-bg); color: var(--ink); box-shadow: var(--shadow); overflow: hidden; }
+.wizard { width: min(36rem, calc(100vw - 1rem)); max-height: min(46rem, calc(100dvh - 1rem)); padding: 0; border: 1px solid var(--plan-line); border-radius: var(--radius-md); background: var(--page-bg); color: var(--ink); box-shadow: var(--shadow); overflow: hidden; }
 .wizard[open] { display: flex; flex-direction: column; }
-.wizard::backdrop { background: rgba(0, 0, 0, .5); }
+.wizard::backdrop { background: var(--scrim); }
 .wizard__head { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: .6rem; padding: .9rem 1.1rem .6rem; border-bottom: 1px solid var(--plan-line); }
 .wizard__head p { margin: 0; font-weight: 800; }
 .wizard__x { border: 0; background: none; color: var(--ink); font-size: 1.5rem; line-height: 1; cursor: pointer; padding: .2rem .5rem; }
@@ -11,7 +11,7 @@
 .wizard__body { overflow-y: auto; padding: 1rem 1.1rem; display: grid; gap: .9rem; align-content: start; grid-template-columns: minmax(0, 1fr); }
 .wizard__body h2 { margin: 0; font-size: 1.25rem; outline: none; }
 .wizard__days { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.6rem, 1fr)); gap: .5rem; }
-.wizard__day { display: grid; gap: .15rem; padding: .55rem; border: 2px solid var(--plan-line); border-radius: 12px; background: var(--plan-card); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.wizard__day { display: grid; gap: .15rem; padding: .55rem; border: 2px solid var(--plan-line); border-radius: var(--radius-sm); background: var(--plan-card); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .wizard__day span { font-size: .74rem; color: var(--muted); }
 .wizard__day[aria-pressed="true"] { border-color: var(--leaf); background: var(--plan-open); color: var(--plan-tile-ink); }
 .wizard__day[aria-pressed="true"] span { color: var(--plan-tile-ink); }
@@ -21,10 +21,10 @@
 .wizard__making > div { display: grid; gap: .3rem; margin-top: .5rem; }
 .wizard__cards { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .5rem; }
 .wizard__cards legend { font-weight: 700; margin-bottom: .4rem; padding: 0; }
-.wizard__cards label { display: grid; grid-template-columns: auto 1fr; column-gap: .5rem; padding: .6rem .7rem; border: 2px solid var(--plan-line); border-radius: 12px; background: var(--plan-card); cursor: pointer; }
+.wizard__cards label { display: grid; grid-template-columns: auto 1fr; column-gap: .5rem; padding: .6rem .7rem; border: 2px solid var(--plan-line); border-radius: var(--radius-sm); background: var(--plan-card); cursor: pointer; }
 .wizard__cards label.is-on { border-color: var(--leaf); }
 .wizard__cards label span { grid-column: 2; font-size: .78rem; color: var(--muted); }
-.wizard__text { width: 100%; box-sizing: border-box; padding: .8rem; border: 1px solid var(--plan-line); border-radius: 12px; background: var(--input-bg); color: var(--ink); font: inherit; resize: vertical; }
+.wizard__text { width: 100%; box-sizing: border-box; padding: .8rem; border: 1px solid var(--plan-line); border-radius: var(--radius-sm); background: var(--input-bg); color: var(--ink); font: inherit; resize: vertical; }
 .wizard__summary { margin: 0; font-size: .9rem; font-weight: 700; }
 .wizard__foot { display: flex; justify-content: space-between; align-items: center; gap: .6rem; flex-wrap: wrap; padding: .8rem 1.1rem; border-top: 1px solid var(--plan-line); }
 .wizard__foot > div { display: flex; gap: .5rem; margin-left: auto; }
