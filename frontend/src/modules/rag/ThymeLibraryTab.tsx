@@ -3,7 +3,7 @@ import { apiFetch } from "../../lib/api";
 import { AllergenTags } from "./AllergenTags";
 import { KeywordBadges } from "./KeywordBadges";
 import { RecipeImage } from "./RecipeImage";
-import { LetterTabs, letterKey, useLetterTab } from "./LetterTabs";
+import { LetterTabs, useLetterTab } from "./LetterTabs";
 import { RatingBadge } from "./RecipeMarks";
 import { BookmarkButton } from "./BookmarkButton";
 import type { RecipeSummary } from "./types";
@@ -167,9 +167,6 @@ export function ThymeLibraryTab({
                   className="index-card"
                   style={{ animationDelay: `${Math.min(idx, 12) * 35}ms` }}
                 >
-                  <div className="index-card-tab" aria-hidden="true">
-                    {letterKey(r.title)}
-                  </div>
                   <button type="button" className="index-card-body" disabled={busy} onClick={() => onOpen(r.recipe_id)}>
                     <RecipeImage recipe={r} variant="thumb" />
                     <span className="index-card-text">

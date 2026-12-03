@@ -11,10 +11,49 @@
 .bookmark-btn:hover { filter: brightness(1.08); }
 .bookmark-btn:focus-visible { outline: 2px solid var(--leaf); outline-offset: 2px; }
 
+/* In the recipe drawer's icon-action row, match the square icon-btn shape used by edit/copy/download. */
+.recipe-drawer-icon-actions .bookmark-btn {
+  width: 2.1rem; height: 2.1rem; border-radius: var(--radius-sm);
+  border-color: rgba(28, 36, 28, 0.14); background: rgba(255, 255, 255, 0.75);
+}
+.recipe-drawer-icon-actions .bookmark-btn.is-on { border-color: var(--brand-green); }
+
 .save-wrap { position: relative; }
 .save-wrap > .bookmark-btn { position: absolute; top: .5rem; right: .5rem; z-index: 1; }
 .index-card > .bookmark-btn { position: absolute; top: .55rem; right: .55rem; z-index: 1; }
-.index-card .index-card-text strong { padding-right: 2.2rem; }
+.index-card .index-card-text strong { padding-right: 4.6rem; }
+
+.index-card-delete-icon {
+  position: absolute;
+  top: .55rem;
+  right: 3.05rem;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 2.1rem;
+  height: 2.1rem;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--input-bg);
+  color: var(--muted);
+  cursor: pointer;
+}
+.index-card-delete-icon:hover:not(:disabled) { color: #8a3a30; border-color: rgba(138, 58, 48, 0.4); background: rgba(138, 58, 48, 0.08); }
+.index-card-delete-icon:focus-visible { outline: 2px solid var(--leaf); outline-offset: 2px; }
+.index-card-delete-icon:disabled { opacity: .5; cursor: not-allowed; }
+
+/* Library pill: toggleable tag below the drawer's icon-action row. */
+.library-pill {
+  display: inline-flex; align-items: center; gap: .35rem;
+  padding: .3rem .8rem; border: 1px solid var(--line); border-radius: var(--radius-pill);
+  background: var(--panel-soft); color: var(--leaf-deep); font-size: .82rem; font-weight: 600; cursor: pointer;
+}
+.library-pill:hover { filter: brightness(1.05); }
+.library-pill:focus-visible { outline: 2px solid var(--leaf); outline-offset: 2px; }
+.library-pill.is-on { background: var(--brand-green); color: var(--on-brand); border-color: var(--brand-green); }
 
 .toast-region { position: fixed; left: 0; right: 0; bottom: 1.25rem; z-index: 200; display: flex; justify-content: center; pointer-events: none; }
 .toast {

@@ -8,7 +8,7 @@ import { errorDetail } from "./helpers";
 import { KeywordBadges, normalizeIngredientLabel } from "./KeywordBadges";
 import { useIngredientOptions } from "./IngredientTypeahead";
 import { RecipeDrawer } from "./RecipeDrawer";
-import { LetterTabs, letterKey, useLetterTab } from "./LetterTabs";
+import { LetterTabs, useLetterTab } from "./LetterTabs";
 import { RecipeImage } from "./RecipeImage";
 import { RatingBadge } from "./RecipeMarks";
 import { BookmarkButton } from "./BookmarkButton";
@@ -20,6 +20,14 @@ import type { Notice, Recipe, RecipeSummary } from "./types";
 type SourceFilter = "all" | "upload" | "web";
 type SortMode = "default" | "rating";
 type LibraryTab = "mine" | "thyme";
+
+function TrashIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M4 7h16M9 7V4h6v3m-8 0 1 13a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2l1-13" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
 
 export function LibraryPage() {
   const { ready, signedIn, email } = useAuth();
@@ -516,9 +524,6 @@ export function LibraryPage() {
                         }
                         style={{ animationDelay: `${Math.min(idx, 12) * 35}ms` }}
                       >
-                        <div className="index-card-tab" aria-hidden="true">
-                          {letterKey(r.title)}
-                        </div>
                         {isShared ? null : (
                           <label className="index-card-check">
                             <input
@@ -568,11 +573,16 @@ export function LibraryPage() {
                         {isShared ? null : (
                           <button
                             type="button"
-                            className="text-btn danger index-card-delete"
+                            className="index-card-delete-icon"
+                            aria-label={`Remove ${r.title} from library`}
+                            title="Remove from library"
                             disabled={busy}
-                            onClick={() => onDelete(r.recipe_id, r.title)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onDelete(r.recipe_id, r.title);
+                            }}
                           >
-                            Remove from library
+                            <TrashIcon />
                           </button>
                         )}
                       </li>
