@@ -87,6 +87,8 @@ export type SearchHit = {
   origin: "local" | "web";
   recipe_owner?: "me" | "shared";
   pantry_matches: string[];
+  /** Only set when the pantry-only filter is on: [] = "You have everything". */
+  pantry_missing?: string[] | null;
 };
 
 export type ActivityEvent = {

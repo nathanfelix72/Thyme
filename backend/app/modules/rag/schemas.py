@@ -11,7 +11,11 @@ from app.modules.recipes.schemas import Difficulty, Recipe
 
 class SearchRequest(BaseModel):
     include_ingredients: list[str] = Field(default_factory=list)
-    require_pantry_match: bool = False
+    require_pantry_match: bool = False  # at least one pantry ingredient is used
+    # "Only recipes I can make with my pantry": every ingredient is on hand, give or take
+    # `pantry_missing_max` (staples and optional ingredients are ignored).
+    pantry_only: bool = False
+    pantry_missing_max: int = Field(default=0, ge=0, le=2)
     exclude_ingredients: list[str] = Field(default_factory=list)
     include_ingredient_ids: list[str] = Field(default_factory=list)
     exclude_ingredient_ids: list[str] = Field(default_factory=list)
@@ -39,6 +43,8 @@ class SearchHit(BaseModel):
     origin: Literal["local", "web"] = "local"
     recipe_owner: Literal["me", "shared"] = "me"  # whose library it came from
     pantry_matches: list[str] = Field(default_factory=list)
+    # Set only when the pantry-only filter is on: [] = "You have everything", else what's missing.
+    pantry_missing: list[str] | None = None
 
 
 class SearchResponse(BaseModel):
@@ -48,6 +54,7 @@ class SearchResponse(BaseModel):
     web_imported: int = 0  # always 0 — web hits are previews until explicitly saved
     web_previews: int = 0
     activity: list[dict] = Field(default_factory=list)
+    pantry_empty: bool = False  # pantry-only was asked for but the pantry has nothing in it
 
 
 class IndexRequest(BaseModel):
@@ -88,3 +95,4 @@ class RecommendResponse(BaseModel):
     web_query: str | None = None
     activity: list[dict] = Field(default_factory=list)
     pantry_updates: list[dict] = Field(default_factory=list)
+    pantry_empty: bool = False  # the pantry-only filter was on but the pantry is empty

@@ -4426,3 +4426,11 @@ h1 {
 .add-imported-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.8rem; padding: 0.55rem 0.85rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-soft); }
 .add-imported-title { flex: 1 1 12rem; font-weight: 700; }
 .add-imported-actions { display: inline-flex; gap: 0.9rem; }
+
+/* Find: "Only recipes I can make with my pantry" */
+.pantry-status { font-size: 0.82rem; font-weight: 700; }
+.pantry-status.is-complete { color: var(--leaf-deep); }
+.pantry-status.is-missing { color: #8a5a00; }
+[data-theme="dark"] .pantry-status.is-missing { color: #e0b24a; }
+.pantry-missing-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; font-size: 0.88rem; margin: 0.35rem 0; }
+.pantry-missing-row .field-hint { flex-basis: 100%; }

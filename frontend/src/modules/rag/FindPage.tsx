@@ -7,6 +7,7 @@ import { AuthGate } from "./AuthGate";
 import { errorDetail, previewText } from "./helpers";
 import { IngredientTypeahead, useIngredientOptions } from "./IngredientTypeahead";
 import { KeywordBadges } from "./KeywordBadges";
+import { pantryStatus } from "./pantryStatus";
 import { RecipeDrawer } from "./RecipeDrawer";
 import { RecipeImage } from "./RecipeImage";
 import { RatingBadge } from "./RecipeMarks";
@@ -61,6 +62,8 @@ export function FindPage() {
   const [excludeIngredients, setExcludeIngredients] = useState<string[]>([]);
   const [pantryItems, setPantryItems] = useState<PantryItem[]>([]);
   const [requirePantryMatch, setRequirePantryMatch] = useState(false);
+  const [pantryOnly, setPantryOnly] = useState(false);
+  const [pantryMissingMax, setPantryMissingMax] = useState(0);
   const ingredientOptions = useIngredientOptions();
   const [maxTime, setMaxTime] = useState("");
   const [difficulty, setDifficulty] = useState("");
@@ -154,6 +157,8 @@ export function FindPage() {
             include_ingredient_ids: includeIngredients,
             exclude_ingredient_ids: excludeIngredients,
             require_pantry_match: requirePantryMatch,
+            pantry_only: pantryOnly,
+            pantry_missing_max: pantryMissingMax,
             max_time_minutes: maxTime ? Number(maxTime) : null,
             difficulty: difficulty || null,
             cuisine: cuisine.trim() || null,
@@ -265,6 +270,11 @@ export function FindPage() {
                       <span className="recipe-card-top"><strong>{hit.recipe.title}</strong><span className="source-badge source-local">{hit.origin === "web" ? "Web" : hit.recipe_owner === "shared" ? "Thyme library" : "Your library"}</span><RatingBadge rating={marks.ratingOf(hit.recipe.recipe_id, hit.recipe_owner ?? "me")} /></span>
                       <span className="recipe-meta">{hit.recipe.total_time_minutes ? `${hit.recipe.total_time_minutes} min` : "Time varies"}{hit.recipe.cuisine ? ` · ${hit.recipe.cuisine}` : ""}</span>
                       <KeywordBadges keywords={hit.recipe.ingredient_keywords} />
+                      {hit.pantry_missing != null ? (
+                        <span className={`pantry-status ${hit.pantry_missing.length ? "is-missing" : "is-complete"}`}>
+                          {pantryStatus(hit.pantry_missing)}
+                        </span>
+                      ) : null}
                       {hit.pantry_matches?.length ? (
                         <span className="pantry-match-note">Uses your pantry: {hit.pantry_matches.join(", ")}</span>
                       ) : null}
@@ -306,10 +316,30 @@ export function FindPage() {
                   </label>
                   <Link to="/pantry" className="text-btn">Manage pantry →</Link>
                 </div>
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={pantryOnly && pantryItems.length > 0}
+                    onChange={(event) => setPantryOnly(event.target.checked)}
+                    disabled={busy || pantryItems.length === 0}
+                  />
+                  Only recipes I can make with my pantry
+                </label>
+                {pantryOnly && pantryItems.length > 0 ? (
+                  <label className="pantry-missing-row">
+                    Missing up to
+                    <select value={pantryMissingMax} onChange={(event) => setPantryMissingMax(Number(event.target.value))} disabled={busy}>
+                      <option value={0}>0 items</option>
+                      <option value={1}>1 item</option>
+                      <option value={2}>2 items</option>
+                    </select>
+                    <span className="field-hint">Salt, pepper, water, oil, butter, sugar, flour and optional ingredients never count.</span>
+                  </label>
+                ) : null}
                 <p className="panel-hint">
                   {pantryItems.length
                     ? `Using ${pantryItems.length} pantry item${pantryItems.length === 1 ? "" : "s"}: ${pantryItems.slice(0, 6).map((item) => item.name).join(", ")}${pantryItems.length > 6 ? "…" : ""}. Pantry matches also help rank results.`
-                    : "Your pantry is empty. Add ingredients on the Pantry page to use this filter."}
+                    : <>Your pantry is empty — nothing to match yet. <Link to="/pantry">Add what you have on the Pantry page</Link> to use these filters.</>}
                 </p>
               </div>
               <label>Must include<IngredientTypeahead options={ingredientOptions} selected={includeIngredients} onChange={setIncludeIngredients} placeholder="Find an ingredient…" disabled={busy} strictSelection valueMode="id" /></label>
