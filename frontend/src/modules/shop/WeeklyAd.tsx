@@ -236,7 +236,7 @@ export function LoadErrorMessage({
     <p className="ad-message" role="alert">
       {error.text}{" "}
       {error.store ? (
-        <Link to="/kroger-settings">Kroger Connection</Link>
+        <Link to="/kroger-settings">Kroger connection</Link>
       ) : (
         <button type="button" className="text-btn" onClick={onRetry}>
           Try again

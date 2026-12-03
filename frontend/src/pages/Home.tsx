@@ -46,8 +46,8 @@ export function Home() {
           <div className="public-steps">
             <article className="public-step">
               <span>01</span>
-              <h3>Find your next favorite</h3>
-              <p>Keep recipes you love and discover ideas that fit your tastes.</p>
+              <h3>Explore recipes</h3>
+              <p>Discover and search recipes, from your library and Thyme’s, and keep the ones you love.</p>
             </article>
             <article className="public-step">
               <span>02</span>

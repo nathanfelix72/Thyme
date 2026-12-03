@@ -45,7 +45,7 @@ const STEPS: StepDef[] = [
 ];
 
 const AREA_OPTIONS: { id: Area; label: string; hint: string }[] = [
-  { id: "find", label: "Find recipes", hint: "Search and filter your recipe library." },
+  { id: "find", label: "Explore recipes", hint: "Discover and search recipes, from your library and Thyme's." },
   { id: "plan", label: "Plan meals", hint: "See your week and schedule cooking." },
   { id: "shop", label: "Shop", hint: "Turn recipes into a grocery list." },
   { id: "budget", label: "Budget", hint: "Keep food spending in check." },

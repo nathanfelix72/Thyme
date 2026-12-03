@@ -180,7 +180,7 @@ export function AiSettings() {
   return (
     <section className="home">
       <SettingsTabs active="ai" />
-      <p className="eyebrow">Account · BYOK</p>
+      <p className="eyebrow">Account</p>
       <h1>AI settings</h1>
       <p className="lede">
         Keys are per Cognito account (encrypted at rest). Use Ollama locally or
@@ -202,8 +202,8 @@ export function AiSettings() {
             }
           >
             <option value="ollama">Ollama (local)</option>
-            <option value="openai">OpenAI (BYOK)</option>
-            <option value="anthropic">Anthropic (BYOK)</option>
+            <option value="openai">OpenAI (your API key)</option>
+            <option value="anthropic">Anthropic (your API key)</option>
           </select>
           <span className="field-hint">
             Used for Test chat and any task left on “Use default”.
@@ -235,8 +235,8 @@ export function AiSettings() {
               >
                 <option value="">Use default ({settings.provider})</option>
                 <option value="ollama">Ollama (local)</option>
-                <option value="openai">OpenAI (BYOK)</option>
-                <option value="anthropic">Anthropic (BYOK)</option>
+                <option value="openai">OpenAI (your API key)</option>
+                <option value="anthropic">Anthropic (your API key)</option>
               </select>
               <span className="field-hint">{hint}</span>
             </label>

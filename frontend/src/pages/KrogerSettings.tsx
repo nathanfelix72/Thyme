@@ -6,7 +6,7 @@ export function KrogerSettings() {
     <section className="home">
       <SettingsTabs active="kroger" />
       <p className="eyebrow">Account setup</p>
-      <h1>Kroger Connection</h1>
+      <h1>Kroger connection</h1>
       <p className="lede">
         Choose your Kroger-family store and connect your Kroger account. Recipe
         price checks and shopping both use this store.

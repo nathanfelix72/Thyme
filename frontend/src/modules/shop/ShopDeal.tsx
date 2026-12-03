@@ -193,7 +193,7 @@ export function ShopDeal({
           >
             {notice.text}{" "}
             {notice.connect ? (
-              <Link to="/kroger-settings">Kroger Connection</Link>
+              <Link to="/kroger-settings">Kroger connection</Link>
             ) : null}
           </p>
         ) : null}

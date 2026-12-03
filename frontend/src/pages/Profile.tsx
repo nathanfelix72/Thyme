@@ -52,7 +52,7 @@ function setupWaitingOnKrogerStep(): boolean {
 
 /**
  * Kroger sends sign-ins back to /profile (the URL registered with Kroger).
- * Hand them to the Kroger Connection tab, which finishes the link.
+ * Hand them to the Kroger connection tab, which finishes the link.
  */
 export function Profile() {
   const location = useLocation();

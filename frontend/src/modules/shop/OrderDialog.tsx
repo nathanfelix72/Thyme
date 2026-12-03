@@ -297,7 +297,7 @@ export function OrderDialog({ recipe, ingredients, servings, onClose }: Props) {
             {kroger.connected
               ? "Choose a preferred store"
               : "Connect your Kroger account"}{" "}
-            in your <Link to="/kroger-settings">Kroger Connection settings</Link> first.
+            in your <Link to="/kroger-settings">Kroger connection settings</Link> first.
           </p>
         ) : null}
 
