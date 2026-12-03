@@ -44,8 +44,6 @@ class PlanCost:
             # A whole shortlist, not one plan: more lookups, a few more at once.
             self.session.max_lookups = MAX_LOOKUPS
             self.session.workers = LOOKUP_WORKERS
-            if budget is None:
-                self.budget = self.session.weekly
         self.costs: dict[str, float | None] = {}  # recipe id -> one meal of it, for the household
 
     @property

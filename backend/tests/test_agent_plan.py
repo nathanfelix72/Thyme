@@ -17,11 +17,11 @@ def test_settings_become_the_agents_request():
     req = agent_plan.request_for("alice", s, "Something light", "America/Boise")
     assert req.start_date == date(2030, 3, 4)
     assert [(x.day, x.meal) for x in req.slots] == [(1, "dinner"), (2, "dinner"), (3, "dinner")]
-    assert req.priorities == ["cost_per_serving", "variety", "fridge", "use_up"]
+    assert req.priorities == ["cost_per_serving", "fridge", "use_up", "sale"]
     assert (req.servings, req.budget, req.strict_budget, req.max_minutes) == (3, 80, True, 45)
     assert [(f.day, f.recipe_id) for f in req.fixed] == [(2, "lasagna")]
     assert req.request == ("Something light On busy nights, I'd like quick recipes. "
-                           "No leftovers this week.")
+                           "No leftovers this week. Lots of variety.")
 
 
 def test_the_agents_plan_on_the_page(monkeypatch):

@@ -25,8 +25,9 @@ POLL_SECONDS = 0.5
 REQUEST_CHARS = 500  # MealPlanRequest.request's limit
 
 # The page's "Aim for" chips -> the agent's goals (calendar is always on).
-AIM_GOALS = {"budget": "cost_per_serving", "variety": "variety", "favorites": "favorites",
-             "quick": "quick"}
+AIM_GOALS = {"budget": "cost_per_serving"}  # a goal code counts; the rest are wishes the agent handles
+AIM_WORDS = {"variety": "Lots of variety.", "favorites": "Make some of my favorites.",
+             "quick": "Quick meals."}
 BUSY_WORDS = {
     "slow_make_ahead": "On busy nights, I'd like slow-cooker or make-ahead meals.",
     "leftovers": "On busy nights, I'd like leftovers.",
@@ -91,6 +92,7 @@ def request_for(user_id: str, settings: PlanSettings, words: str, timezone_name:
         said.append(BUSY_WORDS[settings.busy_style])
     if not settings.leftovers:
         said.append("No leftovers this week.")
+    said += [AIM_WORDS[a] for a in (settings.aims or []) if a in AIM_WORDS]
     if settings.aims and "saved" in settings.aims:
         said.append("Include a recipe I saved recently.")
     servings = settings.servings or get_store().get(user_id).default_servings or 2
@@ -198,7 +200,9 @@ def page_plan(user_id: str, debate, req, settings: PlanSettings, timezone_name: 
     if req.budget:
         plan["budget_cap"] = req.budget
     plan = busy_days.finalize(plan, user_id)
-    return budget_planning.attach(plan, user_id)
+    # Priced only when money mattered (a budget, or the planner priced it):
+    # Kroger lookups are slow, and a plain plan doesn't need them.
+    return budget_planning.attach(plan, user_id) if req.budget or debate.budget else plan
 
 
 def _skipped(debate, first: date) -> dict[str, str]:

@@ -882,8 +882,14 @@ MEASURES: dict[str, Callable[[_Scoring], _Measure]] = {
 }
 
 
-# The goals the planner can focus a plan on: the ones code measures.
-FOCUS = [p.id for p in PRIORITIES if p.id in MEASURES]
+# Goals that are taste or judgment, not counting: the planner agent handles
+# them itself (prefer/avoid), like any wish the person types. Code still
+# scores them for the Shop page's own priorities.
+JUDGMENT = {"favorites", "quick", "variety"}
+
+# The goals the planner can focus a plan on: the ones that need counting
+# across the whole week (amounts, packages, dollars, days), where code is exact.
+FOCUS = [p.id for p in PRIORITIES if p.id in MEASURES and p.id not in JUDGMENT]
 
 
 def _priority_label(pid: str) -> str:

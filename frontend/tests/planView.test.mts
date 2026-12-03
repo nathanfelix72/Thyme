@@ -33,6 +33,10 @@ test("the prompt: days, household and budget are read, the rest is left to the p
   assert.equal(p.budget, null);
   assert.equal(parsePrompt("Dinners for the week").weekdays?.length, 7);
   assert.equal(parsePrompt("Keep it under $120").budget, 120);
+  assert.equal(parsePrompt("Keep it under $120").minutes, null);
+  assert.equal(parsePrompt("Nothing over 30 minutes please").minutes, 30);
+  assert.equal(parsePrompt("20-minute dinners for 3").minutes, 20);
+  assert.equal(parsePrompt("20-minute dinners for 3").servings, 3);
   assert.deepEqual(parsePrompt("Friday to Monday").weekdays, [5, 6, 0, 1]);
   assert.deepEqual(parsePrompt("dinners on weekends").weekdays, [6, 0]);
   assert.equal(parsePrompt("something easy").weekdays, null);

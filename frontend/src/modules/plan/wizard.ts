@@ -17,16 +17,9 @@ export type Choices = {
   text: string;
 };
 
-export const STEPS = ["Days", "People & time", "Budget & goals", "Anything else"] as const;
-
-export const BUSY_STYLES: { id: BusyStyle; label: string; hint: string }[] = [
-  { id: "auto", label: "Let Thyme choose", hint: "Whatever fits the evening best" },
-  { id: "slow_make_ahead", label: "Slow cooker or make-ahead", hint: "Prep earlier, eat later" },
-  { id: "leftovers", label: "Leftovers", hint: "Cook extra the night before" },
-  { id: "quick", label: "Quick or no-cook", hint: "On the table in minutes" },
-];
-
-export const IDEAS = ["Something light on Friday", "No fish", "Use up the spinach", "Include something I saved"];
+/** Ideas for the one box: the planner reads goals, budget, people and time limits from the words. */
+export const IDEAS = ["Keep it under $60", "Quick meals on busy nights", "Use what's on sale", "Use up what's in my pantry",
+  "Leftovers for a busy night", "No fish", "Include something I saved"];
 
 export type Defaults = { household: number; weeklyBudget: number | null; spent: number; calendar: boolean };
 
@@ -37,30 +30,15 @@ export function defaultDates(days: WeekDay[]): string[] {
 
 export const hasMeal = (d: WeekDay): boolean => Boolean(d.events?.length || d.dinner);
 
-export function remainingBudget(defaults: Defaults): number | null {
-  return defaults.weeklyBudget ? Math.max(0, Math.round(defaults.weeklyBudget - defaults.spent)) : null;
-}
+/** Pricing every recipe at the store is the slowest part of planning, so it only happens when money is mentioned. */
+export const BUDGET_SLOWER = "Mentioning a budget or saving money makes planning slower: Thyme checks store prices for every recipe.";
 
-export function budgetHint(defaults: Defaults): string {
-  if (!defaults.weeklyBudget) return "No weekly budget saved. Leave this empty for no limit.";
-  const week = `${money(Math.round(defaults.weeklyBudget))} a week`;
-  return defaults.spent ? `${week}, ${money(Math.round(defaults.spent))} already planned` : week;
-}
-
+/** No budget by default (it slows planning); the saved one is suggested in the hint. */
 export function defaultChoices(days: WeekDay[], defaults: Defaults): Choices {
-  const left = remainingBudget(defaults);
   return {
     dates: defaultDates(days), making: {}, lunches: false, people: defaults.household, maxMinutes: null, busyStyle: "auto",
-    budget: left ? String(left) : "", aims: [...(defaults.calendar ? ["calendar" as const] : []), ...(defaults.weeklyBudget ? ["budget" as const] : [])], text: "",
+    budget: "", aims: defaults.calendar ? ["calendar"] : [], text: "",
   };
-}
-
-/** "Skip": the step goes back to the saved settings. */
-export function skipStep(step: number, choices: Choices, fresh: Choices): Choices {
-  if (step === 0) return { ...choices, dates: fresh.dates, making: {}, lunches: false };
-  if (step === 1) return { ...choices, people: fresh.people, maxMinutes: null, busyStyle: "auto" };
-  if (step === 2) return { ...choices, budget: fresh.budget, aims: fresh.aims };
-  return { ...choices, text: "" };
 }
 
 /** The settings and message for /api/calendar/chat. What was typed wins over the defaults. Nights that already
@@ -76,6 +54,7 @@ export function toRequest(choices: Choices, days: WeekDay[], recipeIds: Map<stri
   }
   dates = dates.filter((d) => !taken.has(d));
   const budget = typed.budget ?? (Number(choices.budget) > 0 ? Number(choices.budget) : null);
+  const maxMinutes = typed.minutes ?? choices.maxMinutes;
   const fixed = Object.entries(choices.making).flatMap(([date, title]) => {
     const id = recipeIds.get(title.trim().toLowerCase());
     return id && dates.includes(date) ? [{ date, recipe_id: id }] : [];
@@ -83,8 +62,9 @@ export function toRequest(choices: Choices, days: WeekDay[], recipeIds: Map<stri
   const settings: PlanSettings = {
     dates,
     servings: typed.servings ?? choices.people,
-    ...(budget ? { budget } : {}),
-    ...(choices.maxMinutes ? { max_minutes: choices.maxMinutes } : {}),
+    // A budget typed into the box is meant: code holds the plan to it.
+    ...(budget ? { budget, strict_budget: typed.budget !== null } : {}),
+    ...(maxMinutes ? { max_minutes: maxMinutes } : {}),
     busy_style: choices.busyStyle,
     lunches: choices.lunches,
     ...(fixed.length ? { fixed } : {}),
@@ -103,12 +83,13 @@ export function summaryLine(choices: Choices): string {
   const lunches = choices.lunches || /\blunch(?:es)?\b/i.test(choices.text);
   const people = typed.servings ?? choices.people;
   const budget = typed.budget ?? Number(choices.budget);
+  const minutes = typed.minutes ?? choices.maxMinutes;
   const parts = [
     remaining ? "dinners today through Sunday" : choices.dates.length ? `dinners ${choices.dates.map(weekdayShort).join(", ")}` : "no days chosen",
     ...(lunches ? ["lunches from leftovers"] : []),
     ...(/\bno time (?:to|for) cook/i.test(choices.text) ? ["no time to cook"] : []),
     `${people} ${people === 1 ? "person" : "people"}`,
-    ...(choices.maxMinutes ? [`up to ${choices.maxMinutes} min`] : []),
+    ...(minutes ? [`up to ${minutes} min`] : []),
     ...(budget > 0 ? [money(budget)] : []),
   ];
   return `Planning: ${parts.join(" · ")}`;

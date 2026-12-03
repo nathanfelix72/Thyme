@@ -229,7 +229,8 @@ def test_the_agent_plans_with_its_tools(app, monkeypatch):
 
     # The facts and the task open every turn; every tool call got a reply.
     first = fake.seen[0][0].content
-    assert "- variety: Variety (no repeated protein or cuisine)" in first[0]["text"]
+    assert "- pantry: Use ingredients I already have" in first[0]["text"]
+    assert "- variety:" not in first[0]["text"]  # judgment: the agent handles it with prefer/avoid
     assert "The focus starts as: variety, quick, pantry" in first[0]["text"]
     assert "r2 | Chicken Picatta" in first[0]["text"]
     # The agent goes first: no plan yet, just the job.
@@ -951,14 +952,17 @@ def test_plan_with_focus_changes_what_code_optimizes():
         "Use ingredients I already have"]
     assert "Shepherds Pie" not in {p.title for p in bench.plan}  # 90 minutes: not quick
 
-    out = bench.run("plan_with", {"focus": ["favorites", "quick"]})
-    assert bench.facts.priorities == ["favorites", "quick"]
+    # Favorites are a wish, not a goal code counts: the agent prefers them.
+    assert bench.run("plan_with", {"focus": ["favorites"]})["problems"][0].startswith(
+        "focus: favorites isn't a goal")
+    out = bench.run("plan_with", {"focus": ["pantry", "use_up"], "prefer": [pie]})
+    assert bench.facts.priorities == ["pantry", "use_up"]
     assert [(p["priority"], p["weight"]) for p in out["score"]["priorities"]] == [
-        ("Favorites I've rated highly", 3), ("Quick to make", 3)]
+        ("Use ingredients I already have", 3), ("Use up what I buy (whole packages)", 3)]
     assert "Shepherds Pie" in {p.title for p in bench.plan}
     # Later calls without a focus keep it.
     bench.run("plan_with", {"avoid": []})
-    assert bench.facts.priorities == ["favorites", "quick"]
+    assert bench.facts.priorities == ["pantry", "use_up"]
 
 
 def test_a_focus_must_be_a_goal_code_measures():

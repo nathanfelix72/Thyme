@@ -161,6 +161,9 @@ class _Facts:
         # Prices for this plan (set when planning starts; None in tests
         # and when the person has no store).
         self.pricing: PlanCost | None = None
+        # Whose store to price at, once prices are wanted (set when planning
+        # starts; None in tests).
+        self.price_for: str | None = None
         self.notes: list[str] = list(short.notes)
 
     def add(self, c: MealCandidate, meal: str) -> str:
@@ -300,11 +303,20 @@ def _too_long(c: MealCandidate, day: int, meal: str, facts: _Facts) -> int | Non
 # --- what it costs ---
 
 
+def _pricing(facts: _Facts) -> PlanCost | None:
+    """This plan's prices, started (in the background) the first time
+    they're wanted."""
+    if facts.pricing is None and facts.price_for is not None:
+        facts.pricing = PlanCost(facts.price_for, servings=facts.req.servings, budget=facts.req.budget)
+        facts.pricing.start([c for found in facts.short.candidates.values() for c in found])
+    return facts.pricing
+
+
 def _costs(facts: _Facts, *, wait: bool) -> None:
     """Give each candidate its cost (one meal for the household), so code
     can score "Lowest cost". With `wait`, first wait for the shortlist's
     prices to come in; without, use the ones already in."""
-    pricing = facts.pricing
+    pricing = _pricing(facts)
     if pricing is None or not pricing.available:
         return
     if wait and not pricing.wait():
@@ -820,7 +832,7 @@ class _Bench:
     def _price_plan(self, call: price_plan) -> dict[str, Any]:
         if not self.plan:
             return {"error": "There's no plan to price yet: call plan_with first."}
-        pricing = self.facts.pricing
+        pricing = _pricing(self.facts)
         if pricing is None or not pricing.available:
             return {"error": "Prices can't be looked up for this person (no store "
                     "chosen, or the store isn't reachable). Plan without them."}
@@ -936,7 +948,16 @@ def _rules() -> str:
         "Variety: code warns when the same main protein is eaten "
         f"{meal_plan.PROTEIN_STREAK} dinners in a row (leftovers count); change "
         "one unless the person asked for it.\n"
-        "Money:when the person mentions cost (cheap, save money, tight week, "
+        "Wishes that aren't goals (favorites, quick meals, variety, kid-friendly, "
+        "light, healthy, comfort food...): always act on them, never just plan "
+        "with the goals. Judge every candidate against the wish from its facts "
+        "(title, stars, minutes, ingredients), and if fewer fit than there are "
+        "meals to plan, call search_recipes for more. Then call plan_with with "
+        "the ones that fit in prefer (\"more of this\") and the ones that clearly "
+        "don't in avoid (\"none of this\"). Check the plan: if a meal still "
+        "doesn't fit the wish, change it. Say in the summary how each meal "
+        "meets the wish.\n"
+        "Money: when the person mentions cost (cheap, save money, tight week, "
         "a budget), put cost_per_serving in plan_with's focus. When there's a "
         "budget, call price_plan before finish, and if the plan is over it, "
         "make it cheaper or say so in the trade-offs. Only state a total or a "
@@ -971,8 +992,8 @@ def _prefix(facts: _Facts) -> str:
         f"The focus starts as: {start} (most important first; the first two "
         "count most). Set plan_with's focus from what the person asks for: "
         "\"use what's on sale\" puts sale first, \"use up my pantry\" puts "
-        "pantry or fridge first, \"make my favorites\" puts favorites first, "
-        "\"quick meals\" puts quick first. Keep the goals they didn't ask about "
+        "pantry or fridge first, \"keep it cheap\" puts cost_per_serving first. "
+        "Keep the goals they didn't ask about "
         "after theirs, and keep the starting focus when they don't say.\n\n"
         + (f"Perishables in their pantry now: {fridge}.\n\n" if fridge else "")
         + "The facts below were worked out from the recipes. Trust them and "
@@ -1667,10 +1688,12 @@ def _run(job: _Job, facts: _Facts, request: str) -> None:
         # Every plan fits the person's evenings, when the calendar can be read.
         _update(job, stage="Reading your calendar…")
         _calendar(job.user_id, facts)
-        # Prices for the shortlist, looked up in the background while the
-        # planner reads; needed for "Lowest cost", price_plan and the budget.
-        facts.pricing = PlanCost(job.user_id, servings=facts.req.servings, budget=facts.req.budget)
-        facts.pricing.start([c for found in facts.short.candidates.values() for c in found])
+        # Prices only when money matters: a budget, or cost as a goal. Kroger
+        # lookups are the slowest part of planning, so a plain plan has none;
+        # the planner turns them on if the person asks to save money.
+        facts.price_for = job.user_id
+        if facts.req.budget is not None or "cost_per_serving" in facts.priorities:
+            _pricing(facts)
         if request:
             job.set_steps([AgentStep(tool="request", text=f"You asked: {request}")])
         _update(job, steps=list(job.steps), stage="The planner is reading your week…")

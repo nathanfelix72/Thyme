@@ -112,6 +112,8 @@ export type ParsedPrompt = {
   meals: Meal[] | null;
   servings: number | null;
   budget: number | null;
+  /** "nothing over 30 minutes": the most time to cook a dinner. */
+  minutes: number | null;
 };
 
 const DAY_INDEX: Record<string, number> = {
@@ -165,11 +167,16 @@ export function parsePrompt(raw: string): ParsedPrompt {
   const money = text.match(/\$\s?(\d{1,5}(?:\.\d{1,2})?)/) ?? text.match(/\b(\d{2,5})\s*(?:dollars|bucks)\b/);
   const budget = money ? Number(money[1]) : null;
 
+  const limit = text.match(/\b(?:under|within|in|no more than|at most|max(?:imum)?|less than|nothing over|not over|up to)\s+(\d{1,3})\s*(?:minutes?|mins?)\b/)
+    ?? text.match(/\b(\d{1,3})[- ]?(?:minute|min)\s+(?:meals?|dinners?|recipes?)\b/);
+  const minutes = limit ? Number(limit[1]) : null;
+
   return {
     weekdays,
     meals: meals.length ? meals : null,
     servings: servings && servings >= 1 && servings <= 24 ? servings : null,
     budget: budget && budget > 0 ? budget : null,
+    minutes: minutes && minutes >= 5 && minutes <= 240 ? minutes : null,
   };
 }
 
@@ -209,6 +216,8 @@ export type PlanSettings = {
   dates: string[];
   servings?: number;
   budget?: number;
+  /** A budget the person typed: code holds the plan to it. */
+  strict_budget?: boolean;
   max_minutes?: number;
   leftovers?: boolean;
   /** Recipes the person is making on a given night. */
