@@ -78,8 +78,8 @@ def day_label(free_minutes: int | None, all_evening: bool) -> str:
     return "open" if free_minutes >= OPEN_MINUTES else "some" if free_minutes >= SOME_MINUTES else "busy"
 
 
-def confirmed_dinners(user_id: str, first: date, days: int, timezone_name: str) -> dict[date, str]:
-    """The Thyme dinners already on the calendar, by night. A prep step counts for the dinner it serves."""
+def confirmed_events(user_id: str, first: date, days: int, timezone_name: str) -> dict[date, list[dict[str, Any]]]:
+    """The Thyme events on the calendar, by the night they're for (a prep step counts for the dinner it serves)."""
     token = get_store().get(user_id).google_refresh_token
     if not token:
         return {}
@@ -88,13 +88,14 @@ def confirmed_dinners(user_id: str, first: date, days: int, timezone_name: str) 
         events = google_client.list_thyme_cooking_events(
             token, start=datetime.combine(first, time.min, tzinfo=zone),
             end=datetime.combine(first + timedelta(days=days), time.min, tzinfo=zone), include_prep=True)
-        found: dict[date, str] = {}
+        found: dict[date, list[dict[str, Any]]] = {}
         for event in events:
             served = event.get("serves_date")
             night = date.fromisoformat(served) if served else datetime.fromisoformat(event["start"]).astimezone(zone).date()
-            found.setdefault(night, event["meal_name"])
+            keys = ("event_id", "title", "meal_name", "recipe_id", "event_type", "start", "end", "batch", "serves_date")
+            found.setdefault(night, []).append({key: event.get(key) for key in keys})
         return found
-    except Exception as exc:  # noqa: BLE001 - the strip works without them
+    except Exception as exc:  # noqa: BLE001 - the week view works without them
         log.info("confirmed dinners not readable: %s", exc)
         return {}
 
@@ -102,17 +103,18 @@ def confirmed_dinners(user_id: str, first: date, days: int, timezone_name: str) 
 def week_overview(user_id: str, first: date, timezone_name: str) -> dict[str, Any]:
     ev = evenings(user_id, first, 7, timezone_name)
     today = datetime.now(ZoneInfo(timezone_name)).date()
-    dinners = confirmed_dinners(user_id, first, 7, timezone_name)
+    events = confirmed_events(user_id, first, 7, timezone_name)
+    dinners = {night: found[0]["meal_name"] for night, found in events.items()}
     days = []
     for i in range(7):
         d = first + timedelta(days=i)
         if d < today:
-            days.append({"date": d.isoformat(), "label": "past", "free_minutes": None, "dinner": dinners.get(d)})
+            days.append({"date": d.isoformat(), "label": "past", "free_minutes": None, "dinner": dinners.get(d), "events": events.get(d, [])})
             continue
         free = sum(w.duration_minutes for w in ev.windows.get(d, [])) if ev else None
         days.append({
             "date": d.isoformat(), "label": day_label(free, bool(ev and d in ev.all_evening)),
-            "free_minutes": free, "dinner": dinners.get(d), "longest_minutes": max((w.duration_minutes for w in ev.windows.get(d, [])), default=0) if ev else None,
+            "free_minutes": free, "dinner": dinners.get(d), "events": events.get(d, []), "longest_minutes": max((w.duration_minutes for w in ev.windows.get(d, [])), default=0) if ev else None,
         })
     settings = get_store().get(user_id)
     from app.modules.budget.store import get_budget_store

@@ -1,0 +1,46 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { buildCards, busySummary, countsLine, spentLine, weekTitle } from "../src/modules/plan/weekView.ts";
+import type { MealPlan, WeekDay } from "../src/modules/plan/planView.ts";
+
+const TZ = "America/Boise";
+const at = (d: string, t: string) => `${d}T${t}:00-07:00`;
+const ev = (d: string, from: string, to: string, name: string, over = {}) => ({ event_id: `${d}-${name}`, title: `Cook: ${name}`, meal_name: name, recipe_id: "r1", event_type: "cooking" as const, start: at(d, from), end: at(d, to), ...over });
+
+const days: WeekDay[] = [
+  { date: "2030-03-03", label: "past", free_minutes: null },
+  { date: "2030-03-04", label: "open", free_minutes: 90, events: [ev("2030-03-04", "17:00", "18:00", "Lasagna", { batch: "double" })] },
+  { date: "2030-03-05", label: "busy", free_minutes: 0, events: [] },
+  { date: "2030-03-06", label: "busy", free_minutes: 0, events: [ev("2030-03-06", "07:30", "07:45", "Chili", { event_type: "prep" })] },
+  { date: "2030-03-07", label: "eating_out", free_minutes: 0 },
+  { date: "2030-03-08", label: "open", free_minutes: 90 },
+  { date: "2030-03-09", label: "open", free_minutes: 90 },
+];
+const draft = {
+  timezone: TZ, buffer_minutes: 15, planned_meals: 1,
+  meals: [{ date: "2030-03-08", status: "proposed", meal_name: "Tacos", duration_minutes: 30, fixed: true }, { date: "2030-03-04", status: "already_scheduled" }],
+  lunches: [{ date: "2030-03-08", meal_name: "Leftover lasagna" }],
+} as MealPlan;
+const cards = buildCards({ start: "2030-03-03", days, plan: draft, added: new Set(), budget: null, today: "2030-03-04", timezone: TZ });
+
+test("cards show what's on the calendar, leftovers of a double batch, prep steps and the draft", () => {
+  assert.equal(cards.length, 7);
+  assert.ok(cards[0].past && cards[1].today);
+  assert.deepEqual([cards[1].dinner!.title, cards[1].dinner!.draft, cards[1].dinner!.note], ["Lasagna", false, "60 min · 5:00 pm"]);
+  assert.deepEqual(cards[2].dinner!.tags, ["Leftovers from Mon"]);
+  assert.deepEqual([cards[3].dinner!.note, cards[3].dinner!.tags], ["15 min prep", ["Prep 7:30 am ✓"]]);
+  assert.equal(cards[4].dinner, null);
+  assert.deepEqual([cards[5].dinner!.title, cards[5].dinner!.draft, cards[5].dinner!.tags], ["Tacos", true, ["Yours"]]);
+  assert.equal(cards[5].lunch!.title, "Leftover lasagna");
+  assert.equal(cards[6].dinner, null);
+});
+
+test("headings and the summary numbers", () => {
+  assert.equal(countsLine(cards), "4 dinners planned, 1 open");
+  assert.equal(busySummary(days), "Tuesday and Wednesday are busy");
+  assert.equal(weekTitle("2030-03-03", "2030-03-04"), "This week");
+  assert.equal(weekTitle("2030-03-10", "2030-03-04"), "Next week");
+  assert.equal(weekTitle("2030-03-17", "2030-03-04"), "Week of Mar 17");
+  assert.equal(spentLine(null), null);
+});

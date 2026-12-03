@@ -8,7 +8,8 @@ import { localDate } from "../budget/timeSaved";
 import type { TimeSavedStat } from "../budget/timeSaved";
 import { eventRequest, eventsFor, isPlanned, isPostable, leftoverActions } from "../calendar/busyDays";
 import { addEvents, noEventLine } from "./addEvents.ts";
-import { getWeek, listRecipes, sendChat, warmUp } from "./planApi";
+import { getBudgetWeek, getWeek, listRecipes, sendChat, warmUp } from "./planApi";
+import type { BudgetWeek } from "./weekView.ts";
 import type { PlanRecipe } from "./planApi";
 import { draftKey, draftWeeks, parseDraft, writeDraft } from "./planDraft.ts";
 import type { Draft, Run } from "./planDraft.ts";
@@ -113,6 +114,19 @@ export function usePlanFlow(weekStart: Date, showWeek: (start: Date) => void) {
     const weeks = draftWeeks(window.localStorage, userId, isoDate(new Date()), (k) => working.has(k));
     if (weeks.length && !weeks.includes(start)) showWeek(parseDate(weeks[0]));
   }, [userId, start, showWeek]);
+
+  // What's on the calendar this week, priced (the same figures as the Budget page).
+  const [priced, setPriced] = useState<{ start: string; week: BudgetWeek } | null>(null);
+  useEffect(() => {
+    let live = true;
+    void getBudgetWeek(start, timezone).then((r) => {
+      if (live && r.ok) setPriced({ start, week: r.body });
+    });
+    return () => {
+      live = false;
+    };
+  }, [start, timezone, refresh]);
+  const budgetWeek = priced?.start === start ? priced.week : null;
 
   const week = loaded?.week ?? null;
   const days = useMemo(() => (loaded?.start === start ? loaded.week.days : []), [loaded, start]);
@@ -327,6 +341,6 @@ export function usePlanFlow(weekStart: Date, showWeek: (start: Date) => void) {
     cells: shownCells, setCells, servings: shownServings, setServings, budget: shownBudget, setBudget,
     maxMinutes, setMaxMinutes, leftovers, setLeftovers, aims: shownAims, setAims, unpicked,
     run, failure, planning, adding, added, locked, scheduled, failedEvents, overGuard, setOverGuard, planned,
-    plan, revise, swap, cheaper, startOver, addToCalendar, draftCount, cleared,
+    plan, revise, swap, cheaper, startOver, addToCalendar, draftCount, cleared, budgetWeek,
   };
 }

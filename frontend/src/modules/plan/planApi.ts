@@ -3,6 +3,7 @@
 import { apiFetch } from "../../lib/api";
 import type { ImageSource } from "../rag/RecipeImage";
 import { planError } from "./planView.ts";
+import type { BudgetWeek } from "./weekView.ts";
 import type { ChatReply, ChatTurn, PlanSettings, WeekOverview } from "./planView.ts";
 
 export type Reply<T> = { ok: true; body: T } | { ok: false; text: string };
@@ -41,3 +42,6 @@ export function warmUp(): void {
   warmedAt = Date.now();
   void call("/api/plan/warmup", { method: "POST" });
 }
+
+export const getBudgetWeek = (start: string, timezone: string) =>
+  call<BudgetWeek>(`/api/budget/week?start=${encodeURIComponent(start)}&timezone_name=${encodeURIComponent(timezone)}`);

@@ -17,7 +17,7 @@
   --plan-out: #262c26;
   --plan-tile-ink: #e6efe4;
 }
-.plan-flow, .plan-full { max-width: 900px; margin: 1.1rem auto 0; display: grid; gap: 1rem; min-width: 0; }
+.plan-flow, .plan-full { max-width: 1100px; margin: 1.1rem auto 0; display: grid; gap: 1rem; min-width: 0; }
 .plan-page .plan-workspace-header { max-width: 900px; margin-inline: auto; }
 .plan-flow > * { min-width: 0; }
 

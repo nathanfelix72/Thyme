@@ -13,7 +13,18 @@ export type WeekDay = {
   date: string; label: DayLabel; free_minutes: number | null; longest_minutes?: number | null;
   /** The Thyme dinner already on the calendar that night. */
   dinner?: string | null;
+  /** The Thyme events for that night. */
+  events?: DayEvent[];
+  /** A lunch planned for that day (kept by Thyme; lunches aren't calendar events). */
+  lunch?: PlannedLunch | null;
 };
+
+export type DayEvent = {
+  event_id: string; title: string; meal_name: string; recipe_id?: string | null; event_type: "cooking" | "prep";
+  start: string; end: string; batch?: "double" | null; serves_date?: string | null;
+};
+
+export type PlannedLunch = { date: string; meal_name: string; recipe_id?: string | null; leftovers_of?: string | null };
 
 export type WeekOverview = {
   calendar_connected: boolean;
@@ -307,6 +318,7 @@ export type MealPlan = {
   servings?: number;
   busy_days?: number;
   saved_requested?: boolean;
+  lunches?: PlannedLunch[];
   leftover_offers?: LeftoverOffer[];
 };
 

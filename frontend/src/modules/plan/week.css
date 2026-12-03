@@ -1,0 +1,51 @@
+/* The Plan page's week view. Colors come from plan.css (.plan-page), so light and dark both work. */
+.week-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; flex-wrap: wrap; }
+.week-head .eyebrow { margin: 0; }
+.week-head__title { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.week-head__title h1 { margin: 0; }
+.week-head__title button { width: 2.2rem; height: 2.2rem; border: 1px solid var(--plan-line); border-radius: 999px; background: var(--plan-card); color: var(--ink); font-size: 1.3rem; line-height: 1; cursor: pointer; }
+.week-head__title button:disabled { opacity: .5; cursor: default; }
+.week-head__sub { margin: .3rem 0 0; color: var(--muted); }
+.week-head__actions { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.plan-btn--big { padding: .85rem 1.7rem; font-size: 1.05rem; }
+
+.week-summary { background: var(--plan-card); border: 1px solid var(--plan-line); border-radius: 16px; padding: .8rem 1.1rem; display: grid; gap: .8rem; grid-template-columns: minmax(0, 1fr); }
+.week-summary__row { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1.4rem; font-size: .92rem; }
+.week-summary__links { display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; margin-left: auto; }
+
+.day-cards { list-style: none; margin: 0; padding: 0 0 .4rem; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(6.9rem, 1fr); gap: .6rem; overflow-x: auto; scroll-snap-type: x proximity; }
+.day-card { scroll-snap-align: start; display: flex; flex-direction: column; gap: .45rem; min-width: 0; min-height: 15rem; padding: .55rem; border: 1px solid var(--plan-line); border-radius: 14px; background: var(--plan-card); }
+.day-card.is-today { border: 2px solid var(--leaf); }
+.day-card.is-draft { border: 2px dashed var(--leaf); }
+.day-card.is-past { opacity: .55; }
+.day-card__date { margin: 0; display: flex; justify-content: space-between; align-items: center; gap: .3rem; font-size: .85rem; }
+.day-card__date strong { font-size: 1.15rem; }
+.day-card__today { font-size: .72rem; font-weight: 800; color: var(--leaf-deep); text-transform: uppercase; }
+.day-pill { align-self: flex-start; padding: .08rem .55rem; border-radius: 999px; font-size: .72rem; font-weight: 700; background: var(--plan-out); color: var(--plan-tile-ink); }
+.day-pill.is-open { background: var(--plan-open); }
+.day-pill.is-some { background: var(--plan-some); }
+.day-pill.is-busy { background: var(--plan-busy); }
+.day-meal { display: grid; gap: .35rem; min-width: 0; }
+.day-meal__open { display: grid; gap: .3rem; justify-items: start; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; min-width: 0; }
+button.day-meal__open { cursor: pointer; }
+.day-meal__pic { width: 100%; max-width: 5.5rem; aspect-ratio: 1; display: block; }
+.day-meal__pic .recipe-image { width: 100%; height: 100%; aspect-ratio: 1; border-radius: 12px; }
+.day-meal__open strong { font-size: .88rem; line-height: 1.25; overflow-wrap: anywhere; }
+.day-meal__meta { font-size: .76rem; color: var(--muted); }
+.day-meal__tags { display: flex; flex-wrap: wrap; gap: .25rem; }
+.day-card__none { margin: 0; flex: 1; display: grid; place-content: center; gap: .3rem; text-align: center; border: 1px dashed var(--plan-line); border-radius: 12px; color: var(--muted); font-size: .8rem; min-height: 5rem; }
+.day-card__none span { font-weight: 700; }
+.day-card__lunch { margin: auto 0 0; padding: .3rem .45rem; border-radius: 8px; background: var(--plan-some); color: var(--plan-tile-ink); font-size: .76rem; font-weight: 600; overflow-wrap: anywhere; }
+.day-card__lunch.is-draft { border: 1px dashed var(--leaf); }
+
+.week-empty { display: grid; justify-items: center; gap: .6rem; text-align: center; padding: 1.6rem 1.2rem; background: var(--plan-card); border: 1px solid var(--plan-line); border-radius: 18px; }
+.week-empty__art { width: 5.5rem; height: 5.5rem; display: block; }
+.week-empty__art .recipe-image { width: 100%; height: 100%; aspect-ratio: 1; border-radius: 50%; }
+.week-empty h2 { margin: 0; }
+.week-empty p { margin: 0; max-width: 28rem; color: var(--muted); }
+
+.plan-flow--wide, .plan-page .plan-workspace-header { max-width: 1100px; }
+@media (max-width: 640px) {
+  .day-cards { grid-auto-columns: 10.5rem; }
+  .week-summary__links { margin-left: 0; }
+}

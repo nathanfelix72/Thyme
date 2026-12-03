@@ -9,7 +9,12 @@ import { eventsFor, isPostable } from "./busyDays";
 import { PlanThread } from "../plan/PlanThread";
 import { ClearPlans } from "../plan/ClearPlans";
 import { PromptBox } from "../plan/PromptBox";
-import { WeekStrip } from "../plan/WeekStrip";
+import { DayCards, EmptyWeek, SummaryBar, WeekHeader } from "../plan/WeekCards";
+import { buildCards, hasPlanned } from "../plan/weekView.ts";
+import { isoDate } from "../plan/planView.ts";
+import { ownerOf } from "../rag/savedView";
+import { RecipeDrawer } from "../rag/RecipeDrawer";
+import type { Recipe } from "../rag/types";
 import { usePlanFlow } from "../plan/usePlanFlow";
 import "./plan-workspace.css";
 import "../plan/plan.css";
@@ -245,6 +250,8 @@ export function CalendarPage() {
   const [weekStart, setWeekStart] = useState(() => sundayOf(new Date()));
   const flow = usePlanFlow(weekStart, setWeekStart);
   const [showFull, setShowFull] = useState(false);
+  const [planOpen, setPlanOpen] = useState(false);
+  const [opened, setOpened] = useState<Recipe | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -569,13 +576,25 @@ export function CalendarPage() {
     </details>
   );
 
+  const today = isoDate(new Date());
+  const cards = buildCards({ start: flow.start, days: flow.days, plan: flow.run?.plan ?? null, added: flow.scheduled, budget: flow.budgetWeek, today, timezone: flow.timezone });
+  const empty = flow.days.length > 0 && !hasPlanned(cards) && !flow.run && !planOpen;
+  const planButton = (
+    <button type="button" className="plan-btn plan-btn--big" disabled={flow.planning || flow.adding} onClick={() => setPlanOpen(true)}>
+      Plan my week
+    </button>
+  );
+
+  async function openRecipe(recipeId: string) {
+    const path = ownerOf(recipeId) === "shared" ? `/api/recipes/shared/${encodeURIComponent(recipeId)}` : `/api/recipes/${encodeURIComponent(recipeId)}`;
+    const res = await apiFetch(path);
+    if (res.ok) setOpened((await res.json()) as Recipe);
+    else setError("That recipe isn't in your library any more.");
+  }
+
   return (
-    <AuthGate eyebrow="02 · Plan" title="Plan">
+    <AuthGate eyebrow="Plan" title="This week">
       <section className="page-panel plan-page">
-        <header className="plan-workspace-header">
-          <div><p className="eyebrow">02 · Plan</p><h1>Plan</h1>
-            <p className="lede">Tell Thyme what the week should look like. It plans around your calendar and budget.</p></div>
-        </header>
 
         {setupVisible && (
           <GoogleSetupGuide
@@ -600,33 +619,17 @@ export function CalendarPage() {
         {message && <p className="settings-status">{message}</p>}
         {error && <p className="inline-notice">{error}</p>}
 
-        <div className="plan-flow">
-          <WeekStrip
+        <div className="plan-flow plan-flow--wide">
+          <WeekHeader
             start={flow.start}
+            today={today}
             days={flow.days}
-            connected={connected}
-            planned={flow.planned}
-            busy={flow.planning}
+            busy={flow.planning || flow.adding}
             onPrev={() => setWeekStart((d) => addDays(d, -7))}
             onNext={() => setWeekStart((d) => addDays(d, 7))}
-            onToday={() => setWeekStart(sundayOf(new Date()))}
-            settings={settingsMenu}
-            onHelp={() => {
-              setShowSetup(true);
-              window.setTimeout(() => document.getElementById("google-setup")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
-            }}
+            actions={<>{settingsMenu}{planButton}</>}
           />
-          {flow.run ? <PlanThread flow={flow} /> : <PromptBox flow={flow} />}
-        </div>
-
-        <div className="plan-full">
-          {connected ? (
-            <ClearPlans timezone={flow.timezone} drafts={flow.draftCount} disabled={flow.planning || flow.adding}
-              onCleared={() => { flow.cleared(); void load(); }} />
-          ) : null}
-          <button type="button" className="plan-link" aria-expanded={showFull} aria-controls="plan-full-calendar" onClick={() => setShowFull(!showFull)}>
-            Show full calendar <span aria-hidden="true">{showFull ? "▴" : "▾"}</span>
-          </button>
+          <SummaryBar cards={cards} budget={flow.budgetWeek} week={flow.start} showFull={showFull} onToggleFull={() => setShowFull(!showFull)}>
           {showFull ? (
           <section id="plan-full-calendar" className="plan-calendar-pane" aria-label="Weekly calendar">
         <div className="plan-toolbar">
@@ -764,7 +767,25 @@ export function CalendarPage() {
             <div className="plan-preview-key"><span><i className="key-proposed" /> Proposed meals</span><span><i className="key-cooking" /> Scheduled cooking</span><span>Other events use calendar colors</span></div>
           </section>
           ) : null}
+          </SummaryBar>
+          {empty ? <EmptyWeek actions={planButton} /> : null}
+          <DayCards cards={cards} recipes={flow.recipes} onOpen={(id) => void openRecipe(id)} />
+          {flow.run ? <PlanThread flow={flow} /> : planOpen ? <PromptBox flow={flow} /> : null}
+          {connected ? (
+            <ClearPlans timezone={flow.timezone} drafts={flow.draftCount} disabled={flow.planning || flow.adding}
+              onCleared={() => { flow.cleared(); void load(); }} />
+          ) : null}
+          {!connected ? (
+            <p className="plan-quiet">
+              <button type="button" className="plan-link" onClick={() => {
+                setShowSetup(true);
+                window.setTimeout(() => document.getElementById("google-setup")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+              }}>Connect your calendar to plan around busy nights</button>
+            </p>
+          ) : null}
         </div>
+        <RecipeDrawer recipe={opened} onClose={() => setOpened(null)} marksEnabled marksOwner={opened ? ownerOf(opened.recipe_id) : "me"}
+          readOnly={opened ? ownerOf(opened.recipe_id) === "shared" : false} onUpdated={setOpened} />
       </section>
     </AuthGate>
   );
