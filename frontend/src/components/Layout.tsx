@@ -12,9 +12,9 @@ import { CART_CHANGED_EVENT } from "../modules/cart/cartEvents";
 const STORAGE_KEY = "thyme-sidebar-collapsed";
 
 const mainLinks: { to: string; label: string; icon: NavIconName }[] = [
+  { to: "/plan", label: "Plan", icon: "plan" },
   { to: "/explore", label: "Explore", icon: "explore" },
   { to: "/library", label: "Library", icon: "library" },
-  { to: "/plan", label: "Plan", icon: "plan" },
   { to: "/shop", label: "Shop", icon: "shop" },
   { to: "/cart", label: "Cart", icon: "cart" },
   { to: "/pantry", label: "My pantry", icon: "pantry" },
