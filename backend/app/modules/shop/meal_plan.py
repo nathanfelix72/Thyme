@@ -50,7 +50,7 @@ PRIORITIES: list[Priority] = [
         ("use_up", "Use up what I buy (whole packages)", "Money", True),
         ("share", "Share ingredients across meals", "Money", True),
         ("avoid_specialty", "Avoid single-use specialty items", "Money", True),
-        ("cost_per_serving", "Lowest cost per serving", "Money", False),
+        ("cost_per_serving", "Lowest cost", "Money", True),
         ("quick", "Quick to make", "Time", True),
         # Coming soon: to be merged with the calendar agent.
         ("calendar", "Fits my calendar", "Time", False),
@@ -663,6 +663,18 @@ def _favorites(s: _Scoring) -> _Measure:
     return 100 * sum(value(c) for c in s.cooked) / best, f"{loved} rated 4+ stars"
 
 
+def _cost(s: _Scoring) -> _Measure:
+    """What the cooked recipes cost, against the cheapest ones that could
+    have been cooked instead."""
+    known = sorted(c.cost for c in s.pool if c.cost is not None)
+    spent = [c.cost for c in s.cooked if c.cost is not None]
+    if not known or not spent:
+        return None, "prices aren't in yet"
+    low, total = sum(known[: len(spent)]), sum(spent)
+    detail = f"about ${total / len(spent):.2f} a meal"
+    return (100.0 if total <= 0 else 100 * low / total), detail
+
+
 def _ratings(user_id: str) -> dict[str, int | None]:
     """The person's star ratings by recipe id; none if they can't be read."""
     from app.modules.recipes import marks
@@ -809,6 +821,7 @@ def _variety(s: _Scoring) -> _Measure:
 MEASURES: dict[str, Callable[[_Scoring], _Measure]] = {
     "sale": _sale,
     "favorites": _favorites,
+    "cost_per_serving": _cost,
     "quick": _quick,
     "fridge": _fridge,
     "pantry": _pantry,

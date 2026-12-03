@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -293,6 +293,10 @@ class MealPlanRequest(BaseModel):
     fixed: list[FixedMeal] = Field(default_factory=list, max_length=42)
     # "Anything else this week?": matching recipes join the shortlist.
     request: str = Field(default="", max_length=500)
+    # What these meals may cost (None: the person's weekly budget, if any).
+    # Strict: code refuses a plan over it.
+    budget: float | None = Field(default=None, gt=0, lt=100000, allow_inf_nan=False)
+    strict_budget: bool = False
 
     @model_validator(mode="after")
     def _count_slots(self) -> "MealPlanRequest":
@@ -324,6 +328,9 @@ class MealCandidate(BaseModel):
     fridge: list[str] = Field(default_factory=list)  # of those, the perishable ones
     sale_savings: float | None = None  # None: the ad isn't matched yet
     rating: int | None = None  # the person's stars, 1-5 (unrated: None)
+    # One meal of it for the household at the person's store (shop/plan_cost.py);
+    # None until priced, or when it can't be.
+    cost: float | None = None
     # Its ingredients on sale: (ingredient, the ad item, dollars saved or None).
     sale_items: list[tuple[str, str, float | None]] = Field(default_factory=list)
     perishables: list[str] = Field(default_factory=list)
@@ -469,3 +476,6 @@ class MealDebate(BaseModel):
     groceries: list[GroceryItem] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
     cost: float = 0.0  # dollars, estimated from the tokens used
+    # The plan priced at the person's store (budget/planning.py's estimate,
+    # without its grocery list); None when prices can't be looked up.
+    budget: dict[str, Any] | None = None

@@ -20,10 +20,14 @@ if str(BACKEND_ROOT) not in sys.path:
 @pytest.fixture(autouse=True)
 def _no_kept_google_tokens():
     """Google tokens and calendar ids are kept between reads; not between tests."""
+    from app.modules.budget import pricing
     from app.modules.calendar import google_client
 
     google_client.forget_cached()
+    saved = pricing._persist
+    pricing._persist = False  # Kroger prices stay in memory: never the real saved ones
     yield
+    pricing._persist = saved
     google_client.forget_cached()
 
 

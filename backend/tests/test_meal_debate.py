@@ -479,7 +479,8 @@ def test_claude_caches_the_whole_conversation(monkeypatch):
     monkeypatch.setattr(meal_debate, "_planner_model", lambda _uid: (claude, name))
     meal_debate._graph(meal_debate._Job("alice", meal_debate.MealDebate(debate_id="x"),
                                         _facts()))
-    assert built["tools"] == ["plan_with", "search_recipes", "set_plan", "recipe_details", "finish"]
+    assert built["tools"] == ["plan_with", "search_recipes", "set_plan", "recipe_details",
+                              "price_plan", "finish"]
     assert any(isinstance(m, AnthropicPromptCachingMiddleware) for m in built["middleware"])
 
 
@@ -989,3 +990,88 @@ def test_the_favorites_goal_counts_stars():
     # Nothing rated: not measured, so it doesn't count in the total.
     unrated = MealShortlist(slots={"dinner": 2}, candidates={"dinner": [c("a", None), c("b", None)]})
     assert score_plan(plan("a", "b"), unrated, ["favorites"]).priorities[0].score is None
+
+
+# --- what it costs ---
+
+
+class _FakePricing:
+    """PlanCost without Kroger: each recipe's cost by title."""
+
+    available = True
+
+    def __init__(self, facts, costs, budget=None):
+        self.budget = budget
+        by_title = {c.title: c.recipe_id for c in facts.ids.values()}
+        self.costs = {by_title[t]: v for t, v in costs.items()}
+
+    def wait(self, seconds=0):
+        return True
+
+    def recipe_cost(self, rid):
+        return self.costs.get(rid)
+
+    def plan_cost(self, plan, labels):
+        total = round(sum(self.costs.get(p.recipe_id, 0) for p in plan
+                          if p.leftovers_from_day is None), 2)
+        over = round(total - self.budget, 2) if self.budget and total > self.budget else None
+        return {"status": "ok", "estimated_total": total, "budget": self.budget,
+                "over_by": over, "remaining": None if over else (self.budget or 0) - total,
+                "store_name": "Smith's", "unpriced": [],
+                "meals": [{"meal_name": f"{labels[(p.day, p.meal)]}: {p.title}",
+                           "cost": self.costs.get(p.recipe_id), "marginal_cost": None}
+                          for p in plan]}
+
+
+def _priced_bench(costs, budget=None, strict=False, priorities=("quick", "variety", "pantry")):
+    bench = _bench(priorities=priorities, meals={"dinner": 2})
+    bench.facts.req = bench.facts.req.model_copy(update={"strict_budget": strict, "budget": budget})
+    bench.facts.pricing = _FakePricing(bench.facts, costs, budget)
+    return bench
+
+
+def test_focusing_on_cost_cooks_the_cheapest_meals():
+    bench = _priced_bench({"Taco Soup": 9.0, "Shepherds Pie": 4.0, "Chicken Picatta": 20.0})
+    out = bench.run("plan_with", {"focus": ["cost_per_serving"]})
+    assert {p.title for p in bench.plan} == {"Taco Soup", "Shepherds Pie"}
+    [goal] = out["score"]["priorities"]
+    assert (goal["priority"], goal["score"], goal["measure"]) == (
+        "Lowest cost", 100.0, "about $6.50 a meal")
+
+
+def test_price_plan_reports_the_total_and_each_meal():
+    bench = _priced_bench({"Taco Soup": 9.0, "Shepherds Pie": 4.0, "Chicken Picatta": 20.0},
+                          budget=20.0)
+    assert bench.run("price_plan", {})["error"].startswith("There's no plan to price yet")
+    bench.run("plan_with", {"focus": ["cost_per_serving"]})
+    out = bench.run("price_plan", {})
+    assert out["cost"] == "About $13.00 at Smith's, $7.00 under the $20.00 budget."
+    assert out["meals"] == ["Day 1 dinner: Shepherds Pie: $4.00", "Day 2 dinner: Taco Soup: $9.00"] or \
+        out["meals"] == ["Day 1 dinner: Taco Soup: $9.00", "Day 2 dinner: Shepherds Pie: $4.00"]
+    assert "Budget for these meals: $20.00 (a guide" in bench.facts.text()
+
+
+def test_a_strict_budget_refuses_a_plan_over_it_until_cost_comes_first():
+    bench = _priced_bench({"Taco Soup": 9.0, "Shepherds Pie": 4.0, "Chicken Picatta": 20.0},
+                          budget=10.0, strict=True, priorities=("quick",))
+    bench.run("plan_with", {})  # quickest: Taco Soup (40) and Chicken Picatta (45) = $29
+    out = bench.run("finish", {"summary": "Done."})
+    assert not out["finished"]
+    assert out["problems"][0].startswith("The plan costs about $29.00, $19.00 over the "
+                                         "person's strict $10.00 budget.")
+    # The cheapest plan it can make ($13) is still over: submitted, with a note.
+    bench.run("plan_with", {"focus": ["cost_per_serving"]})
+    assert bench.run("finish", {"summary": "Cheapest week."}) == {"finished": True}
+    from app.modules.shop.meal_debate import _final_cost
+
+    priced = _final_cost(bench.facts, bench.plan)
+    assert priced["over_by"] == 3.0 and "grocery" not in priced
+    assert bench.facts.notes[-1] == ("This plan is about $3.00 over the $10.00 budget, and it's "
+                                     "the cheapest one the planner could make.")
+
+
+def test_without_a_store_there_are_no_prices():
+    bench = _bench()
+    bench.run("plan_with", {})
+    assert bench.run("price_plan", {})["error"].startswith("Prices can't be looked up")
+    assert bench.run("finish", {"summary": "Done."}) == {"finished": True}
