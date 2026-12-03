@@ -9,6 +9,7 @@ perishables), so no model has to guess them.
 
 from __future__ import annotations
 
+import logging
 import math
 import random
 import re
@@ -33,6 +34,8 @@ from app.modules.shop.schemas import (
 
 MEAL_TYPES = ("breakfast", "lunch", "dinner", "side", "dessert", "snack")
 PLANNED_MEALS = ("breakfast", "lunch", "dinner")
+logger = logging.getLogger(__name__)
+
 SHORTLIST = 30  # recipes per meal, at most
 QUICK_LUNCH = 30  # minutes: a dinner this quick is a lunch too
 
@@ -194,6 +197,7 @@ def _perishables(keys: list[str]) -> list[str]:
 # Picks per priority, by its place in the person's order; then random ones.
 NOMINATIONS = (10, 10, 6, 4)
 RANDOM_PICKS = 5
+REQUEST_PICKS = 5  # recipes per meal picked for the person's request, at most
 
 # How each priority scores a recipe (higher is better). None: the recipe
 # doesn't show the priority at all, so it isn't nominated for it.
@@ -237,19 +241,20 @@ def _ranked(found: list[MealCandidate], pid: str, rng: random.Random) -> list[Me
 
 
 def nominate(
-    found: list[MealCandidate], priorities: list[str], rng: random.Random
+    found: list[MealCandidate], priorities: list[str], rng: random.Random,
+    limit: int = SHORTLIST,
 ) -> list[MealCandidate]:
-    """Up to SHORTLIST recipes: the person's first priority picks the most,
+    """Up to `limit` recipes: the person's first priority picks the most,
     then the second and third, then a few at random for variety. Each pick
     says which priority picked it."""
-    if len(found) <= SHORTLIST:
+    if len(found) <= limit:
         return sorted(found, key=lambda c: c.title.casefold())
     chosen: dict[str, MealCandidate] = {}
     spare = 0  # picks a priority couldn't use, passed on to the random ones
     for pid, quota in zip(priorities, NOMINATIONS):
         taken = 0
         for c in _ranked(found, pid, rng):
-            if taken == quota:
+            if taken == quota or len(chosen) == limit:
                 break
             if c.recipe_id not in chosen:
                 chosen[c.recipe_id] = c.model_copy(update={"picked_for": pid})
@@ -257,9 +262,58 @@ def nominate(
         spare += quota - taken
     spare += sum(NOMINATIONS[len(priorities):])
     rest = [c for c in found if c.recipe_id not in chosen]
-    for c in rng.sample(rest, min(len(rest), RANDOM_PICKS + spare, SHORTLIST - len(chosen))):
+    for c in rng.sample(rest, min(len(rest), RANDOM_PICKS + spare, limit - len(chosen))):
         chosen[c.recipe_id] = c.model_copy(update={"picked_for": "random"})
     return list(chosen.values())
+
+
+# Words that say nothing about a recipe, left out of plain word matches.
+_STOP = frozenset("""
+    the and for with that this these those can could would should will are was
+    were our ours we us you your yours they them their its has have had not but
+    all any some something things thing stuff make made like want need when
+    where what which who from into than then there here also only just very
+    more most much many well easy good meal meals week weeks day days night
+    nights please lot lots maybe each every
+""".split())
+
+
+def _stems(word: str) -> set[str]:
+    """A word and its singular, roughly: "potatoes" also finds "potato"."""
+    out = {word}
+    if word.endswith("es") and len(word) > 4:
+        out.add(word[:-2])
+    if word.endswith("s") and len(word) > 3:
+        out.add(word[:-1])
+    return out
+
+
+def search_pool(user_id: str, query: str, pool: dict[str, list[MealCandidate]],
+                fits: set[str] | None = None) -> list[str]:
+    """Recipe ids from `pool` (only those in `fits`, if given) that match
+    `query`, best first: the library's semantic search, then plain word
+    matches on titles and ingredients."""
+    by_id = {c.recipe_id: c for found in pool.values() for c in found}
+    fits = set(by_id) if fits is None else fits & set(by_id)
+    out: list[str] = []
+    try:
+        from app.modules.rag.schemas import SearchRequest
+        from app.modules.rag.service import search
+
+        hits = search(user_id, SearchRequest(query=query, limit=20)).results
+        out = [h.recipe.recipe_id for h in hits if h.recipe.recipe_id in fits]
+    except Exception:
+        logger.info("library search failed; using word matches", exc_info=True)
+    words = [w for w in re.findall(r"[a-z]+", query.casefold())
+             if len(w) > 2 and w not in _STOP]
+    scored = []
+    for rid in fits - set(out):
+        c = by_id[rid]
+        text = " ".join([c.title, *c.ingredients, c.cuisine or ""]).casefold()
+        hits = sum(1 for w in words if any(s in text for s in _stems(w)))
+        if hits:
+            scored.append((-hits, c.title, rid))
+    return list(dict.fromkeys(out)) + [rid for *_, rid in sorted(scored)]
 
 
 def shortlist(
@@ -352,10 +406,19 @@ def shortlist(
     # and "use up" priorities can nominate by them.
     _count_shared(out.candidates)
     out.pool = {meal: list(found) for meal, found in out.candidates.items()}
+    # The person's own words pick a few first: recipes matching what they
+    # asked for, so the planner starts with them in view.
+    ranked = search_pool(user_id, req.request, out.pool) if req.request.strip() else []
     for meal, found in out.candidates.items():
-        # The person's priorities pick which recipes the planner sees; the
-        # cap keeps its input (and cost) small.
-        out.candidates[meal] = nominate(found, req.priorities, rng or random.Random())
+        fit = {c.recipe_id: c for c in found}
+        asked = [fit[rid].model_copy(update={"picked_for": "request"})
+                 for rid in ranked if rid in fit][:REQUEST_PICKS]
+        taken = {c.recipe_id for c in asked}
+        # The person's priorities pick the rest; the cap keeps the
+        # planner's input (and cost) small.
+        out.candidates[meal] = asked + nominate(
+            [c for c in found if c.recipe_id not in taken], req.priorities,
+            rng or random.Random(), limit=SHORTLIST - len(asked))
     for f in req.fixed:
         found = out.candidates.setdefault(f.meal, [])
         found[:] = [c for c in found if c.recipe_id != f.recipe_id]

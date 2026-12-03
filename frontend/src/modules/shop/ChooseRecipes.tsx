@@ -213,6 +213,8 @@ export function ChooseRecipes() {
     start_date: start,
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     fixed: making.filter((f) => f.recipe_id),
+    // Recipes matching it join the ones the planner starts from.
+    request: request.trim(),
   };
 
   // While the debate runs, ask how it's going.
@@ -501,6 +503,8 @@ export function ChooseRecipes() {
                       <span className="choose-chips">
                         {c.picked_for === "random" ? (
                           <span className="choose-chip--pick">random pick</span>
+                        ) : c.picked_for === "request" ? (
+                          <span className="choose-chip--pick">picked for your request</span>
                         ) : c.picked_for === "fixed" ? (
                           <span className="choose-chip--pick">you're making it</span>
                         ) : c.picked_for !== "fits" ? (

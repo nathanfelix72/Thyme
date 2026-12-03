@@ -23,7 +23,6 @@ buy, so no model does arithmetic.
 from __future__ import annotations
 
 import json
-import re
 from collections import Counter
 import logging
 import math
@@ -186,6 +185,8 @@ def _candidate_line(c: MealCandidate) -> str:
     ]
     if c.cuisine:
         parts.append(c.cuisine)
+    if c.picked_for == "request":
+        parts.append("matches the person's request")
     if c.sale_savings:
         parts.append(f"sale saves ${c.sale_savings:.2f}")
     if c.pantry:
@@ -663,27 +664,7 @@ SEARCH_HITS = 6  # recipes one search returns, at most
 def _search_library(facts: _Facts, query: str, fits: set[str]) -> list[str]:
     """Recipe ids in `fits` that match `query`, best first: the library's
     semantic search, then plain word matches on titles and ingredients."""
-    out: list[str] = []
-    try:
-        from app.modules.rag.schemas import SearchRequest
-        from app.modules.rag.service import search
-
-        hits = search(facts.user_id, SearchRequest(query=query, limit=20)).results
-        out = [h.recipe.recipe_id for h in hits if h.recipe.recipe_id in fits]
-    except Exception:
-        logger.info("library search failed; using word matches", exc_info=True)
-    words = [w for w in re.findall(r"[a-z]+", query.casefold()) if len(w) > 2]
-    scored = []
-    for rid in fits - set(out):
-        c = next((x for found in facts.short.pool.values() for x in found
-                  if x.recipe_id == rid), None)
-        if c is None:
-            continue
-        text = " ".join([c.title, *c.ingredients, c.cuisine or ""]).casefold()
-        hits = sum(1 for w in words if w in text)
-        if hits:
-            scored.append((-hits, c.title, rid))
-    return out + [rid for *_, rid in sorted(scored)]
+    return meal_plan.search_pool(facts.user_id, query, facts.short.pool, fits)
 
 
 def _label(pid: str) -> str:

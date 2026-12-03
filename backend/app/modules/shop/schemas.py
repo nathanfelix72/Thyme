@@ -277,6 +277,8 @@ class MealPlanRequest(BaseModel):
     timezone: str | None = Field(default=None, max_length=64)
     # Meals the person is already making; the rest of the plan fits around them.
     fixed: list[FixedMeal] = Field(default_factory=list, max_length=42)
+    # "Anything else this week?": matching recipes join the shortlist.
+    request: str = Field(default="", max_length=500)
 
     @model_validator(mode="after")
     def _count_slots(self) -> "MealPlanRequest":

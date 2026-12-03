@@ -230,6 +230,8 @@ def test_fits_my_calendar_is_coming_soon(library):
 def test_use_up_favors_measured_perishables():
     import random
 
+    import random
+
     from app.modules.shop.meal_plan import nominate
 
     found = _candidates()
@@ -294,3 +296,30 @@ def test_the_calendar_says_which_meals_to_plan(library):
     assert off.status_code == 400 and "isn't on the calendar" in off.json()["detail"]
     twice = _shortlist(library, slots=cal + cal[:1])
     assert twice.status_code == 400
+
+
+def test_the_request_picks_recipes_first(library, monkeypatch):
+    from app.modules.rag import service
+
+    def offline(*_a, **_k):
+        raise RuntimeError("no index")
+
+    monkeypatch.setattr(service, "search", offline)  # plain word matches instead
+    body = _shortlist(library, request="Something with potatoes that packs well").json()
+    dinners = body["candidates"]["dinner"]
+    assert dinners[0]["title"] == "Shepherds Pie"
+    assert dinners[0]["picked_for"] == "request"
+    assert all(c["picked_for"] != "request" for c in dinners[1:])
+    # Words that say nothing about a recipe ("something", "well") match nothing.
+    plain = _shortlist(library, request="Something that packs well").json()
+    assert all(c["picked_for"] != "request" for c in plain["candidates"]["dinner"])
+
+
+def test_request_picks_take_spots_from_the_priorities():
+    import random
+
+    from app.modules.shop.meal_plan import nominate
+
+    found = _candidates()
+    picked = nominate(found, ["sale", "quick", "share"], random.Random(1), limit=25)
+    assert len(picked) == 25
