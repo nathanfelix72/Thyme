@@ -140,6 +140,7 @@ export function salesSaved(grocery: GroceryLine[]): number | null {
 
 /** "5 dinners for 4, at Kroger prices" (lunches too when there are any). */
 export function plannedLine(dinners: number, lunches: number, people: number | null): string {
+  if (!dinners && !lunches) return "Nothing planned yet";
   const meals = [`${dinners} dinner${dinners === 1 ? "" : "s"}`, ...(lunches ? [`${lunches} lunch${lunches === 1 ? "" : "es"}`] : [])].join(" and ");
   return `${meals}${people ? ` for ${people}` : ""}, at Kroger prices`;
 }
@@ -147,4 +148,24 @@ export function plannedLine(dinners: number, lunches: number, people: number | n
 /** "45 min", "2.5 hr". */
 export function duration(minutes: number): string {
   return minutes < 60 ? `${Math.round(minutes)} min` : `${Math.round((minutes / 60) * 10) / 10} hr`;
+}
+
+// ---- the two columns -------------------------------------------------------------------------------
+
+export const SHOWN_ITEMS = 6;
+
+/** "for Mon, Tue": the days of the meals that need an ingredient (its meal names when a day isn't known). */
+export function neededFor(mealNames: string[], events: { date: string; meal_name: string }[]): string {
+  const days = events.filter((e) => mealNames.includes(e.meal_name)).map((e) => e.date).sort();
+  const words = [...new Set(days)].map((d) => {
+    const [y, m, day] = d.split("-").map(Number);
+    return new Date(y, m - 1, day).toLocaleDateString("en-US", { weekday: "short" });
+  });
+  const list = words.length ? words : [...new Set(mealNames)];
+  return list.length ? `for ${list.join(", ")}` : "";
+}
+
+/** True when the meals' own costs add up to more than the total, because shared ingredients are bought once. */
+export function sharesIngredients(costs: (number | null)[], total: number | null): boolean {
+  return total != null && costs.reduce<number>((sum, c) => sum + (c ?? 0), 0) > total + 0.05;
 }

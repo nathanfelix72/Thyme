@@ -56,6 +56,7 @@ test("tiles: sale savings only with sale data, and plain wording", () => {
   assert.equal(salesSaved([{ ...line, regular_price: null }]), null);
   assert.equal(plannedLine(5, 0, 4), "5 dinners for 4, at Kroger prices");
   assert.equal(plannedLine(1, 2, null), "1 dinner and 2 lunches, at Kroger prices");
+  assert.equal(plannedLine(0, 0, 4), "Nothing planned yet");
   assert.equal(duration(37), "37 min");
   assert.equal(duration(150), "2.5 hr");
 });

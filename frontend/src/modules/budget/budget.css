@@ -1,20 +1,4 @@
-/* Budget meter (plan card + Budget page), sale/added-cost badges, the Budget page, recipe cost line. */
-.budget-meter { margin: .55rem 0 .7rem; display: grid; gap: .3rem; }
-.budget-meter-headline { margin: 0; font-weight: 700; font-size: .92rem; color: var(--ink); }
-.budget-meter-headline.state-green { color: var(--leaf-deep); }
-.budget-meter-headline.state-amber { color: #8a5a00; }
-.budget-meter-headline.state-red { color: #b64b42; }
-[data-theme="dark"] .budget-meter-headline.state-amber { color: #e0b24a; }
-[data-theme="dark"] .budget-meter-headline.state-red { color: #e58a80; }
-.budget-meter-bar { height: .5rem; border-radius: 999px; background: color-mix(in srgb, var(--ink) 10%, transparent); overflow: hidden; }
-.budget-meter-bar span { display: block; height: 100%; border-radius: 999px; background: var(--leaf); transition: width .25s ease; }
-.budget-meter-bar.state-amber span { background: #d79a1c; }
-.budget-meter-bar.state-red span { background: #c9564b; }
-/* The in-cart estimate, after what's spent: the same color, lighter. */
-.budget-meter-bar:has(.budget-meter-pending) { display: flex; }
-.budget-meter-bar span.budget-meter-pending { opacity: .4; border-radius: 0 999px 999px 0; }
-.budget-meter-bar:has(.budget-meter-pending) span:first-child:not(.budget-meter-pending) { border-radius: 999px 0 0 999px; }
-.budget-meter-note, .budget-meter-hint { margin: 0; font-size: .74rem; color: var(--muted); line-height: 1.35; }
+/* The Budget page, sale/added-cost badges, the recipe cost line and time saved. */
 .budget-quiet { margin: .45rem 0; font-size: .8rem; color: var(--muted); }
 
 
@@ -66,19 +50,41 @@
 .budget-tile p:last-child { margin: 0; }
 .budget-card { border: 1px solid var(--bg-line, var(--line)); border-radius: 16px; padding: 1rem 1.2rem; background: var(--bg-card, var(--panel-soft)); min-width: 0; }
 .budget-card h2 { margin: 0 0 .6rem; font-size: 1.05rem; }
-.budget-head-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .6rem; }
-.budget-week-nav { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
-.budget-week-nav strong { font-size: .95rem; }
-.budget-edit-form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-top: .6rem; }
-.budget-edit-form label { display: grid; gap: .2rem; font-size: .82rem; font-weight: 600; }
-.budget-meals, .budget-grocery { list-style: none; margin: 0; padding: 0; display: grid; gap: .45rem; }
-.budget-meals li, .budget-grocery li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .3rem .8rem; padding-bottom: .45rem; border-bottom: 1px solid var(--line); }
-.budget-meals li:last-child, .budget-grocery li:last-child { border-bottom: none; padding-bottom: 0; }
-.budget-meal-date { color: var(--muted); font-size: .8rem; display: block; }
-.budget-price { font-weight: 700; white-space: nowrap; }
-.budget-sub { color: var(--muted); font-size: .8rem; display: block; }
-.budget-unpriced { color: var(--muted); font-size: .85rem; margin: .25rem 0 0; }
-.budget-later { color: var(--muted); font-size: .8rem; margin: 0; }
+.budget-card__head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .3rem .8rem; margin-bottom: .6rem; }
+.budget-card__head h2 { margin: 0; }
+.budget-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(21rem, 100%), 1fr)); gap: 1rem; align-items: start; }
+.budget-column { display: grid; gap: 1rem; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.budget-rows { list-style: none; margin: 0; padding: 0; display: grid; }
+.budget-rows li { border-top: 1px solid var(--bg-line, var(--line)); padding: .55rem 0; }
+.budget-rows li:first-child { border-top: 0; }
+.budget-line { display: flex; justify-content: space-between; gap: .3rem .8rem; }
+.budget-line > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.budget-meal { display: grid; grid-template-columns: 2.4rem 2.6rem minmax(0, 1fr) auto; gap: .6rem; align-items: center; }
+.budget-meal__day { font-weight: 800; font-size: .85rem; color: var(--muted); }
+.budget-meal__pic { width: 2.6rem; height: 2.6rem; display: block; }
+.budget-meal__pic .recipe-image { width: 100%; height: 100%; aspect-ratio: 1; border-radius: 10px; }
+.budget-meal__name { min-width: 0; overflow-wrap: anywhere; }
+.budget-total { display: flex; justify-content: space-between; margin: 0; padding-top: .6rem; border-top: 2px solid var(--ink); font-weight: 800; }
+.budget-badge { display: inline-block; margin-left: .4rem; padding: .02rem .5rem; border-radius: 999px; background: var(--success-bg); color: var(--success); font-size: .72rem; font-weight: 800; vertical-align: .05em; }
+.budget-price { font-weight: 700; white-space: nowrap; text-align: right; }
+.budget-sub { color: var(--muted); font-size: .8rem; display: block; font-weight: 400; }
+.budget-footnote { margin: .6rem 0 0; color: var(--muted); font-size: .75rem; }
+.budget-more { margin-top: .7rem; border-top: 1px solid var(--bg-line, var(--line)); padding-top: .6rem; }
+.budget-more summary { cursor: pointer; font-weight: 700; font-size: .9rem; }
+.budget-card > .budget-link { margin-top: .6rem; }
+.budget-card p a { color: var(--leaf-deep); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+.budget-tile .time-saved-tip { margin-left: 0; }
+/* Phones: the day sits above the illustration so the meal name gets the room, and the arrows stay beside the heading. */
+@media (max-width: 640px) {
+  .budget-meal { grid-template-columns: 2.4rem minmax(0, 1fr) auto; grid-template-rows: auto auto; row-gap: .15rem; column-gap: .55rem; }
+  .budget-meal__day { grid-area: 1 / 1; text-align: center; font-size: .75rem; }
+  .budget-meal__pic { grid-area: 2 / 1; width: 2.4rem; height: 2.4rem; }
+  .budget-meal__name { grid-area: 1 / 2 / 3 / 3; font-size: .9rem; }
+  .budget-meal > .budget-price { grid-area: 1 / 3 / 3 / 4; }
+  .budget-header__title { flex-wrap: nowrap; gap: .4rem; }
+  .budget-header__title h1 { font-size: 1.55rem; white-space: nowrap; }
+  .budget-header__title button { width: 1.9rem; height: 1.9rem; flex-shrink: 0; }
+}
 .recipe-cost-line { margin: .35rem 0 .6rem; font-size: .85rem; color: var(--muted); }
 .recipe-cost-line strong { color: var(--ink); }
 

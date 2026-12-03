@@ -1,25 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../auth/AuthContext";
 import { apiFetch } from "../../lib/api";
 import { AuthGate } from "../rag/AuthGate";
 import { BudgetHero, BudgetTiles } from "./BudgetHero";
 import { localMonth } from "./timeSaved";
 import type { MonthTotals, TimeSavedStat } from "./timeSaved";
-import { heroSummary, money, plannedLine, salesSaved } from "./budgetView";
+import { heroSummary, plannedLine, salesSaved } from "./budgetView";
 import type { BudgetPeriod, PlanBudget } from "./budgetView";
 import { BudgetHeader } from "./BudgetHeader";
+import { MealsCard, OrdersCard, ShoppingListCard } from "./BudgetColumns";
+import type { Spent, WeekEvent } from "./BudgetColumns";
 import type { BudgetSettings as Settings } from "./BudgetHeader";
 import "./budget.css";
 
-type WeekEvent = {
-  date: string; meal_name: string; recipe_id: string | null; matched_by: "event" | "title" | null;
-  cost: number | null; marginal_cost: number | null; on_sale: boolean; batch?: "double" | null; extra?: "lunch" | "dinner";
-};
-type Spent = {
-  week_start: string; spent: number; in_cart: number; in_cart_items: number; budget: number | null; left: number | null;
-  orders: { id: string; ordered_on: string; item_count: number; estimated_total: number; actual_total: number }[];
-};
 type Week = { week_start: string; week_end: string; calendar_connected: boolean; events: WeekEvent[]; budget: PlanBudget; time_saved: TimeSavedStat | null };
 
 function isoDate(d: Date) {
@@ -35,10 +29,6 @@ function sundayOf(d: Date) {
   out.setDate(out.getDate() - out.getDay());
   return out;
 }
-function dayLabel(value: string) {
-  return parseDate(value).toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });
-}
-
 export function BudgetPage() {
   const { ready, signedIn } = useAuth();
   // "?week=2030-03-03#grocery-list" (the Plan page's "See the list") opens that week's list.
@@ -152,111 +142,17 @@ export function BudgetPage() {
           <p className="budget-muted" role="status">Loading…</p>
         )}
 
-        <div className="budget-card">
-          <div className="budget-head-row">
-            <h2>Spent this week</h2>
-            <Link to="/cart">Open cart</Link>
-          </div>
-          {spent ? (
-            <>
-              {spent.orders.length === 0 ? (
-                <p className="budget-unpriced">
-                  No orders this week. After you check out on Kroger, <Link to="/cart">mark your cart as ordered</Link>.
-                </p>
-              ) : (
-                <ul className="budget-meals">
-                  {spent.orders.map((order) => (
-                    <li key={order.id}>
-                      <span>
-                        <span className="budget-meal-date">{dayLabel(order.ordered_on)}</span>
-                        Kroger order · {order.item_count} item{order.item_count === 1 ? "" : "s"}
-                        {order.actual_total !== order.estimated_total ? (
-                          <span className="budget-sub">Estimated {money(order.estimated_total)}</span>
-                        ) : null}
-                      </span>
-                      <span className="budget-price">{money(order.actual_total)}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </>
-          ) : (
-            <p className="budget-unpriced">Loading…</p>
-          )}
-        </div>
-
-        {week && week.calendar_connected ? (
-          <div className="budget-card">
-            <h2>Meals this week</h2>
-            {week.events.length === 0 ? (
-              <p className="budget-unpriced">No meals are on your calendar for this week yet. <Link to="/plan">Plan this week</Link></p>
-            ) : (
-              <ul className="budget-meals">
-                {week.events.map((event, idx) => (
-                  <li key={`${event.date}-${idx}`}>
-                    <span>
-                      <span className="budget-meal-date">{dayLabel(event.date)}</span>
-                      {event.meal_name}
-                      {event.on_sale ? <span className="budget-badge sale">On sale</span> : null}
-                      {event.batch === "double" ? <span className="budget-sub">Double batch: covers a second dinner</span> : null}
-                      {event.matched_by === "title" ? <span className="budget-sub">Matched to your recipe by name</span> : null}
-                      {!event.recipe_id ? <span className="budget-sub">Not matched to a recipe, so it isn't priced</span> : null}
-                    </span>
-                    <span className="budget-price">{event.cost != null ? money(event.cost) : "—"}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
+        {shown && spent ? (
+          <div className="budget-columns">
+            <div className="budget-column">
+              <MealsCard events={shown.events} total={planned} connected={shown.calendar_connected} message={budget?.message ?? null} />
+              <OrdersCard spent={spent} />
+            </div>
+            <div className="budget-column">
+              <ShoppingListCard key={shown.week_start} budget={budget} events={shown.events} expanded={hash === "#grocery-list"} />
+            </div>
           </div>
         ) : null}
-
-        {budget?.status === "ok" && budget.grocery.length > 0 ? (
-          <div className="budget-card" id="grocery-list">
-            <h2>Grocery list{budget.store_name ? ` · ${budget.store_name}` : ""}</h2>
-            <ul className="budget-grocery">
-              {budget.grocery.map((line) => (
-                <li key={line.ingredient_id}>
-                  <span>
-                    {line.name}
-                    {line.on_sale ? <span className="budget-badge sale">Sale</span> : null}
-                    {line.multiplier && line.multiplier > 1 ? <span className="budget-badge added" title="A double batch buys a second package">×{line.multiplier}</span> : null}
-                    <span className="budget-sub">{[line.product, line.size].filter(Boolean).join(" · ")}{line.meals.length ? ` — for ${line.meals.join(", ")}` : ""}</span>
-                  </span>
-                  <span className="budget-price">
-                    {money(line.price)}
-                    {line.on_sale && line.regular_price ? <span className="budget-sub">was {money(line.regular_price)}</span> : null}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-
-        {budget?.status === "ok" && budget.in_pantry.length > 0 ? (
-          <div className="budget-card">
-            <h2>Already have</h2>
-            <p className="budget-unpriced">Pantry items aren't counted in the total.</p>
-            <ul className="budget-grocery">
-              {budget.in_pantry.map((item) => (
-                <li key={item.name}><span>{item.name}<span className="budget-sub">for {item.meals.join(", ")}</span></span><span className="budget-price">in pantry</span></li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-
-        {budget?.status === "ok" && budget.unpriced.length > 0 ? (
-          <div className="budget-card">
-            <h2>Couldn't be priced</h2>
-            <ul className="budget-grocery">
-              {budget.unpriced.map((item, idx) => (
-                <li key={`${item.name}-${idx}`}><span>{item.name}<span className="budget-sub">{item.reason}{item.meal ? ` — for ${item.meal}` : ""}</span></span></li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-
-
-        <p className="budget-later">Bank syncing is coming later.</p>
       </section>
     </AuthGate>
   );
