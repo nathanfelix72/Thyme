@@ -376,14 +376,33 @@ def open_session(user_id: str) -> tuple[Session | None, str | None]:
     return Session(user_id, location_id=store["location_id"], store_name=store.get("name"), weekly=weekly), None
 
 
-def open_drafting_session(user_id: str) -> Session | None:
-    """A session only when drafting should be budget-aware (pricing works AND a budget is saved)."""
+def plan_servings(plan: dict[str, Any] | None) -> int | None:
+    """The household the Plan page set for this plan (client-supplied, so validated); None = the saved default."""
+    value = (plan or {}).get("servings")
+    return value if type(value) is int and 1 <= value <= 24 else None
+
+
+def for_plan(session: "Session | None", plan: dict[str, Any] | None) -> "Session | None":
+    if session is not None and plan_servings(plan):
+        session.household = plan_servings(plan)
+    return session
+
+
+def open_drafting_session(user_id: str, *, servings: int | None = None, cap: float | None = None) -> Session | None:
+    """A session only when drafting should be budget-aware (pricing works AND there's a budget: this plan's cap,
+    else the saved one)."""
     try:
         session, _ = open_session(user_id)
     except Exception:  # noqa: BLE001 - never let budgeting break planning
         log.warning("budget session failed", exc_info=True)
         return None
-    return session if session is not None and session.weekly else None
+    if session is None:
+        return None
+    if cap:
+        session.weekly = cap
+    if servings:
+        session.household = servings
+    return session if session.weekly else None
 
 
 # ---- summaries -------------------------------------------------------------
@@ -552,6 +571,9 @@ def attach(plan: dict[str, Any], user_id: str, *, session: Session | None = None
     try:
         from app.modules.calendar import busy_days
 
+        if session is None and plan_servings(plan):
+            session, _ = open_session(user_id)
+        for_plan(session, plan)
         # Normal meals, plus the busy-day choices that cook something (leftovers ride on the earlier double batch).
         plan["budget"] = estimate_plan_cost(user_id, busy_days.cost_meals(plan), cap=plan_cap(plan), session=session)
     except Exception:  # noqa: BLE001

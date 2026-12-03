@@ -524,7 +524,9 @@ def annotate_natural_leftovers(plan: dict[str, Any], user_id: str) -> None:
     try:
         from app.modules.settings.store import get_store
 
-        household = int(get_store().get(user_id).default_servings or 0) or None
+        from app.modules.budget import planning
+
+        household = planning.plan_servings(plan) or int(get_store().get(user_id).default_servings or 0) or None
         for meal in plan.get("meals") or []:
             if meal.get("status") != "proposed" or not meal.get("recipe_id"):
                 continue
@@ -547,7 +549,7 @@ def annotate_leftover_offers(plan: dict[str, Any], user_id: str) -> None:
         if not meals:
             plan.pop("leftover_offers", None)
             return
-        household = _household(user_id)
+        household = _plan_household(user_id, plan)
         first, last = (date.fromisoformat(d) for d in (min(m["date"] for m in meals), max(m["date"] for m in meals)))
         taken = {m.get("pantry_item_id") for m in meals if m.get("pantry_item_id")}
         on_busy_day = {o["id"].split(":", 1)[1] for m in meals if m.get("status") == "busy_day" for o in m.get("busy_options") or [] if o.get("kind") == PANTRY_LEFTOVERS}
@@ -639,8 +641,14 @@ def _household(user_id: str) -> int | None:
     return int(get_store().get(user_id).default_servings or 0) or None
 
 
+def _plan_household(user_id: str, plan: dict[str, Any]) -> int | None:
+    from app.modules.budget import planning
+
+    return planning.plan_servings(plan) or _household(user_id)
+
+
 def add_busy_day_options(user_id: str, request: AvailabilityRequest, proposals: list[dict[str, Any]], *,
-                         prefs: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+                         prefs: dict[str, Any] | None = None, household: int | None = None) -> list[dict[str, Any]]:
     """Called when a plan is drafted: days with no meal that fits become busy days with options.
     Never raises; a failure leaves the plan exactly as it was."""
     targets = [p for p in proposals if p.get("status") in ("unavailable", "no_matching_recipe")]
@@ -650,7 +658,7 @@ def add_busy_day_options(user_id: str, request: AvailabilityRequest, proposals: 
         work = deepcopy(proposals)
         ctx = Context(user_id, ZoneInfo(request.timezone_name), work, request.meal_time, request.buffer_minutes,
                       plan_prefs=dict(prefs or {}), cooking_start=request.cooking_start, session=_session(user_id),
-                      household=_household(user_id), fridge=_fridge(user_id))
+                      household=household or _household(user_id), fridge=_fridge(user_id))
         ctx.load_windows([date.fromisoformat(p["date"]) for p in work])
         changed = False
         for p in sorted((m for m in work if m.get("status") in ("unavailable", "no_matching_recipe")), key=lambda m: m["date"]):
@@ -710,7 +718,7 @@ def _build_context(user_id: str, plan: dict[str, Any], timezone_name: str) -> Co
     ctx = Context(user_id, ZoneInfo(timezone_name), plan["meals"], dinner, int(plan.get("buffer_minutes", 15)),
                   plan_prefs=prefs, day_prefs=plan.get("day_preferences") or {},
                   cooking_start=time.fromisoformat(start) if isinstance(start, str) else time(16, 0), session=_session(user_id),
-                  household=_household(user_id), fridge=_fridge(user_id))
+                  household=_plan_household(user_id, plan), fridge=_fridge(user_id))
     ctx.load_windows([date.fromisoformat(m["date"]) for m in plan["meals"]])
     return ctx
 

@@ -156,6 +156,14 @@ class AgentChatMessage(BaseModel):
     content: str = Field(min_length=1, max_length=12000)
 
 
+class PlanSettings(BaseModel):
+    """What the Plan page fixes by code (calendar/plan_settings.py): the days, household and budget."""
+
+    dates: list[date] = Field(min_length=1, max_length=14)
+    servings: int | None = Field(default=None, ge=1, le=24)
+    budget: float | None = Field(default=None, gt=0, lt=100000, allow_inf_nan=False)
+
+
 class AgentChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=12000)
     timezone_name: str = Field(
@@ -166,6 +174,7 @@ class AgentChatRequest(BaseModel):
         default_factory=list,
         max_length=12,
     )
+    settings: PlanSettings | None = None
 
 
 class AgentChatResponse(BaseModel):

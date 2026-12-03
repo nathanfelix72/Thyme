@@ -5,6 +5,7 @@ import { apiFetch } from "../../lib/api";
 import { AuthGate } from "../rag/AuthGate";
 
 import { GoogleSetupGuide } from "./GoogleSetupGuide";
+import { eventsFor, isPostable } from "./busyDays";
 import { PlanThread } from "../plan/PlanThread";
 import { PromptBox } from "../plan/PromptBox";
 import { WeekStrip } from "../plan/WeekStrip";
@@ -241,7 +242,7 @@ export function CalendarPage() {
   const [status, setStatus] = useState<GoogleStatus | null>(null);
   const [week, setWeek] = useState<WeekPlan | null>(null);
   const [weekStart, setWeekStart] = useState(() => sundayOf(new Date()));
-  const flow = usePlanFlow(weekStart);
+  const flow = usePlanFlow(weekStart, setWeekStart);
   const [showFull, setShowFull] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -473,13 +474,13 @@ export function CalendarPage() {
       else bucket.timed.push(ev);
     }
     // Draft: what "Add to calendar" would create (dashed on the calendar until it's added).
-    const draft = flow.added ? [] : flow.run?.review?.events ?? [];
+    const draft = flow.added ? [] : (flow.run?.plan?.meals ?? []).filter((m) => isPostable(m) && !flow.scheduled.has(m.date)).flatMap(eventsFor);
     for (const [n, e] of draft.entries()) {
       const event: CalendarEvent = { id: `draft:${n}`, title: e.title || `Cook: ${e.meal_name}`, start: e.start, end: e.end, all_day: false, proposed: true };
       map.get(eventDayKey(event))?.timed.push(event);
     }
     return map;
-  }, [days, week, hiddenCalendars, flow.run, flow.added]);
+  }, [days, week, hiddenCalendars, flow.run, flow.added, flow.scheduled]);
 
   function toggleCalendar(id: string) {
     setHiddenCalendars((prev) => {

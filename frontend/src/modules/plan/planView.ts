@@ -1,6 +1,8 @@
-// The Plan page's pure logic: reading the prompt, turning the week into planner slots, the aims, and every
-// sentence the plan card shows. Free of React so `npm test` covers it. The planner itself is the shop
-// planner (/api/shop/plan/*); the calendar layer is /api/plan/* (backend: calendar/week_plan.py).
+// The Plan page's pure logic: reading the prompt, choosing which nights to plan, the conversation sent to the
+// planner (/api/calendar/chat), and every sentence the plan card shows. Free of React so `npm test` covers it.
+import { forChat, isPlanned, optionTitle, optionWhen } from "../calendar/busyDays.ts";
+import type { LeftoverOffer, PlanEvent, PlanMealLike } from "../calendar/busyDays.ts";
+import type { PlanBudget } from "../budget/budgetView.ts";
 
 export type Meal = "breakfast" | "lunch" | "dinner";
 export const MEALS: Meal[] = ["breakfast", "lunch", "dinner"];
@@ -14,7 +16,6 @@ export type WeekOverview = {
   dinner_time: string;
   days: WeekDay[];
   defaults: { household: number; weekly_budget: number | null; shopping_preference: string | null; allergies: string[] };
-  ai: { ready: boolean; provider: string | null; message: string | null };
 };
 
 // ---------------------------------------------------------------------------------------- dates
@@ -119,7 +120,8 @@ function range(from: number, to: number): number[] {
 /** Pulls the plain facts out of what was typed (days, meals, household, budget). Everything else (no fish,
  *  something light, use the spinach) is left for the planner, which gets the whole sentence. */
 export function parsePrompt(raw: string): ParsedPrompt {
-  const text = raw.toLowerCase();
+  // A wish for one day ("something light Tuesday") says what to cook that night, not which nights to plan.
+  const text = raw.toLowerCase().replace(new RegExp(`\\b(?:something (?:with )?[a-z]+|light|lighter|quick|easy|simple|healthy|hearty|vegetarian|vegan|meatless)\\s+(?:on\\s+|for\\s+)?${DAY_WORD}\\b`, "g"), " ");
   let weekdays: number[] | null = null;
 
   const span = text.match(new RegExp(`\\b${DAY_WORD}\\s*(?:to|through|thru|-|–|until)\\s*${DAY_WORD}\\b`));
@@ -159,14 +161,13 @@ export function parsePrompt(raw: string): ParsedPrompt {
   };
 }
 
-// ---------------------------------------------------------------------------------------- slots
+// ---------------------------------------------------------------------------------------- which nights to plan
 
 export type Cell = { kind: "plan" } | { kind: "making"; title: string };
 
 /** Day n (1-based, day 1 = the strip's first day) -> the meals to plan, from a typed prompt and the calendar.
  *  Dinners on days that are not "Eating out" and not in the past, unless the prompt said otherwise. */
 export function cellsFromPrompt(days: WeekDay[], parsed: ParsedPrompt): Record<string, Cell> {
-  const meals = parsed.meals ?? ["dinner"];
   const cells: Record<string, Cell> = {};
   days.forEach((day, n) => {
     if (day.label === "past") return;
@@ -176,11 +177,7 @@ export function cellsFromPrompt(days: WeekDay[], parsed: ParsedPrompt): Record<s
     } else if (day.label === "eating_out") {
       return;
     }
-    for (const meal of meals) {
-      // Lunch and breakfast have no evening to read; only dinner is skipped for "Eating out".
-      if (meal === "dinner" && day.label === "eating_out" && !parsed.weekdays) continue;
-      cells[`${n + 1}-${meal}`] = { kind: "plan" };
-    }
+    cells[`${n + 1}-dinner`] = { kind: "plan" };
   });
   return cells;
 }
@@ -190,16 +187,22 @@ export function defaultCells(days: WeekDay[]): Record<string, Cell> {
   return cellsFromPrompt(days, { weekdays: null, meals: null, servings: null, budget: null });
 }
 
-export type Slot = { day: number; meal: Meal };
-
-export function slotsFrom(cells: Record<string, Cell>): Slot[] {
+/** The dates of the grid's dinners, in order. */
+export function dinnerDates(cells: Record<string, Cell>, start: string): string[] {
   return Object.keys(cells)
-    .map((key) => {
-      const [day, meal] = key.split("-");
-      return { day: Number(day), meal: meal as Meal };
-    })
-    .sort((a, b) => a.day - b.day || MEALS.indexOf(a.meal) - MEALS.indexOf(b.meal));
+    .filter((key) => key.endsWith("-dinner"))
+    .map((key) => Number(key.split("-")[0]))
+    .sort((a, b) => a - b)
+    .map((day) => addDays(start, day - 1));
 }
+
+/** Named nights that have already gone by, to say so instead of silently dropping them. */
+export function passedNights(days: WeekDay[], parsed: ParsedPrompt): string[] {
+  if (!parsed.weekdays) return [];
+  return days.filter((d) => d.label === "past" && parsed.weekdays!.includes(parseDate(d.date).getDay())).map((d) => weekdayName(d.date));
+}
+
+export const wantsNextWeek = (prompt: string): boolean => /\bnext week\b/i.test(prompt);
 
 /** Her validation, kept: every "I'm making it" meal needs a recipe picked from the list. */
 export function unpickedCount(cells: Record<string, Cell>, titles: Set<string>): number {
@@ -239,123 +242,84 @@ export function defaultAims(opts: { calendar: boolean; budget: number | null }):
   return aims;
 }
 
-/** The shop planner's ids for the chosen aims; the planner takes at most 4, in the order they appear above. */
-export function plannerPriorities(aims: AimId[]): string[] {
-  return AIMS.filter((a) => a.planner && !a.soon && aims.includes(a.id)).map((a) => a.planner as string).slice(0, 4);
-}
-
 // ---------------------------------------------------------------------------------------- the request sent to the planner
 
-export type PlanForm = {
-  start: string;
-  servings: number;
-  budget: number | null;
-  maxMinutes: number | null;
-  leftovers: number;
-  cells: Record<string, Cell>;
-  aims: AimId[];
-  prompt: string;
-  /** Recipes the person is making: title (typed) -> id. */
-  recipeIds: Map<string, string>;
-  timezone: string;
-};
-
 export const PROMPT_LIMIT = 500;
+/** Sent when nothing was typed: the planner recognises it and plans without asking the model. */
+export const PLAIN_REQUEST = "Plan my dinners";
 
-/** Words the planner gets besides the prompt: the aims it can't be given as ids. */
-export function requestText(form: PlanForm, days: WeekDay[]): string {
-  const parts: string[] = [form.prompt.trim()];
-  if (form.aims.includes("calendar")) {
-    const tight = days.filter((d) => d.label === "busy").map((d) => weekdayName(d.date));
-    if (tight.length) parts.push(`${joinNames(tight)} ${tight.length === 1 ? "is" : "are"} busy: choose quick meals or ones that cook themselves.`);
-  }
-  if (form.budget && form.aims.includes("budget")) parts.push(`Keep groceries under $${Math.round(form.budget)}.`);
-  return parts.filter(Boolean).join(" ").slice(0, PROMPT_LIMIT);
-}
-
-export function shortlistBody(form: PlanForm, days: WeekDay[]): Record<string, unknown> {
-  const fixed = Object.entries(form.cells).flatMap(([key, cell]) => {
-    if (cell.kind !== "making") return [];
-    const id = form.recipeIds.get(cell.title.trim().toLowerCase());
-    const [day, meal] = key.split("-");
-    return id ? [{ day: Number(day), meal, recipe_id: id }] : [];
-  });
-  const priorities = plannerPriorities(form.aims);
-  return {
-    slots: slotsFrom(form.cells),
-    servings: form.servings,
-    max_minutes: form.maxMinutes,
-    leftovers: form.leftovers,
-    start_date: form.start,
-    timezone: form.timezone,
-    fixed,
-    request: requestText(form, days),
-    ...(priorities.length ? { priorities } : {}),
-  };
-}
+/** What the page fixes by code (backend: calendar/plan_settings.py). */
+export type PlanSettings = { dates: string[]; servings?: number; budget?: number };
 
 // ---------------------------------------------------------------------------------------- the planner's answer
 
-export type PlannedMeal = {
-  day: number; meal: Meal; recipe_id: string; title: string;
-  leftovers_from_day: number | null; batches: number; why: string;
+export type PlannedMeal = PlanMealLike & {
+  duration_minutes?: number;
+  servings?: number | null;
+  source_url?: string | null;
+  reason?: string;
 };
 
-export type Debate = {
-  debate_id: string;
-  status: "running" | "done" | "failed";
-  stage: string;
-  error: string | null;
-  steps: { tool: string; text: string; thought: string }[];
-  chat: { role: "person" | "planner"; text: string }[];
-  groceries: { name: string; recipes: string[]; need: string; have: string; buy: string; left: string; on_sale: string; perishable: boolean }[];
-  plan: PlannedMeal[];
-  summary: string;
-  trade_offs: string[];
-  notes: string[];
-  cost: number;
+export type MealPlan = {
+  timezone: string;
+  buffer_minutes: number;
+  planned_meals: number;
+  meals: PlannedMeal[];
+  budget?: PlanBudget;
+  budget_cap?: number;
+  servings?: number;
+  busy_days?: number;
+  leftover_offers?: LeftoverOffer[];
 };
 
-/** One short line while the planner works, from its latest step. */
-export function progressLine(debate: Pick<Debate, "stage" | "steps">): string {
-  const from = debate.steps.map((s) => s.tool).lastIndexOf("request");
-  const last = debate.steps.slice(from + 1).at(-1);
-  if (!last) return debate.stage || "Reading your week…";
-  if (/problem/i.test(last.text)) return "Fixing a few things…";
-  switch (last.tool) {
-    case "search_recipes": return "Looking through your recipes…";
-    case "recipe_details": return "Checking a recipe…";
-    case "plan_with": return "Checking the plan…";
-    case "set_plan": return "Adjusting the plan…";
-    case "finish": return "Writing it up…";
-    default: return "Planning your week…";
-  }
+export type ChatReply = {
+  message: string;
+  action: string;
+  data: unknown;
+  decision?: { action?: string };
+  pantry_updates?: { name: string; operation: string }[];
+};
+
+export type ChatTurn = { role: "user" | "assistant"; content: string };
+
+export function planFrom(reply: ChatReply): MealPlan | null {
+  const data = reply.data as MealPlan | null;
+  return reply.action === "generate_plan" && data && typeof data === "object" && Array.isArray(data.meals) ? data : null;
 }
 
-// ---------------------------------------------------------------------------------------- reviewing the plan (my /api/plan/review)
+/** The line Thyme says about a reply: edits and answers in its own words; a fresh plan needs none, except a
+ *  pantry change. */
+export function replyNote(reply: ChatReply): string | null {
+  if (planFrom(reply) && reply.decision?.action !== "edit_plan" && !reply.pantry_updates?.length) return null;
+  return reply.message.replace(/ Nothing has been scheduled\./g, "").replace(/\bReview the proposed plan below\.\s*/g, "").trim() || null;
+}
 
-export type ReviewMeal = {
-  day: number; meal: Meal; date: string; recipe_id: string; title: string; leftovers: boolean;
-  cost: number | null; marginal_cost: number | null; minutes: number | null; hands_on_minutes: number | null;
-  prep_styles: string[]; free_minutes: number | null; fits: boolean | null; prep_reminder?: boolean;
-};
+const HISTORY_LIMIT = 12;
+const MARKER_LIMIT = 11990;
+const MARKER = "Current editable plan: ";
 
-export type ReviewEvent = {
-  role: string; title?: string | null; meal_name: string; recipe_id?: string | null; date?: string;
-  serves_date?: string | null; start: string; end: string; event_type: "cooking" | "prep"; batch?: "double" | null;
-};
+/** The conversation as the planner expects it: the last turns, then the current draft as structured data. */
+export function chatHistory(turns: ChatTurn[], plan: MealPlan | null): ChatTurn[] {
+  const history = turns.slice(-HISTORY_LIMIT).map(({ role, content }) => ({ role, content: content.slice(0, 12000) }));
+  if (plan) {
+    const marker = MARKER + JSON.stringify(forChat(plan));
+    if (marker.length <= MARKER_LIMIT) {
+      history.push({ role: "assistant", content: "\n" + marker });
+      if (history.length > HISTORY_LIMIT) history.shift();
+    }
+  }
+  return history;
+}
 
-export type Review = {
-  budget: {
-    status: "ok" | "unavailable"; message: string | null; budget: number | null; estimated_total: number | null;
-    over_by: number | null; reason: string | null; store_name: string | null;
-    grocery: { name: string; price: number }[]; in_pantry: { name: string; meals: string[] }[];
-  };
-  meals: ReviewMeal[];
-  events: ReviewEvent[];
-  skipped: { date: string; title: string; reason: string }[];
-  misfits: { day: number; date: string; title: string; minutes: number; free_minutes: number }[];
-  calendar_connected: boolean;
+export const swapMessage = (meal: Pick<PlannedMeal, "date">): string => `Swap ${weekdayName(meal.date)}'s dinner for something different`;
+
+// ---------------------------------------------------------------------------------------- the result card
+
+export type RowKind = "meal" | "busy" | "scheduled" | "empty";
+
+export type Row = {
+  date: string; weekday: string; kind: RowKind; title: string; recipe_id: string | null;
+  note: string; cost: string | null; tag: string | null; meal: PlannedMeal;
 };
 
 export function money(value: number): string {
@@ -363,171 +327,99 @@ export function money(value: number): string {
   return Number.isInteger(rounded) ? `$${rounded.toLocaleString("en-US")}` : `$${rounded.toFixed(2)}`;
 }
 
-export function reviewBody(debate: Debate, form: Pick<PlanForm, "start" | "servings" | "budget" | "timezone">): Record<string, unknown> {
-  return {
-    start_date: form.start,
-    timezone_name: form.timezone,
-    servings: form.servings,
-    budget: form.budget,
-    meals: debate.plan.map((p) => ({
-      day: p.day, meal: p.meal, recipe_id: p.recipe_id, title: p.title,
-      batches: p.batches, ...(p.leftovers_from_day ? { leftovers_from_day: p.leftovers_from_day } : {}),
-    })),
-  };
+function clock(value: string, timezone: string): string {
+  return new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: timezone }).format(new Date(value));
 }
 
-// ---------------------------------------------------------------------------------------- the result card
-
-export type Row = {
-  day: number; date: string; weekday: string; meal: Meal; recipe_id: string; title: string;
-  note: string; cost: string | null; tag: string | null; leftovers: boolean;
-};
-
-function plainMinutes(m: number): string {
-  return m >= 60 && m % 60 === 0 ? `${m / 60} hr` : `${m} min`;
+/** "Already scheduled: Chili (5:00 PM–6:00 PM)" -> "Chili". */
+function scheduledTitle(reason: string | undefined): string {
+  return reason?.match(/^Already scheduled: (.+?) \(/)?.[1] ?? "Already planned";
 }
 
-/** "15 min prep in the morning" when the review made a prep reminder for that day's meal. */
-export function prepNote(events: ReviewEvent[], date: string): string | null {
-  const prep = events.find((e) => e.event_type === "prep" && (e.serves_date ?? e.date) === date && e.role !== "finish");
-  if (!prep) return null;
-  const minutes = Math.max(5, Math.round((new Date(prep.end).getTime() - new Date(prep.start).getTime()) / 60000));
-  const hour = new Date(prep.start).getHours();
-  const when = hour < 12 ? "in the morning" : hour < 17 ? "in the afternoon" : "before dinner";
-  const early = prep.date && prep.date < date ? `the day before` : when;
-  return `${plainMinutes(minutes)} prep ${early}`;
-}
-
-export function buildRows(debate: Debate, review: Review | null, start: string): Row[] {
-  return [...debate.plan]
-    .sort((a, b) => a.day - b.day || MEALS.indexOf(a.meal) - MEALS.indexOf(b.meal))
-    .map((p) => {
-      const date = addDays(start, p.day - 1);
-      const r = review?.meals.find((m) => m.day === p.day && m.meal === p.meal);
-      const prep = review ? prepNote(review.events, date) : null;
-      const minutes = r?.minutes ?? null;
-      let note = prep ?? (minutes ? `${plainMinutes(minutes)} to cook` : "");
-      if (p.leftovers_from_day) note = "No cooking";
-      const tight = r && r.fits === false;
-      const busyNight = p.meal === "dinner" && !p.leftovers_from_day && (tight || prep != null || (r?.free_minutes != null && r.free_minutes < 20));
-      const tag = p.leftovers_from_day
-        ? `Leftovers · ${weekdayShort(addDays(start, p.leftovers_from_day - 1))}`
-        : busyNight
-          ? "Busy night"
-          : p.batches > 1
-            ? `Make ${p.batches}×`
-            : null;
-      return {
-        day: p.day, date, weekday: weekdayName(date), meal: p.meal, recipe_id: p.recipe_id, title: p.title, note,
-        cost: !p.leftovers_from_day && r?.cost != null ? money(r.cost) : null, tag, leftovers: !!p.leftovers_from_day,
-      };
+export function buildRows(plan: MealPlan): Row[] {
+  const costs = plan.budget?.status === "ok" ? plan.budget.meals : [];
+  return [...plan.meals]
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map((meal) => {
+      const base = { date: meal.date, weekday: weekdayName(meal.date), recipe_id: meal.recipe_id ?? null, meal };
+      const found = costs.find((c) => c.date === meal.date)?.cost;
+      const cost = found != null && found > 0 ? money(found) : null;
+      if (meal.status === "proposed") {
+        const note = [meal.duration_minutes ? `${meal.duration_minutes} min` : "", meal.start ? `start ${clock(meal.start, plan.timezone)}` : ""].filter(Boolean).join(" · ");
+        const tag = meal.batch === "double" ? "Double batch" : meal.makes_dinners ? `Makes ${meal.makes_dinners} dinners` : null;
+        return { ...base, kind: "meal" as const, title: meal.meal_name ?? "Dinner", note, cost, tag };
+      }
+      if (meal.status === "busy_day") {
+        const option = meal.busy_options?.find((o) => o.id === meal.busy_selected);
+        const skipped = meal.plan_mode === "skip" || !meal.plan_mode;
+        const title = skipped ? "No meal planned" : option ? optionTitle(option) : meal.meal_name ?? "Busy night";
+        const tag = meal.plan_mode === "leftovers" || meal.plan_mode === "pantry_leftovers" ? "Leftovers" : "Busy night";
+        return { ...base, kind: "busy" as const, title, note: option ? optionWhen(option, plan.timezone) : "", cost: skipped ? null : cost, tag };
+      }
+      if (meal.status === "already_scheduled") {
+        return { ...base, kind: "scheduled" as const, title: scheduledTitle(meal.reason), note: "Already on your calendar", cost: null, tag: null };
+      }
+      return { ...base, kind: "empty" as const, title: "No dinner", note: meal.reason ?? "", cost: null, tag: null };
     });
 }
 
-/** "5 dinners for 4 · leftovers cover Tue and Thu lunch". */
-export function planSubtitle(debate: Debate, servings: number, start: string): string {
-  const cooked = debate.plan.filter((p) => !p.leftovers_from_day);
-  const left = debate.plan.filter((p) => p.leftovers_from_day);
-  const kinds = [...new Set(cooked.map((p) => p.meal))];
-  const noun = kinds.length === 1 ? kinds[0] : "meal";
-  const base = `${cooked.length} ${noun}${cooked.length === 1 ? "" : "s"} for ${servings}`;
-  if (!left.length) return base;
-  const days = left.map((p) => weekdayShort(addDays(start, p.day - 1)));
-  const mealKinds = [...new Set(left.map((p) => p.meal))];
-  return `${base} · leftovers cover ${joinNames(days)}${mealKinds.length === 1 ? ` ${mealKinds[0]}` : ""}`;
+/** "5 dinners for 4 · 1 busy night". */
+export function planSubtitle(plan: MealPlan, household: number): string {
+  const count = plan.meals.filter(isPlanned).length;
+  const people = plan.servings ?? household;
+  const parts = [`${count} dinner${count === 1 ? "" : "s"} for ${people}`];
+  if (plan.busy_days) parts.push(`${plan.busy_days} busy night${plan.busy_days === 1 ? "" : "s"}`);
+  return parts.join(" · ");
 }
 
 /** "$96 of $120", or just "$96" without a budget; null when prices are unavailable. */
-export function budgetBadge(review: Review | null): string | null {
-  const b = review?.budget;
+export function budgetBadge(plan: MealPlan | null): string | null {
+  const b = plan?.budget;
   if (!b || b.status !== "ok" || b.estimated_total == null) return null;
   return b.budget ? `${money(b.estimated_total)} of ${money(b.budget)}` : money(b.estimated_total);
 }
 
-export function overBudgetText(review: Review | null): string | null {
-  const b = review?.budget;
-  if (!b || b.status !== "ok" || !b.over_by || !b.budget) return null;
-  return `This plan is ${money(b.over_by)} over your ${money(b.budget)} weekly budget`;
-}
-
-/** The 3-4 bullets under "Why these meals?": the planner's trade-offs and notes, then the busy-day and budget reasons. */
-export function whyBullets(debate: Debate, review: Review | null, start: string): string[] {
+/** The short reasons under "Why these meals?". */
+export function whyBullets(plan: MealPlan): string[] {
   const out: string[] = [];
-  for (const line of [...debate.trade_offs, ...debate.notes]) if (line.trim()) out.push(line.trim());
-  const tight = (review?.meals ?? []).filter((m) => m.prep_reminder);
-  for (const m of tight) out.push(`${weekdayName(m.date)} is busy, so ${m.title} gets a prep reminder you can do ahead.`);
-  const fit = (review?.meals ?? []).filter((m) => m.meal === "dinner" && m.fits === true && m.free_minutes != null && m.free_minutes < 60 && !m.leftovers);
-  if (fit.length) out.push(`${joinNames(fit.map((m) => weekdayName(m.date)))} ${fit.length === 1 ? "has" : "have"} less time, so ${fit.length === 1 ? "that dinner is" : "those dinners are"} quick.`);
-  const badge = budgetBadge(review);
-  if (badge && review?.budget.budget) out.push(`Groceries come to about ${badge} at ${review.budget.store_name ?? "your store"}.`);
-  for (const p of debate.plan) if (p.why?.trim() && out.length < 6) out.push(`${weekdayName(addDays(start, p.day - 1))}: ${p.why.trim()}`);
+  for (const m of plan.meals) if (m.status === "busy_day" && m.busy_note) out.push(`${weekdayName(m.date)}: ${m.busy_note}`);
+  if (plan.meals.some((m) => m.status === "proposed")) out.push("Each recipe fits the free time on your calendar that evening.");
+  const b = plan.budget;
+  if (b?.status === "ok" && b.estimated_total != null) {
+    out.push(`Groceries come to about ${budgetBadge(plan)}${b.store_name ? ` at ${b.store_name}` : ""}, with shared ingredients bought once and pantry items left off.`);
+    if (b.sale_items.length) out.push(`On sale this week: ${joinNames(b.sale_items.slice(0, 3))}.`);
+  }
   return [...new Set(out)].slice(0, 4);
 }
 
-// ---------------------------------------------------------------------------------------- change messages (sent to the planner's revise)
-
-/** "Make it cheaper": name the priciest dinners and the target, so the planner swaps those. */
-export function cheaperMessage(review: Review | null, start: string): string {
-  const meals = (review?.meals ?? []).filter((m) => m.cost != null && !m.leftovers).sort((a, b) => (b.cost ?? 0) - (a.cost ?? 0));
-  const top = meals.slice(0, 2).map((m) => `${weekdayName(m.date || start)} (${m.title}, about ${money(m.cost ?? 0)})`);
-  const b = review?.budget;
-  const target = b?.budget ? ` Keep the groceries under ${money(b.budget)}${b.estimated_total ? `; it's about ${money(b.estimated_total)} now` : ""}.` : "";
-  return `Make it cheaper.${top.length ? ` The priciest are ${joinNames(top)}: swap those for cheaper meals.` : ""}${target}`.slice(0, PROMPT_LIMIT);
-}
-
-/** Dinners that don't fit their night: ask for something that does. */
-export function fitMessage(review: Review | null): string {
-  const bits = (review?.misfits ?? []).map((m) => `${weekdayName(m.date)} (${m.title} needs ${m.minutes} min but only ${m.free_minutes} are free)`);
-  return `Some dinners don't fit the calendar: ${joinNames(bits)}. Swap each for a meal that takes less time or cooks itself.`.slice(0, PROMPT_LIMIT);
-}
-
-export function swapMessage(row: Pick<Row, "weekday" | "title" | "meal">): string {
-  return `Swap ${row.weekday} ${row.meal} (${row.title}) for something different.`.slice(0, PROMPT_LIMIT);
+/** date -> the meal shown on the week strip; solid once it's on the calendar. */
+export function stripMeals(plan: MealPlan | null, added: Set<string>): Map<string, { title: string; solid: boolean }> {
+  const map = new Map<string, { title: string; solid: boolean }>();
+  if (!plan) return map;
+  for (const row of buildRows(plan)) {
+    if (row.kind === "scheduled") map.set(row.date, { title: row.title, solid: true });
+    else if (row.kind !== "empty" && isPlanned(row.meal)) map.set(row.date, { title: row.title, solid: added.has(row.date) });
+  }
+  return map;
 }
 
 // ---------------------------------------------------------------------------------------- failures
 
-export const AI_NEEDED = "Planning needs an AI model. Set one up in AI settings.";
-export const EXPIRED = "That plan expired, plan again.";
-
-/** How a failed planner call reads: a missing/expired plan (404 after a restart) says so; a missing model points to settings. */
-export function planError(status: number | null, detail: unknown): { text: string; expired: boolean; needsAi: boolean } {
-  if (status === 404) return { text: EXPIRED, expired: true, needsAi: false };
+export function planError(status: number | null, detail: unknown): string {
   const text = typeof detail === "string" ? detail : "";
-  if (status === 409) return { text: text || "Thyme is already planning. Give it a moment.", expired: false, needsAi: false };
-  if (/api key|model|provider|not configured|set up/i.test(text) && /(ai|model|key|provider)/i.test(text)) {
-    return { text: AI_NEEDED, expired: false, needsAi: true };
-  }
-  return { text: text || "Something went wrong while planning. Try again.", expired: false, needsAi: false };
+  if (status === null) return "Could not reach Thyme. Check your connection and try again.";
+  return text || "Something went wrong while planning. Try again.";
 }
 
 // ---------------------------------------------------------------------------------------- after "Add to calendar"
 
-export function addedLine(count: number, kind: string, remind: { weekday: string; title: string } | null): string {
-  const noun = `${count} ${kind}${count === 1 ? "" : "s"}`;
-  const base = `Added ${noun} to your calendar.`;
-  return remind ? `${base} I'll remind you ${remind.weekday} morning to start the ${remind.title.toLowerCase()}.` : base;
+export function addedLine(count: number, remind: { weekday: string; title: string } | null): string {
+  const base = `Added ${count} dinner${count === 1 ? "" : "s"} to your calendar.`;
+  return remind ? `${base} I'll remind you ${remind.weekday} to start the ${remind.title.toLowerCase()}.` : base;
 }
 
-/** The first prep reminder that happens in the morning: "Wednesday", "chili". */
-export function firstReminder(events: ReviewEvent[]): { weekday: string; title: string } | null {
-  const prep = events
-    .filter((e) => e.event_type === "prep" && e.role !== "finish")
-    .sort((a, b) => a.start.localeCompare(b.start))[0];
-  if (!prep) return null;
-  return { weekday: weekdayName(prep.start.slice(0, 10)), title: prep.meal_name };
-}
-
-export function listCard(debate: Debate, review: Review | null): { items: number; cost: string | null; have: number; store: string | null } {
-  const toBuy = debate.groceries.filter((g) => g.buy);
-  const have = debate.groceries.length - toBuy.length;
-  const total = review?.budget.status === "ok" ? review.budget.estimated_total : null;
-  return { items: toBuy.length, cost: total != null ? money(total) : null, have, store: review?.budget.store_name ?? null };
-}
-
-export function listLine(card: ReturnType<typeof listCard>): string {
-  const parts = [`${card.items} item${card.items === 1 ? "" : "s"}`];
-  if (card.cost) parts.push(`about ${card.cost}${card.store ? ` at ${card.store}` : ""}`);
-  if (card.have) parts.push(`${card.have} thing${card.have === 1 ? "" : "s"} you already have ${card.have === 1 ? "is" : "are"} left off`);
-  return parts.join(" · ");
+/** The first prep reminder among the events: "Wednesday", "chili". */
+export function firstReminder(events: PlanEvent[]): { weekday: string; title: string } | null {
+  const prep = events.filter((e) => e.event_type === "prep" && e.role !== "finish").sort((a, b) => a.start.localeCompare(b.start))[0];
+  return prep ? { weekday: weekdayName(prep.start.slice(0, 10)), title: prep.meal_name } : null;
 }

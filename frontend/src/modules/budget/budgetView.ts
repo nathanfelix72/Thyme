@@ -73,3 +73,10 @@ export function unavailableNote(b: PlanBudget | undefined | null): string | null
   if (b.reason === "no_store") return "Prices unavailable — choose a store";
   return b.message || "Prices unavailable";
 }
+
+/** The warning shown at confirmation when the plan is over budget; null when it's fine (or unknown). */
+export function overBudgetNotice(b: PlanBudget | undefined | null): string | null {
+  if (!b || b.status !== "ok" || !b.over_by || !b.budget) return null;
+  const what = b.budget_source === "cap" ? "cap for this plan" : "weekly budget";
+  return `This plan is ${money(b.over_by)} over your ${money(b.budget)} ${what}`;
+}

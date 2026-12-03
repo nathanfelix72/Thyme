@@ -1,7 +1,6 @@
-import { Link } from "react-router-dom";
 import { Calendar, Stepper } from "../shop/ChooseRecipes";
 import "../shop/shop.css";
-import { AIMS, COMING_SOON, money, plannerPriorities, PROMPT_LIMIT } from "./planView.ts";
+import { AIMS, COMING_SOON, money, PROMPT_LIMIT } from "./planView.ts";
 import type { AimId } from "./planView.ts";
 import type { usePlanFlow } from "./usePlanFlow";
 
@@ -17,9 +16,7 @@ function addSentence(text: string, sentence: string): string {
 }
 
 function uses(flow: Flow): string {
-  const parts: string[] = [];
-  if (flow.week?.calendar_connected) parts.push("calendar");
-  parts.push("pantry", "sales");
+  const parts = [...(flow.week?.calendar_connected ? ["calendar"] : []), "saved recipes"];
   const budget = Number(flow.budget);
   const list = parts.join(", ");
   return budget > 0 ? `Uses your ${list} and ${money(budget)} budget` : `Uses your ${list}`;
@@ -28,8 +25,6 @@ function uses(flow: Flow): string {
 /** Aim chips: greyed out, never hidden, when they can't be used. */
 function Aims({ flow }: { flow: Flow }) {
   const budgetSet = Number(flow.budget) > 0;
-  const planner = plannerPriorities(flow.aims).length;
-  const known = flow.priorityIds;
   function toggle(id: AimId) {
     flow.setAims(flow.aims.includes(id) ? flow.aims.filter((a) => a !== id) : [...flow.aims, id]);
   }
@@ -41,8 +36,6 @@ function Aims({ flow }: { flow: Flow }) {
         if (aim.soon) why = COMING_SOON;
         else if (aim.id === "calendar" && !flow.week?.calendar_connected) why = "Connect your calendar to use this";
         else if (aim.id === "budget" && !budgetSet) why = "Set a budget for this week first";
-        else if (aim.planner && known && !known.has(aim.planner)) why = COMING_SOON;
-        else if (aim.planner && !on && planner >= 4) why = "Pick up to 4 of these";
         return (
           <span key={aim.id} title={why ?? undefined} className="plan-aim-wrap">
             <button
@@ -126,8 +119,7 @@ function Customize({ flow }: { flow: Flow }) {
 }
 
 export function PromptBox({ flow }: { flow: Flow }) {
-  const ai = flow.week?.ai;
-  const blocked = ai ? !ai.ready : false;
+  const noCalendar = flow.week ? !flow.week.calendar_connected : false;
   const budget = flow.week?.defaults.weekly_budget ?? null;
   const chips = [...CHIP_TEXT, ...(budget || Number(flow.budget) > 0 ? [`Keep it under ${money(Number(flow.budget) || (budget as number))}`] : [])];
   return (
@@ -161,25 +153,13 @@ export function PromptBox({ flow }: { flow: Flow }) {
         ))}
       </div>
 
-      {blocked ? (
-        <p className="plan-notice" role="alert">
-          Planning needs an AI model. Set one up in <Link to="/ai-settings">AI settings</Link>.
-        </p>
-      ) : null}
-      {flow.failure && !flow.run ? (
-        <p className="plan-notice" role="alert">
-          {flow.failure.needsAi ? (
-            <>Planning needs an AI model. Set one up in <Link to="/ai-settings">AI settings</Link>.</>
-          ) : (
-            flow.failure.text
-          )}
-        </p>
-      ) : null}
+      {noCalendar ? <p className="plan-notice" role="alert">Connect Google Calendar (Calendar settings, above) so Thyme can plan around your evenings.</p> : null}
+      {flow.failure && !flow.run ? <p className="plan-notice" role="alert">{flow.failure}</p> : null}
 
       <div className="plan-prompt__go">
         <span className="plan-prompt__uses">{uses(flow)}</span>
-        <button type="submit" className="plan-btn" disabled={flow.planning || blocked || flow.unpicked > 0}>
-          {flow.busy ? "Starting…" : "Plan my week"}
+        <button type="submit" className="plan-btn" disabled={flow.planning || noCalendar || !flow.days.length || flow.unpicked > 0}>
+          {flow.planning ? "Planning…" : "Plan my week"}
         </button>
       </div>
 

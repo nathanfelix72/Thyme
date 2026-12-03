@@ -676,6 +676,7 @@ def calendar_chat(
             message=body.message,
             timezone_name=body.timezone_name,
             history=history,
+            settings=body.settings,
         )
 
         return AgentChatResponse.model_validate(result)

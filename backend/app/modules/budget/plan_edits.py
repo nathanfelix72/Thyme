@@ -172,6 +172,7 @@ def handle(user_id: str, message: str, timezone_name: str, plan: dict[str, Any] 
     if intent.kind == "cap":
         working["budget_cap"] = intent.cap
     session, reason = planning.open_session(user_id)
+    planning.for_plan(session, working)
     if session is None:
         planning.attach(working, user_id)
         keep = working  # a copy of the plan (plus the cap, if one was asked for), now carrying the unavailable summary
