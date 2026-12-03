@@ -227,6 +227,15 @@ export function usePlanFlow(weekStart: Date, showWeek: (start: Date) => void) {
     setPrompt("");
   }
 
+  const draftCount = () => draftWeeks(window.localStorage, user, isoDate(new Date())).length;
+
+  /** After "Clear upcoming plans": drop every unfinished draft and read the calendar again. */
+  function cleared() {
+    for (const week of draftWeeks(window.localStorage, user, isoDate(new Date()))) saveDraft(draftKey(user, week), null);
+    startOver();
+    setRefresh((n) => n + 1);
+  }
+
   /** The plan is on the calendar: leftovers nights use up their pantry item; recipes that make extra add leftovers. */
   async function settleLeftovers(current: MealPlan, planId: string) {
     if (settledPlans.has(planId)) return;
@@ -318,6 +327,6 @@ export function usePlanFlow(weekStart: Date, showWeek: (start: Date) => void) {
     cells: shownCells, setCells, servings: shownServings, setServings, budget: shownBudget, setBudget,
     maxMinutes, setMaxMinutes, leftovers, setLeftovers, aims: shownAims, setAims, unpicked,
     run, failure, planning, adding, added, locked, scheduled, failedEvents, overGuard, setOverGuard, planned,
-    plan, revise, swap, cheaper, startOver, addToCalendar,
+    plan, revise, swap, cheaper, startOver, addToCalendar, draftCount, cleared,
   };
 }

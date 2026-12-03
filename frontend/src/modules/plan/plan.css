@@ -166,6 +166,9 @@ a.plan-btn { text-decoration: none; }
 
 /* Full calendar, collapsed by default */
 .plan-full { margin-bottom: 1.5rem; }
+.plan-clear { display: grid; gap: .4rem; justify-items: center; }
+.plan-clear .plan-guard { justify-items: start; box-sizing: border-box; }
+.plan-clear .plan-guard ul { max-height: 16rem; overflow-y: auto; }
 .plan-full .plan-calendar-pane { height: clamp(26rem, 70vh, 50rem); }
 
 @media (max-width: 640px) {

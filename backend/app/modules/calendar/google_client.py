@@ -606,3 +606,12 @@ def list_thyme_cooking_events(refresh_token: str, *, start: datetime, end: datet
             if not page:
                 break
     return sorted(events, key=lambda e: datetime.fromisoformat(e['start']).timestamp())
+
+
+def delete_cooking_event(refresh_token: str, event_id: str) -> None:
+    """Remove one event from the primary calendar. Already gone counts as done."""
+    token = refresh_access_token(refresh_token)
+    with httpx.Client(timeout=30.0) as client:
+        response = client.delete(f"{_events_url('primary')}/{quote(event_id, safe='')}", headers={'Authorization': f'Bearer {token}'})
+    if response.status_code >= 400 and response.status_code not in (404, 410):
+        raise RuntimeError(f'Google Calendar could not delete the event ({response.status_code}).')

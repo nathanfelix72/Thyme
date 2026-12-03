@@ -50,8 +50,8 @@ export function ExplorePage() {
           <ThisWeekCard />
         </header>
         <LeftoversStrip />
-        <YouMightLike />
         <SavedForLater />
+        <YouMightLike />
         <AskThyme />
       </div>
     </AuthGate>

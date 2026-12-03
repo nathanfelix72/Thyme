@@ -6,8 +6,9 @@ from datetime import date
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 
-from app.modules.calendar import warmup, week_plan
+from app.modules.calendar import upcoming, warmup, week_plan
 from app.modules.shared.auth import get_current_user_id
 
 router = APIRouter(prefix="/api/plan", tags=["plan"])
@@ -37,3 +38,33 @@ def warm_up(background: BackgroundTasks, user_id: str = Depends(get_current_user
     """Called when the Plan page opens: load the local model and search weights in the background."""
     background.add_task(warmup.warm, user_id)
     return {"warming": True}
+
+
+class ClearBody(BaseModel):
+    timezone_name: str = Field(default="America/Boise", max_length=64)
+    event_ids: list[str] = Field(min_length=1, max_length=500)
+
+
+def _calendar_call(work):
+    try:
+        return work()
+    except upcoming.CalendarNotConnected as exc:
+        raise HTTPException(status_code=400, detail="Connect Google Calendar first.") from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail="Couldn't read your calendar. Nothing was deleted.") from exc
+
+
+@router.get("/upcoming")
+def get_upcoming(
+    timezone_name: str = Query(default="America/Boise", max_length=64),
+    user_id: str = Depends(get_current_user_id),
+) -> dict:
+    """The Thyme meals and prep steps that haven't started: what "Clear upcoming plans" would delete."""
+    zone = _zone(timezone_name)
+    return {"events": _calendar_call(lambda: upcoming.upcoming(user_id, zone))}
+
+
+@router.post("/upcoming/clear")
+def clear_upcoming(body: ClearBody, user_id: str = Depends(get_current_user_id)) -> dict:
+    zone = _zone(body.timezone_name)
+    return _calendar_call(lambda: upcoming.clear(user_id, zone, body.event_ids))

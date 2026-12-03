@@ -7,6 +7,7 @@ import { AuthGate } from "../rag/AuthGate";
 import { GoogleSetupGuide } from "./GoogleSetupGuide";
 import { eventsFor, isPostable } from "./busyDays";
 import { PlanThread } from "../plan/PlanThread";
+import { ClearPlans } from "../plan/ClearPlans";
 import { PromptBox } from "../plan/PromptBox";
 import { WeekStrip } from "../plan/WeekStrip";
 import { usePlanFlow } from "../plan/usePlanFlow";
@@ -619,6 +620,10 @@ export function CalendarPage() {
         </div>
 
         <div className="plan-full">
+          {connected ? (
+            <ClearPlans timezone={flow.timezone} drafts={flow.draftCount} disabled={flow.planning || flow.adding}
+              onCleared={() => { flow.cleared(); void load(); }} />
+          ) : null}
           <button type="button" className="plan-link" aria-expanded={showFull} aria-controls="plan-full-calendar" onClick={() => setShowFull(!showFull)}>
             Show full calendar <span aria-hidden="true">{showFull ? "▴" : "▾"}</span>
           </button>

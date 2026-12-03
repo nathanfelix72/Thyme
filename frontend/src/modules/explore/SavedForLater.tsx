@@ -48,9 +48,9 @@ export function SavedForLater() {
     <>
       {recipes.length ? (
         <section className="explore-picks" aria-labelledby="explore-saved-title">
-          <h2 id="explore-saved-title">Saved for later</h2>
+          <h2 id="explore-saved-title">Your saved recipes</h2>
           {error ? <p className="assist-error" role="alert">{error}</p> : null}
-          <ul className="explore-picks-row" aria-label="Saved for later">
+          <ul className="explore-picks-row" aria-label="Your saved recipes">
             {recipes.map((r) => (
               <li key={`${r.recipe_owner}#${r.recipe_id}`}>
                 <button type="button" className="explore-pick" onClick={() => void open(r.recipe_id, r.recipe_owner)}>
