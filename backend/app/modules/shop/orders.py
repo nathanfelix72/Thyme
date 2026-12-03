@@ -12,7 +12,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from app.modules.recipes.schemas import Ingredient
 from app.modules.settings.store import get_store
-from app.modules.shop import agent, kroger_account, kroger_client, sale_hints
+from app.modules.shop import agent, cart, kroger_account, kroger_client, sale_hints
 from app.modules.shop.kroger_client import (
     KrogerAuthError,
     KrogerCartUnknown,
@@ -168,6 +168,21 @@ def search_products(
 # --- cart ---
 
 
+def _remember(user_id: str, lines: list[cart.Line], source: str, unknown: bool = False) -> None:
+    """Save to the Thyme cart. Kroger already has these, so a failure here
+    must not look like the add failed: that invites adding them twice."""
+    try:
+        cart.record(user_id, lines, source, unknown)
+    except Exception:  # noqa: BLE001
+        logger.exception("could not save items to the Thyme cart")
+
+
+def _run_lines(items: list[Item]) -> list[cart.Line]:
+    return [
+        (item.product, item.quantity, item.ingredient.name) for item in items if item.product
+    ]
+
+
 @dataclass
 class AddOutcome:
     added: int = 0
@@ -233,6 +248,7 @@ def add_approved(user_id: str, run_id: str) -> AddOutcome:
         kroger_client.add_to_cart(token, lines)
     except KrogerCartUnknown as exc:
         store.settle(run_id, ready, "unknown")
+        _remember(user_id, _run_lines(ready), run.context.recipe_title or "Recipe", unknown=True)
         return AddOutcome(
             unknown=len(ready), sent_back=len(changed), message=str(exc)
         )
@@ -248,6 +264,7 @@ def add_approved(user_id: str, run_id: str) -> AddOutcome:
         raise
 
     store.settle(run_id, ready, "added")
+    _remember(user_id, _run_lines(ready), run.context.recipe_title or "Recipe")
     message = f"Added {len(ready)} item{'s' if len(ready) != 1 else ''} to your cart."
     if changed:
         message += f" {len(changed)} changed and need another look."
@@ -267,8 +284,10 @@ def add_product(
     try:
         kroger_client.add_to_cart(token, [line])
     except KrogerCartUnknown as exc:
+        _remember(user_id, [(now, quantity, None)], "Weekly ad", unknown=True)
         return AddOutcome(unknown=quantity, message=str(exc))
     except KrogerAuthError:
         kroger_account.forget(user_id)
         raise
+    _remember(user_id, [(now, quantity, None)], "Weekly ad")
     return AddOutcome(added=quantity, message=f"Added {quantity} × {now.name} to your cart.")

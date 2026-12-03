@@ -17,6 +17,10 @@ type WeekEvent = {
   date: string; meal_name: string; recipe_id: string | null; matched_by: "event" | "title" | null;
   cost: number | null; marginal_cost: number | null; on_sale: boolean; batch?: "double" | null;
 };
+type Spent = {
+  week_start: string; spent: number; in_cart: number; in_cart_items: number; budget: number | null; left: number | null;
+  orders: { id: string; ordered_on: string; item_count: number; estimated_total: number; actual_total: number }[];
+};
 type Week = { week_start: string; week_end: string; calendar_connected: boolean; events: WeekEvent[]; budget: PlanBudget; time_saved: TimeSavedStat | null };
 
 const WEEKS_PER_MONTH = 4.33;
@@ -44,6 +48,7 @@ export function BudgetPage() {
   const [week, setWeek] = useState<Week | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [month, setMonth] = useState<MonthTotals | null>(null);
+  const [spentData, setSpent] = useState<Spent | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [amount, setAmount] = useState("");
@@ -76,11 +81,23 @@ export function BudgetPage() {
     loadSettings().catch((err: Error) => setError(err.message));
   }, [ready, signedIn, loadSettings]);
 
+  const loadSpent = useCallback(async (start: string) => {
+    const tz = encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone);
+    const res = await apiFetch(`/api/budget/spent?start=${start}&timezone_name=${tz}`);
+    if (!res.ok) throw new Error("Could not load what you spent this week.");
+    setSpent((await res.json()) as Spent);
+  }, []);
+
   useEffect(() => {
     if (!ready || !signedIn) return;
     setWeek(null);
     loadWeek(weekStart).catch((err: Error) => setError(err.message));
   }, [ready, signedIn, weekStart, loadWeek]);
+
+  useEffect(() => {
+    if (!ready || !signedIn) return;
+    loadSpent(weekStart).catch((err: Error) => setError(err.message));
+  }, [ready, signedIn, weekStart, loadSpent]);
 
   function shiftWeek(days: number) {
     const d = parseDate(weekStart);
@@ -104,7 +121,7 @@ export function BudgetPage() {
       if (!res.ok) throw new Error("Could not save your budget.");
       setSettings((await res.json()) as Settings);
       setEditing(false);
-      await loadWeek(weekStart);
+      await Promise.all([loadWeek(weekStart), loadSpent(weekStart)]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save your budget.");
     } finally { setSaving(false); }
@@ -114,6 +131,11 @@ export function BudgetPage() {
   const label = week ? `${parseDate(week.week_start).toLocaleDateString([], { month: "short", day: "numeric" })} – ${parseDate(week.week_end).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })}` : "";
   const thisWeek = isoDate(sundayOf(new Date()));
   const budget = week?.budget;
+  // Until the shown week's numbers arrive, show nothing rather than the last week's.
+  const spent = spentData?.week_start === weekStart ? spentData : null;
+  const committed = spent ? spent.spent + spent.in_cart : 0;
+  const spentState = !spent?.budget ? "none" : committed > spent.budget ? "red" : committed > spent.budget * 0.9 ? "amber" : "green";
+  const percent = (value: number) => (spent?.budget ? Math.min(100, (value / spent.budget) * 100) : 0);
 
   return (
     <AuthGate eyebrow="Budget" title="Your grocery budget">
@@ -122,7 +144,7 @@ export function BudgetPage() {
           <div>
             <p className="eyebrow">Budget</p>
             <h1>Your grocery budget</h1>
-            <p className="lede">See what this week's planned meals will cost at your Kroger store, and what's left in your grocery budget.</p>
+            <p className="lede">See what this week's planned meals will cost at your Kroger store, what you've spent, and what's left in your grocery budget.</p>
           </div>
         </div>
         {error ? <p className="assist-error" role="alert">{error}</p> : null}
@@ -172,6 +194,71 @@ export function BudgetPage() {
           {week && !week.calendar_connected ? (
             <p className="budget-unpriced">{budget?.message} <Link to="/plan">Open Plan</Link></p>
           ) : null}
+        </div>
+
+        <div className="budget-card">
+          <div className="budget-head-row">
+            <h2>Spent this week</h2>
+            <Link to="/cart">Open cart</Link>
+          </div>
+          {spent ? (
+            <>
+              <div className="budget-meter">
+                <p className={`budget-meter-headline state-${spentState}`}>
+                  {money(spent.spent)} spent
+                  {spent.in_cart > 0 ? ` + ${money(spent.in_cart)} in cart` : ""}
+                  {spent.budget != null && spent.left != null
+                    ? spent.left >= 0
+                      ? ` · ${money(spent.left)} left of ${money(spent.budget)}`
+                      : ` · ${money(-spent.left)} over your ${money(spent.budget)} budget`
+                    : ""}
+                </p>
+                {spent.budget ? (
+                  <div
+                    className={`budget-meter-bar state-${spentState}`}
+                    role="meter"
+                    aria-valuemin={0}
+                    aria-valuemax={spent.budget}
+                    aria-valuenow={Math.min(committed, spent.budget)}
+                    aria-label="Spent and in your cart this week, against budget"
+                  >
+                    <span style={{ width: `${percent(spent.spent)}%` }} />
+                    {spent.in_cart > 0 ? (
+                      <span className="budget-meter-pending" style={{ width: `${percent(committed) - percent(spent.spent)}%` }} />
+                    ) : null}
+                  </div>
+                ) : null}
+                <p className="budget-meter-note">
+                  From carts you marked as ordered, using the total you paid.
+                  {spent.in_cart > 0
+                    ? ` The lighter part is the estimate for the ${spent.in_cart_items} item${spent.in_cart_items === 1 ? "" : "s"} in your cart, until you mark it ordered or clear it.`
+                    : ""}
+                </p>
+              </div>
+              {spent.orders.length === 0 ? (
+                <p className="budget-unpriced">
+                  No orders this week. After you check out on Kroger, <Link to="/cart">mark your cart as ordered</Link>.
+                </p>
+              ) : (
+                <ul className="budget-meals">
+                  {spent.orders.map((order) => (
+                    <li key={order.id}>
+                      <span>
+                        <span className="budget-meal-date">{dayLabel(order.ordered_on)}</span>
+                        Kroger order · {order.item_count} item{order.item_count === 1 ? "" : "s"}
+                        {order.actual_total !== order.estimated_total ? (
+                          <span className="budget-sub">Estimated {money(order.estimated_total)}</span>
+                        ) : null}
+                      </span>
+                      <span className="budget-price">{money(order.actual_total)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          ) : (
+            <p className="budget-unpriced">Loading…</p>
+          )}
         </div>
 
         {week && week.calendar_connected ? (

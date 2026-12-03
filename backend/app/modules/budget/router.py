@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from app.modules.budget import service, timesaved, week
+from app.modules.budget import service, spending, timesaved, week
 from app.modules.budget.schemas import (
     BudgetSettings,
     BudgetSettingsUpdate,
@@ -71,6 +71,21 @@ def budget_week(
     summary = week.week_summary(user_id, start, timezone_name)
     summary["time_saved"] = timesaved.week_summary(user_id, summary["week_start"])  # None until a plan is approved for the week
     return summary
+
+
+@router.get("/spent")
+def budget_spent(
+    start: date | None = None,
+    timezone_name: str = "America/Boise",
+    user_id: str = Depends(get_current_user_id),
+) -> dict:
+    """Carts marked as ordered in the week containing `start` (default: this week),
+    their actual totals, and what's left of the weekly budget."""
+    try:
+        ZoneInfo(timezone_name)
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid time zone.") from exc
+    return spending.week_spending(user_id, start, timezone_name)
 
 
 class PlanningSessionBody(BaseModel):

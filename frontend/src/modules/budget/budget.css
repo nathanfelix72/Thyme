@@ -10,6 +10,10 @@
 .budget-meter-bar span { display: block; height: 100%; border-radius: 999px; background: var(--leaf); transition: width .25s ease; }
 .budget-meter-bar.state-amber span { background: #d79a1c; }
 .budget-meter-bar.state-red span { background: #c9564b; }
+/* The in-cart estimate, after what's spent: the same color, lighter. */
+.budget-meter-bar:has(.budget-meter-pending) { display: flex; }
+.budget-meter-bar span.budget-meter-pending { opacity: .4; border-radius: 0 999px 999px 0; }
+.budget-meter-bar:has(.budget-meter-pending) span:first-child:not(.budget-meter-pending) { border-radius: 999px 0 0 999px; }
 .budget-meter-note, .budget-meter-hint { margin: 0; font-size: .74rem; color: var(--muted); line-height: 1.35; }
 .budget-quiet { margin: .45rem 0; font-size: .8rem; color: var(--muted); }
 
