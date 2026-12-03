@@ -12,6 +12,8 @@ export type BusyOption = {
   start: string | null;
   when_date?: string | null;
   finish_start?: string;
+  /** Leftovers of a recipe that already makes enough for two dinners: no doubling, no extra cooking. */
+  natural?: boolean;
 };
 
 export type PlanEvent = {
@@ -43,6 +45,9 @@ export type PlanMealLike = {
   batch?: "double";
   leftovers_for?: string;
   leftovers_of?: string;
+  /** The recipe serves at least twice the household: it covers this many dinners. */
+  makes_dinners?: number;
+  natural_leftovers?: boolean;
 };
 
 export const BUSY_ICONS: Record<BusyKind, string> = {
@@ -94,6 +99,7 @@ export function optionTitle(option: BusyOption): string {
 
 /** When the hands-on time happens, e.g. "Prep 20 min · 9:30 AM". */
 export function optionWhen(option: BusyOption, timezone: string): string {
+  if (option.kind === "leftovers" && option.natural) return "No extra cooking: the day before already makes enough";
   if (option.kind === "skip" || !option.start) return option.kind === "skip" ? "Eating out or other plans" : "";
   const at = clock(option.start, timezone);
   const minutes = option.minutes != null ? `${option.minutes} min` : "";

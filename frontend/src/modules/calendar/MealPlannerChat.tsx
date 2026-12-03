@@ -20,7 +20,7 @@ type PlannedMeal = {
   source_url?: string | null; reason?: string;
   // Busy days (no time to cook): the chosen way to cope, the other ways, and the calendar events the choice creates.
   plan_mode?: BusyKind; busy_options?: BusyOption[]; busy_selected?: string; busy_note?: string;
-  events?: PlanEvent[]; batch?: "double"; leftovers_for?: string;
+  events?: PlanEvent[]; batch?: "double"; leftovers_for?: string; makes_dinners?: number; natural_leftovers?: boolean;
 };
 export type MealPlan = {
   timezone: string; buffer_minutes: number; planned_meals: number;
@@ -157,6 +157,7 @@ function MealPlanPreview({ plan, active, startedAt, onAsk, onScheduled, onMealSc
               <div className="thyme-chat-meal-time">
                 {meal.start && formatTime(meal.start, plan.timezone)}{" – "}{meal.end && formatTime(meal.end, plan.timezone)}{" · "}{meal.duration_minutes} min
               </div>
+              {meal.makes_dinners && meal.batch !== "double" && <p className="busy-double-note">Makes enough for {meal.makes_dinners} dinners{meal.natural_leftovers && meal.leftovers_for ? ` (${weekdayName(meal.leftovers_for)} is leftovers)` : ""}</p>}
               {meal.batch === "double" && <p className="busy-double-note">Double batch: this covers {meal.leftovers_for ? `${weekdayName(meal.leftovers_for)}'s` : "the next day's"} leftovers</p>}
               {url && <a href={url} target="_blank" rel="noopener noreferrer">View recipe</a>}
               {scheduledDates.includes(meal.date) && <div className="thyme-chat-schedule-success">✓ Added to calendar</div>}

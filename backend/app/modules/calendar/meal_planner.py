@@ -148,4 +148,4 @@ def generate_meal_plan(user_id: str, request: AvailabilityRequest, query: str = 
         'total_cooking_minutes': sum(p.get('duration_minutes', 0) for p in proposals),
         'requires_confirmation': bool(planned_meals), 'calendar_events_created': 0, 'meals': proposals,
     }
-    return budget_planning.attach(busy_days.finalize(result), user_id)
+    return budget_planning.attach(busy_days.finalize(result, user_id), user_id)

@@ -100,6 +100,15 @@ Switch in chat: "make Tuesday leftovers", "slow cooker for Friday" (ask again fo
 
 **Budget.** A double batch buys a second package of the **bulk** ingredients only (meat and other proteins, fresh produce, dairy, canned goods, pasta/rice/grains, bread and tortillas), shown as ×2 on the grocery list. Spices, dried herbs, seasoning packets, oils, vinegars, condiments and sauces, baking staples and other pantry staples are never doubled (`NON_DOUBLED_CATEGORIES` in `backend/app/modules/budget/planning.py`).
 
+## Household size
+
+Your household size is the **default servings** setting (set it in the setup wizard or Profile → Preferences).
+
+- **Recipe drawer:** the ingredient list has a servings stepper that starts at your household size, shows "Scaled for 6 (×1.5)" with fractions as ½ ¾ 1⅓, and has "Reset to recipe". Lines with no readable quantity stay as written. It is display only; the stored recipe never changes.
+- **Only people-servings scale.** Many catalog recipes only give a yield like "24 cookies" or "1 (9-inch) pie crust". Thyme keeps that wording (`yield_text`) and does not scale (or count packages for) a recipe whose number counts things, or one with no servings listed.
+- **Grocery packages:** scale factor = household ÷ recipe servings (×2 more for a double batch). From a factor of 1.5, bulk ingredients (the same rule as double batches) buy `ceil(factor)` packages, shown as ×2, ×3 and so on; everything else stays at one package, and any factor below 1.5 stays at one.
+- **Natural leftovers:** a recipe that serves at least twice your household is marked "Makes enough for 2 dinners". On a busy day the planner can use it as a leftovers night with no doubling, no extra cooking and no extra cost.
+
 ## LLM / BYOK
 
 | Mode | Who pays | Setup |

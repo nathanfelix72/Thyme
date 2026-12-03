@@ -23,6 +23,7 @@ from typing import Any, Callable
 from app.modules.ingredients.service import add_substitute_ids
 from app.modules.recipes.allergen_rules import find_allergens
 from app.modules.recipes import catalog_instructions, prep_style
+from app.modules.recipes import servings as servings_mod
 from app.modules.recipes.ids import shared_recipe_id
 from app.modules.recipes.ingredients import (
     load_ingredient_table,
@@ -50,7 +51,8 @@ ProgressFn = Callable[[dict[str, Any]], None] | None
 #   4 = source_name is stored on each recipe (attribution in the drawer)
 #   5 = prep_styles / hands_on_minutes are derived for busy-day planning (see prep_style.py)
 #   6 = missing servings are filled from each page's recipeYield (local catalog_instructions.json)
-CATALOG_VERSION = 6
+#   7 = yield_text keeps the yield's wording, so "24 cookies" isn't mistaken for 24 people (servings.py)
+CATALOG_VERSION = 7
 
 
 def _split_lines(raw: str) -> list[str]:
@@ -199,6 +201,16 @@ def import_seed_catalog(
         if merged_steps:
             instructions = catalog_instructions.render_steps(merged_steps)
         tags = _catalog_tags(row)
+        # Servings: the CSV's own column; else its yield column ("24; 24 squares"); else the page's recipeYield.
+        # When it comes from a yield, keep the wording: "24 cookies" is not 24 people (see servings.py).
+        scraped_yield = scraped_yields.get((row.get("recipe_id") or "").strip())
+        if _parse_int(row.get("servings")):
+            servings, yield_text = _parse_int(row.get("servings")), None
+        elif _parse_int(row.get("yield")):
+            servings, yield_text = _parse_int(row.get("yield")), servings_mod.csv_yield_text(row.get("yield"))
+        else:
+            servings = parse_servings(scraped_yield)
+            yield_text = str(scraped_yield).strip()[: servings_mod.MAX_YIELD_CHARS] if servings and scraped_yield else None
         prep = prep_style.derive(
             title=title, tags=tags, text=instructions,
             prep_minutes=_parse_int(row.get("prep_time")), cook_minutes=_parse_int(row.get("cook_time")),
@@ -212,11 +224,8 @@ def import_seed_catalog(
             title=title,
             raw_text=_build_raw_text(title, (row.get("description") or "").strip(), lines, instructions),
             total_time_minutes=_parse_int(row.get("total_time")),
-            servings=(
-                _parse_int(row.get("servings"))
-                or _parse_int(row.get("yield"))
-                or parse_servings(scraped_yields.get((row.get("recipe_id") or "").strip()))
-            ),
+            servings=servings,
+            yield_text=yield_text,
             cuisine=(row.get("cuisine") or "").strip() or None,
             tags=tags,
             ingredient_keywords=[ing.name.lower() for ing in ingredients[:12]],

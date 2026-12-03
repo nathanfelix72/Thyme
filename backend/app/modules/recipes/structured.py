@@ -33,6 +33,7 @@ class StructuredRecipe:
     ingredient_lines: list[str]
     steps: list[str]
     servings: int | None = None
+    yield_text: str | None = None  # the recipeYield as written, so "24 cookies" isn't mistaken for 24 people
     total_minutes: int | None = None
     cuisine: str | None = None
     tags: list[str] = field(default_factory=list)
@@ -75,6 +76,15 @@ def _flatten_steps(value: Any) -> list[tuple[bool, str]]:
             if text:
                 out.append((False, text))
     return out
+
+
+def _yield_text(value: Any) -> str | None:
+    """recipeYield as written (for telling people from cookies); None when it has no number to go with servings."""
+    if parse_servings(value) is None:
+        return None
+    parts = value if isinstance(value, list) else [value]
+    texts = [str(p).strip() for p in parts if isinstance(p, (str, int, float)) and not isinstance(p, bool) and str(p).strip()]
+    return " / ".join(dict.fromkeys(texts))[:120] or None
 
 
 def parse_servings(value: Any) -> int | None:
@@ -153,6 +163,7 @@ def from_jsonld(node: dict) -> StructuredRecipe | None:
         ingredient_lines=ingredient_lines,
         steps=[f"{text}:" if heading else text for heading, text in steps],
         servings=parse_servings(node.get("recipeYield")),
+        yield_text=_yield_text(node.get("recipeYield")),
         total_minutes=total_minutes(node),
         cuisine=cuisine or None,
         tags=build_tags(node),
@@ -176,6 +187,7 @@ def build_recipe(user_id: str, structured: StructuredRecipe, source_doc: str | N
     meta = RecipeMetadata(
         total_time_minutes=structured.total_minutes,
         servings=structured.servings,
+        yield_text=structured.yield_text,
         cuisine=structured.cuisine,
         ingredient_keywords=[ing.name.lower() for ing in ingredients[:12]],
         tags=structured.tags,

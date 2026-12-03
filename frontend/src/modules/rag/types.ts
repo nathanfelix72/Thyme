@@ -63,6 +63,10 @@ export type Recipe = {
   difficulty: "easy" | "medium" | "hard" | null;
   total_time_minutes: number | null;
   servings: number | null;
+  /** The yield as written ("24 squares") when the serving count came from it. */
+  yield_text?: string | null;
+  /** False when `servings` counts things (cookies), not people: it must not be scaled by household size. */
+  servings_are_people?: boolean;
   cuisine: string | null;
   tags: string[];
   source_url: string | null;

@@ -26,6 +26,7 @@ test("when the hands-on time happens", () => {
   assert.equal(plain(optionWhen(opt({ kind: "make_ahead", start: "2030-03-04T17:40:00-07:00", when_date: "2030-03-04", finish_start: "2030-03-05T17:15:00-07:00" }), TZ)), "Prep 20 min Monday · 5:40 PM, then reheat 5:15 PM");
   assert.equal(plain(optionWhen(opt({ kind: "make_ahead", start: "2030-03-04T17:40:00-07:00", when_date: "2030-03-04" }), TZ)), "Prep 20 min Monday · 5:40 PM");
   assert.equal(optionWhen(opt({ kind: "skip", start: null, minutes: null }), TZ), "Eating out or other plans");
+  assert.equal(optionWhen(opt({ kind: "leftovers", natural: true, start: null, minutes: null }), TZ), "No extra cooking: the day before already makes enough");
 });
 
 test("titles", () => {

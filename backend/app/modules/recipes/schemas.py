@@ -64,7 +64,7 @@ def clean_dish_type(value: object, *, keep_default: bool = False) -> str | None:
 
 IMAGE_URL_MAX_CHARS = 2048
 # Derived at read time from image_key / image_url; never written to a recipe store.
-DERIVED_FIELDS = {"image", "thumb", "planning"}
+DERIVED_FIELDS = {"image", "thumb", "planning", "servings_are_people"}
 
 
 def clean_image_url(value: object) -> str | None:
@@ -102,6 +102,9 @@ class Recipe(BaseModel):
     difficulty: Difficulty | None = None
     total_time_minutes: int | None = None
     servings: int | None = None
+    # The yield as written ("24 squares", "serves 4-6") when the serving count came from it; lets us tell a
+    # count of people from a count of cookies (see servings.py).
+    yield_text: str | None = Field(default=None, max_length=120)
     cuisine: str | None = None
     tags: list[str] = Field(default_factory=list)
     ingredient_keywords: list[str] = Field(default_factory=list)
@@ -164,6 +167,14 @@ class Recipe(BaseModel):
         from app.modules.recipes.prep_style import clean_styles
 
         return clean_styles(value)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def servings_are_people(self) -> bool:
+        """False when `servings` came from a yield like "24 cookies": it must not be scaled by household size."""
+        from app.modules.recipes.servings import yield_is_people
+
+        return yield_is_people(self.yield_text)
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -336,6 +347,7 @@ class RecipeMetadata(BaseModel):
     servings: int | None = None
     cuisine: str | None = None
     dish_type: str | None = None
+    yield_text: str | None = None
     prep_styles: list[str] | None = None  # the AI's suggestion (validated); merged with the rules in prep_style.py
     hands_on_minutes: int | None = None
     ingredient_keywords: list[str] = Field(default_factory=list)

@@ -115,6 +115,7 @@ def _from_segment(
         recipe_id=str(uuid.uuid4()),
         prep_styles=prep.prep_styles,
         hands_on_minutes=prep.hands_on_minutes,
+        yield_text=meta.yield_text,
         source=source,
         title=segment.title.strip() or "Untitled recipe",
         raw_text=segment.raw_text.strip(),

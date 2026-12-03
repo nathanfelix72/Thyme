@@ -28,6 +28,7 @@ from app.modules.budget.schemas import BudgetSettings
 from app.modules.budget.store import get_budget_store
 from app.modules.ingredients import service as ingredient_service
 from app.modules.pantry_match import ingredient_in_pantry, pantry_ingredient_ids
+from app.modules.recipes import servings as servings_rules
 from app.modules.recipes.service import get_recipe
 from app.modules.settings.store import get_store  # read-only use
 from app.modules.shared.kroger_terms import kroger_search_term
@@ -112,6 +113,8 @@ class RecipeNeeds:
     needs: list[Need] = field(default_factory=list)
     in_pantry: list[str] = field(default_factory=list)
     unmatched: list[tuple[str, str]] = field(default_factory=list)  # (name, reason)
+    servings: int | None = None  # the recipe's serving count, and whether it counts people (servings.py)
+    people: bool = True
 
 
 @dataclass
@@ -130,7 +133,7 @@ def recipe_needs(user_id: str, recipe_id: str, pantry_items: list[dict], pantry_
     recipe = get_recipe(user_id, recipe_id) if recipe_id else None
     if recipe is None:
         return None
-    result = RecipeNeeds(recipe_id=recipe.recipe_id, title=recipe.title)
+    result = RecipeNeeds(recipe_id=recipe.recipe_id, title=recipe.title, servings=recipe.servings, people=recipe.servings_are_people)
     seen: set[str] = set()
     for ingredient in recipe.ingredients:
         name = ingredient.name.strip()
@@ -167,6 +170,7 @@ class Session:
         self.location_id = location_id
         self.store_name = store_name
         self.weekly = weekly
+        self.household = int(get_store().get(user_id).default_servings or 0) or None  # people to cook for
         self.pantry_items = pantry_store.list_items(user_id)
         self.pantry_ids = pantry_ingredient_ids(self.pantry_items)
         self._needs: dict[str, RecipeNeeds | None] = {}
@@ -371,6 +375,22 @@ def _state(total: float, budget: float | None) -> str | None:
     return "amber" if total >= budget * AMBER_FRACTION else "green"
 
 
+def meal_scale(session: "Session", meal: dict[str, Any], rn: RecipeNeeds | None) -> float:
+    """How many times the recipe's quantities this meal needs: household / recipe servings (when the recipe's
+    serving count is people), times 2 for a double batch."""
+    factor = servings_rules.scale_factor(session.household, rn.servings if rn else None, rn.people if rn else True)
+    return factor * (2 if meal.get("batch") == "double" else 1)
+
+
+def copies_for(meal: dict[str, Any], rn: RecipeNeeds, need: Need, session: "Session | None" = None) -> int:
+    """Packages of this ingredient the meal buys. Bulk ingredients buy ceil(scale) packages once the scale
+    reaches 1.5 (servings.SCALE_PACKAGES_FROM); non-bulk ingredients stay at one; less than that stays at one."""
+    scale = meal.get("_scale")
+    if scale is None:
+        return 2 if meal.get("batch") == "double" and need.doubles else 1  # no household known: just the double batch
+    return servings_rules.packages_for(scale, need.doubles)
+
+
 def estimate_plan_cost(
     user_id: str,
     meals: list[dict[str, Any]],
@@ -390,6 +410,7 @@ def estimate_plan_cost(
 
     ids = [m.get("recipe_id") or "" for m in meals]
     needs_by_meal = [session.needs(rid) if rid else None for rid in ids]
+    meals = [{**m, "_scale": meal_scale(session, m, rn)} if session.household else dict(m) for m, rn in zip(meals, needs_by_meal)]
     unique: dict[str, Need] = {}
     uses: dict[str, int] = {}
     packages: dict[str, int] = {}  # packages to buy: 2 when a double batch needs a bulk ingredient
@@ -399,7 +420,7 @@ def estimate_plan_cost(
         for need in rn.needs:
             unique.setdefault(need.ingredient_id, need)
             uses[need.ingredient_id] = uses.get(need.ingredient_id, 0) + 1
-            packages[need.ingredient_id] = max(packages.get(need.ingredient_id, 1), 2 if meal.get("batch") == "double" and need.doubles else 1)
+            packages[need.ingredient_id] = max(packages.get(need.ingredient_id, 1), copies_for(meal, rn, need))
     session.prefetch(list(unique.values()))
 
     if unique and session.errors and not any(isinstance(session._prices.get(i), Priced) for i in unique):
@@ -429,7 +450,7 @@ def estimate_plan_cost(
             if not isinstance(priced, Priced):
                 unpriced.append({"name": need.name, "reason": priced, "meal": label})
                 continue
-            copies = 2 if meal.get("batch") == "double" and need.doubles else 1
+            copies = copies_for(meal, rn, need)
             cost += priced.price * copies
             if uses[need.ingredient_id] == 1:
                 marginal += priced.price * copies
@@ -453,6 +474,7 @@ def estimate_plan_cost(
             "cost": round(cost, 2), "marginal_cost": round(marginal, 2),
             "on_sale": bool(meal_sales), "sale_items": meal_sales,
             **({"batch": "double"} if meal.get("batch") == "double" else {}),
+            **({"scale": round(meal["_scale"], 2)} if meal.get("_scale") not in (None, 1.0) else {}),
         })
 
     total = round(sum(g["price"] for g in grocery.values()), 2)

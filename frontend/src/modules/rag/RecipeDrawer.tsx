@@ -15,6 +15,9 @@ import { LibrarySourceNote } from "./LibrarySourceNote";
 import { PrepStylesEditor } from "./PrepStylesEditor";
 import type { PrepDraft } from "./PrepStylesEditor";
 import { draftFromPlanning, planningPayload } from "./prepStyles";
+import { scaleFactor, scaleIngredient } from "./scaling";
+import { ServingsScaler } from "./ServingsScaler";
+import { useHousehold } from "./useHousehold";
 import { RecipeCostLine } from "../budget/RecipeCostLine";
 import type { Recipe, RecipeIngredientAlternative } from "./types";
 
@@ -238,6 +241,19 @@ export function RecipeDrawer({
   const lines = useMemo(
     () => (recipe ? ingredientLines(recipe) : []),
     [recipe],
+  );
+
+  // Household scaling: display only. Starts at the household's size for recipes whose servings count people.
+  const household = useHousehold();
+  const baseServings = recipe?.servings ?? null;
+  const servingsArePeople = recipe?.servings_are_people !== false;
+  const defaultServings = baseServings && servingsArePeople && household ? household : baseServings;
+  const [servingsTarget, setServingsTarget] = useState<number | null>(null);
+  useEffect(() => { setServingsTarget(defaultServings); }, [recipe?.recipe_id, defaultServings]);
+  const servingsFactor = scaleFactor(servingsTarget ?? defaultServings, baseServings);
+  const scaledIngredients = useMemo(
+    () => (recipe ? recipe.ingredients.map((ing) => scaleIngredient(ing, servingsFactor)) : []),
+    [recipe, servingsFactor],
   );
 
   if (!recipe || !draft) return null;
@@ -871,9 +887,10 @@ export function RecipeDrawer({
               {lines.length > 0 ? (
                 <section className="cook-section">
                   <h3>Ingredients</h3>
+                  <ServingsScaler base={baseServings} target={servingsTarget ?? defaultServings} people={servingsArePeople} yieldText={active.yield_text} onChange={setServingsTarget} />
                   <ul className="cook-checklist">
                     {lines.map((line, idx) => {
-                      const ingredient = active.ingredients[idx];
+                      const ingredient = scaledIngredients[idx];
                       const alternatives = ingredient?.alternatives || [];
                       const selectedOption = ingredientChoice[idx] ?? -1;
                       const alternate = selectedOption >= 0 ? alternatives[selectedOption] : null;

@@ -797,7 +797,7 @@ def _budgeted(user_id, response, refresh=True):
     if isinstance(data, dict) and isinstance(data.get("meals"), list) and (refresh or "budget" not in data):
         from app.modules.budget import planning as budget_planning
         from app.modules.calendar import busy_days
-        busy_days.finalize(data)
+        busy_days.finalize(data, user_id)
         budget_planning.attach(data, user_id)
     return response
 

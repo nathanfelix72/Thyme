@@ -79,8 +79,8 @@ def hit(rid, title, minutes=40, score=0.9):
             "score": score, "ingredient_keywords": [], "difficulty": None, "cuisine": None, "origin": "library"}
 
 
-def save(rid, title, *, minutes=40, styles=None, hands_on=None, ingredients=(), owner=USER, tags=("dinner",), **kw):
-    recipe = Recipe(user_id=owner, recipe_id=rid, source="upload", title=title, servings=4, total_time_minutes=minutes, tags=list(tags),
+def save(rid, title, *, minutes=40, styles=None, hands_on=None, ingredients=(), owner=USER, tags=("dinner",), servings=4, **kw):
+    recipe = Recipe(user_id=owner, recipe_id=rid, source="upload", title=title, servings=servings, total_time_minutes=minutes, tags=list(tags),
                     prep_styles=styles, hands_on_minutes=hands_on, ingredients=[ing(i, i) for i in ingredients], **kw)
     get_recipe_store().put(recipe)
     return recipe

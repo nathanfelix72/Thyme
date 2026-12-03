@@ -38,6 +38,8 @@ from app.modules.calendar import agent_tools
 from app.modules.calendar.availability import TimeWindow, choose_cooking_slot
 from app.modules.calendar.schemas import AvailabilityRequest
 from app.modules.recipes import prep_style
+from app.modules.recipes import servings as servings_rules
+from app.modules.recipes.service import get_recipe
 from app.modules.recipes.schemas import Recipe
 
 log = logging.getLogger("thyme.busy_days")
@@ -66,6 +68,7 @@ PRICED_CANDIDATES_PER_KIND = 6  # recipes whose cost is looked up per kind
 # Pre-selection: a base preference per kind (no extra cooking beats a quick meal), then adjusted by
 # the recipe's rating, its budget cost and variety. Skip is only chosen when nothing else fits.
 BASE_PREFERENCE = {SLOW_COOKER: 0.60, LEFTOVERS: 0.55, PRESSURE_COOKER: 0.55, QUICK: 0.50, MAKE_AHEAD: 0.45, SKIP: 0.0}
+NATURAL_LEFTOVERS_BONUS = 0.05  # a recipe that already makes enough for two dinners beats cooking a double batch
 BUDGET_WEIGHT = 0.25  # score lost when an option would use the whole week's budget
 VARIETY_PENALTY = 0.15  # per other busy day already using the same kind
 NON_DINNER_DISH_TYPES = frozenset({"dessert", "cookies", "drink", "sauce", "breakfast"})
@@ -154,6 +157,7 @@ class Context:
     plan_prefs: dict[str, Any] = field(default_factory=dict)
     day_prefs: dict[str, Any] = field(default_factory=dict)
     windows: dict[str, list[TimeWindow]] = field(default_factory=dict)
+    household: int | None = None  # people to cook for (the user's default servings)
     cooking_start: time = time(16, 0)  # where the day's normal cooking window begins (a double batch is cooked inside it)
     session: Any = None  # budget.planning.Session when prices + a budget exist
     _pool: list[Candidate] | None = None
@@ -321,6 +325,10 @@ def _leftovers_option(ctx: Context, on: date) -> dict[str, Any] | None:
     prev = next((m for m in ctx.meals if m["date"] == before.isoformat()), None)
     if not prev or prev.get("status") != "proposed" or prev.get("batch") or not prev.get("recipe_id") or not prev.get("duration_minutes"):
         return None
+    recipe = get_recipe(ctx.user_id, prev["recipe_id"])
+    if recipe is not None and servings_rules.natural_dinners(recipe.servings, ctx.household, recipe.servings_are_people) >= 2:
+        # The recipe already makes enough for two dinners: no doubling, no extra time, no extra cost.
+        return {"kind": LEFTOVERS, "prev": prev, "events": [], "earlier": None, "natural": True}
     original = (prev["start"], prev["end"], prev["duration_minutes"])
     # An earlier day's meal may itself be a leftovers source for only one busy day; and a day that is itself busy can't be one.
     minutes = math.ceil(prev["duration_minutes"] * DOUBLE_BATCH_TIME_FACTOR)
@@ -354,14 +362,16 @@ def options_for(ctx: Context, on: date) -> list[dict[str, Any]]:
     if leftovers:
         prev = leftovers["prev"]
         cost = None
-        if ctx.session is not None and ctx.session.weekly:
+        if leftovers.get("natural"):
+            cost = 0.0
+        elif ctx.session is not None and ctx.session.weekly:
             try:
                 cost = ctx.session.double_extra(prev["recipe_id"])
             except Exception:  # noqa: BLE001
                 cost = None
         cand = next((c for c in pool if c.recipe.recipe_id == prev["recipe_id"]), None)
-        leftovers.update(score=ctx.score(LEFTOVERS, cand, day, cost), recipe_id=prev["recipe_id"], meal_name=prev.get("meal_name"),
-                         extra_cost=cost)
+        leftovers.update(score=round(ctx.score(LEFTOVERS, cand, day, cost) + (NATURAL_LEFTOVERS_BONUS if leftovers.get("natural") else 0.0), 4),
+                         recipe_id=prev["recipe_id"], meal_name=prev.get("meal_name"), extra_cost=cost)
         found.append(leftovers)
 
     builders = {
@@ -405,9 +415,10 @@ def compact(option: dict[str, Any]) -> dict[str, Any]:
     elif earlier:
         minutes = earlier["duration_minutes"]
     return {
+        **({"natural": True, "when_date": option["prev"]["date"]} if option.get("natural") else {}),
         "id": option["id"], "kind": option["kind"], "recipe_id": option.get("recipe_id"), "meal_name": option.get("meal_name"),
         "minutes": minutes, "start": first["start"] if first else (earlier["start"] if earlier else None),
-        "when_date": (first or (earlier["events"][0] if earlier else {})).get("date"),
+        **({"when_date": (first or (earlier["events"][0] if earlier else {})).get("date")} if not option.get("natural") else {}),
         **({"finish_start": option["events"][1]["start"]} if len(option["events"]) > 1 else {}),
     }
 
@@ -427,7 +438,9 @@ def _revert_leftovers(meals: list[dict[str, Any]], meal: dict[str, Any]) -> None
     if meal.get("plan_mode") != LEFTOVERS:
         return
     earlier = _meal_at(meals, (date.fromisoformat(meal["date"]) - timedelta(days=1)).isoformat())
-    if earlier and earlier.get("batch") == "double":
+    if earlier and earlier.pop("natural_leftovers", None):
+        earlier.pop("leftovers_for", None)
+    elif earlier and earlier.get("batch") == "double":
         original = earlier.pop("batch_original", None)
         if original:
             earlier.update(original)
@@ -460,27 +473,52 @@ def apply(meals: list[dict[str, Any]], on: str, option: dict[str, Any], options:
         prev = option["prev"]
         earlier = option["earlier"]
         meal["leftovers_of"] = prev["recipe_id"]
-        prev["batch_original"] = earlier["original"]
-        prev.update(batch="double", duration_minutes=earlier["duration_minutes"], start=earlier["start"], end=earlier["end"],
-                    events=earlier["events"], leftovers_for=on)
+        if option.get("natural"):  # nothing changes about the earlier meal: it already makes enough
+            prev.update(natural_leftovers=True, leftovers_for=on)
+            meal["natural"] = True
+        else:
+            prev["batch_original"] = earlier["original"]
+            prev.update(batch="double", duration_minutes=earlier["duration_minutes"], start=earlier["start"], end=earlier["end"],
+                        events=earlier["events"], leftovers_for=on)
     return meal
 
 
 # ---- plan-level bookkeeping --------------------------------------------------------------------------------------------
 
 
-def finalize(plan: dict[str, Any]) -> dict[str, Any]:
+def annotate_natural_leftovers(plan: dict[str, Any], user_id: str) -> None:
+    """Mark meals whose recipe already makes enough for two or more of the household's dinners."""
+    try:
+        from app.modules.settings.store import get_store
+
+        household = int(get_store().get(user_id).default_servings or 0) or None
+        for meal in plan.get("meals") or []:
+            if meal.get("status") != "proposed" or not meal.get("recipe_id"):
+                continue
+            recipe = get_recipe(user_id, meal["recipe_id"])
+            dinners = servings_rules.natural_dinners(recipe.servings, household, recipe.servings_are_people) if recipe else 0
+            if dinners >= 2:
+                meal["makes_dinners"] = dinners
+            else:
+                meal.pop("makes_dinners", None)
+    except Exception:  # noqa: BLE001 - a nicety; never blocks planning
+        log.warning("could not annotate natural leftovers", exc_info=True)
+
+
+def finalize(plan: dict[str, Any], user_id: str | None = None) -> dict[str, Any]:
     """Keep the plan consistent after any edit: drop leftovers choices whose earlier meal changed,
     and refresh the counts and the "needs approval" flag."""
     meals = plan.get("meals") or []
+    if user_id:
+        annotate_natural_leftovers(plan, user_id)
     for meal in meals:
         if meal.get("status") != "busy_day" or meal.get("plan_mode") != LEFTOVERS:
             continue
         earlier = _meal_at(meals, (date.fromisoformat(meal["date"]) - timedelta(days=1)).isoformat())
-        ok = bool(earlier and earlier.get("status") == "proposed" and earlier.get("batch") == "double"
-                  and earlier.get("recipe_id") == meal.get("leftovers_of"))
+        ok = bool(earlier and earlier.get("status") == "proposed" and earlier.get("recipe_id") == meal.get("leftovers_of")
+                  and (earlier.get("batch") == "double" or earlier.get("natural_leftovers")))
         if not ok:  # the meal being doubled was removed or replaced
-            for key in ("recipe_id", "meal_name", "leftovers_of", "duration_minutes", "servings", "source_url", "hands_on_minutes"):
+            for key in ("recipe_id", "meal_name", "leftovers_of", "duration_minutes", "servings", "source_url", "hands_on_minutes", "natural"):
                 meal.pop(key, None)
             meal.update(plan_mode=SKIP, busy_selected=SKIP, events=[],
                         busy_note="Leftovers were removed because the meal before it changed.")
@@ -519,6 +557,12 @@ def _session(user_id: str):
         return None
 
 
+def _household(user_id: str) -> int | None:
+    from app.modules.settings.store import get_store
+
+    return int(get_store().get(user_id).default_servings or 0) or None
+
+
 def add_busy_day_options(user_id: str, request: AvailabilityRequest, proposals: list[dict[str, Any]], *,
                          prefs: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Called when a plan is drafted: days with no meal that fits become busy days with options.
@@ -529,7 +573,8 @@ def add_busy_day_options(user_id: str, request: AvailabilityRequest, proposals: 
     try:
         work = deepcopy(proposals)
         ctx = Context(user_id, ZoneInfo(request.timezone_name), work, request.meal_time, request.buffer_minutes,
-                      plan_prefs=dict(prefs or {}), cooking_start=request.cooking_start, session=_session(user_id))
+                      plan_prefs=dict(prefs or {}), cooking_start=request.cooking_start, session=_session(user_id),
+                      household=_household(user_id))
         ctx.load_windows([date.fromisoformat(p["date"]) for p in work])
         changed = False
         for p in sorted((m for m in work if m.get("status") in ("unavailable", "no_matching_recipe")), key=lambda m: m["date"]):
@@ -583,7 +628,8 @@ def _build_context(user_id: str, plan: dict[str, Any], timezone_name: str) -> Co
     start = prefs.get("cooking_start")
     ctx = Context(user_id, ZoneInfo(timezone_name), plan["meals"], dinner, int(plan.get("buffer_minutes", 15)),
                   plan_prefs=prefs, day_prefs=plan.get("day_preferences") or {},
-                  cooking_start=time.fromisoformat(start) if isinstance(start, str) else time(16, 0), session=_session(user_id))
+                  cooking_start=time.fromisoformat(start) if isinstance(start, str) else time(16, 0), session=_session(user_id),
+                  household=_household(user_id))
     ctx.load_windows([date.fromisoformat(m["date"]) for m in plan["meals"]])
     return ctx
 
@@ -620,7 +666,7 @@ def handle(user_id: str, message: str, timezone_name: str, plan: dict[str, Any] 
     if current in [o["id"] for o in chosen] and len(chosen) > 1:  # asking again for the same kind: show the next recipe
         pick = chosen[([o["id"] for o in chosen].index(current) + 1) % len(chosen)]
     apply(working["meals"], target["date"], pick, options)
-    finalize(working)
+    finalize(working, user_id)
     return BusyEdit(_describe(day_name, pick, ctx), working)
 
 
@@ -631,6 +677,8 @@ def _describe(day: str, option: dict[str, Any], ctx: Context) -> str:
     kind, name = option["kind"], option.get("meal_name")
     if kind == SKIP:
         return f"Okay, no meal planned for {day}. Nothing has been scheduled."
+    if kind == LEFTOVERS and option.get("natural"):
+        return f"{day} will be leftovers of {name}: the day before already makes enough for two dinners, so there's no extra cooking. Nothing has been scheduled."
     if kind == LEFTOVERS:
         e = option["earlier"]
         return (f"{day} will be leftovers: I'll make a double batch of {name} on the day before "
