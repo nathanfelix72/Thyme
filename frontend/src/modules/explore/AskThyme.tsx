@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import ReactMarkdown from "react-markdown";
 import { Link } from "react-router-dom";
 import { useAuth } from "../../auth/AuthContext";
 import { apiFetch } from "../../lib/api";
@@ -244,7 +245,9 @@ export function AskThyme() {
         ) : null}
         {turns.map((turn) => (
           <article key={turn.id} className={`explore-turn explore-turn-${turn.role}`}>
-            <div className="explore-bubble">{turn.text}</div>
+            <div className={`explore-bubble${turn.role === "assistant" ? " explore-bubble-markdown" : ""}`}>
+              {turn.role === "assistant" ? <ReactMarkdown>{turn.text}</ReactMarkdown> : turn.text}
+            </div>
             {turn.citations?.length ? (
               <ol className="chat-citations" aria-label="Sources used in this answer">
                 {turn.citations.map((citation) => {
@@ -287,59 +290,13 @@ export function AskThyme() {
       </div>
 
       <div className="explore-ask-row">
-      <span className="explore-ask-label">Filters</span>
-      <div className="explore-filters" role="group" aria-label="Filters">
-        <label className={`explore-chip${pantryOnly && !noPantry ? " is-on" : ""}${noPantry ? " is-disabled" : ""}`}>
-          <input type="checkbox" checked={pantryOnly && !noPantry} onChange={(e) => setPantryOnly(e.target.checked)} disabled={busy || noPantry} />
-          Only what's in my pantry
-        </label>
-        {pantryOnly && !noPantry ? (
-          <label className="explore-chip">
-            Missing up to
-            <select value={pantryMissingMax} onChange={(e) => setPantryMissingMax(Number(e.target.value))} disabled={busy} aria-label="Missing ingredients allowed">
-              <option value={0}>0 items</option>
-              <option value={1}>1 item</option>
-              <option value={2}>2 items</option>
-            </select>
-          </label>
-        ) : null}
-        <label className="explore-chip">
-          Ready within
-          <input type="number" min={1} value={maxTime} onChange={(e) => setMaxTime(e.target.value)} placeholder="any" disabled={busy} aria-label="Ready within minutes" />
-          min
-        </label>
-        <label className="explore-chip">
-          <select value={difficulty} onChange={(e) => setDifficulty(e.target.value)} disabled={busy} aria-label="Difficulty">
-            <option value="">Any difficulty</option>
-            <option value="easy">Easy</option>
-            <option value="medium">Medium</option>
-            <option value="hard">Hard</option>
-          </select>
-        </label>
-        <label className="explore-chip">
-          <input value={cuisine} onChange={(e) => setCuisine(e.target.value)} placeholder="Any cuisine" disabled={busy} aria-label="Cuisine" />
-        </label>
-        <label className={`explore-chip${web ? " is-on" : ""}`}>
-          <input type="checkbox" checked={web} onChange={(e) => setWeb(e.target.checked)} disabled={busy} />
-          Search the web
-        </label>
-        <button type="button" className={`explore-chip explore-chip-button${moreFilters ? " is-on" : ""}`} onClick={() => setMoreFilters((v) => !v)} aria-expanded={moreFilters}>
-          More filters {moreFilters ? "−" : "+"}
-        </button>
-      </div>
-      </div>
-      {noPantry ? <p className="explore-hint">Your pantry is empty, so there's nothing to match yet. <Link to="/pantry">Add what you have</Link> to use the pantry filter.</p> : null}
-      {moreFilters ? (
-        <div className="explore-more-filters">
-          <label className="check-row">
-            <input type="checkbox" checked={requirePantryMatch} onChange={(e) => setRequirePantryMatch(e.target.checked)} disabled={busy || noPantry} />
-            Only recipes using at least one pantry ingredient
-          </label>
-          <label>Must include<IngredientTypeahead options={ingredientOptions} selected={includeIngredients} onChange={setIncludeIngredients} placeholder="Find an ingredient…" disabled={busy} strictSelection valueMode="id" /></label>
-          <label>Exclude<IngredientTypeahead options={ingredientOptions} selected={excludeIngredients} onChange={setExcludeIngredients} placeholder="Find an ingredient…" disabled={busy} strictSelection valueMode="id" /></label>
-          <p className="explore-hint">Salt, pepper, water, oil, butter, sugar, flour and optional ingredients never count as missing.</p>
+        <span className="explore-ask-label">Try</span>
+        <div className="explore-suggestions" aria-label="Suggestions">
+          {SUGGESTIONS.map((suggestion) => (
+            <button key={suggestion} type="button" disabled={busy} onClick={() => void send(suggestion)}>{suggestion}</button>
+          ))}
         </div>
-      ) : null}
+      </div>
 
       <form className="explore-composer" ref={composerRef} onSubmit={onSubmit}>
         <textarea
@@ -354,13 +311,59 @@ export function AskThyme() {
         <button type="submit" className="budget-btn explore-send" disabled={busy || !message.trim()}>{busy ? "Finding…" : "Send"}</button>
       </form>
       <div className="explore-ask-row">
-      <span className="explore-ask-label">Try</span>
-      <div className="explore-suggestions" aria-label="Suggestions">
-        {SUGGESTIONS.map((suggestion) => (
-          <button key={suggestion} type="button" disabled={busy} onClick={() => void send(suggestion)}>{suggestion}</button>
-        ))}
+        <span className="explore-ask-label">Filters</span>
+        <div className="explore-filters" role="group" aria-label="Filters">
+          <label className={`explore-chip${pantryOnly && !noPantry ? " is-on" : ""}${noPantry ? " is-disabled" : ""}`}>
+            <input type="checkbox" checked={pantryOnly && !noPantry} onChange={(e) => setPantryOnly(e.target.checked)} disabled={busy || noPantry} />
+            Only what's in my pantry
+          </label>
+          {pantryOnly && !noPantry ? (
+            <label className="explore-chip">
+              Missing up to
+              <select value={pantryMissingMax} onChange={(e) => setPantryMissingMax(Number(e.target.value))} disabled={busy} aria-label="Missing ingredients allowed">
+                <option value={0}>0 items</option>
+                <option value={1}>1 item</option>
+                <option value={2}>2 items</option>
+              </select>
+            </label>
+          ) : null}
+          <label className="explore-chip">
+            Ready within
+            <input type="number" min={1} value={maxTime} onChange={(e) => setMaxTime(e.target.value)} placeholder="any" disabled={busy} aria-label="Ready within minutes" />
+            min
+          </label>
+          <label className="explore-chip">
+            <select value={difficulty} onChange={(e) => setDifficulty(e.target.value)} disabled={busy} aria-label="Difficulty">
+              <option value="">Any difficulty</option>
+              <option value="easy">Easy</option>
+              <option value="medium">Medium</option>
+              <option value="hard">Hard</option>
+            </select>
+          </label>
+          <label className="explore-chip">
+            <input value={cuisine} onChange={(e) => setCuisine(e.target.value)} placeholder="Any cuisine" disabled={busy} aria-label="Cuisine" />
+          </label>
+          <label className={`explore-chip${web ? " is-on" : ""}`}>
+            <input type="checkbox" checked={web} onChange={(e) => setWeb(e.target.checked)} disabled={busy} />
+            Search the web
+          </label>
+          <button type="button" className={`explore-chip explore-chip-button${moreFilters ? " is-on" : ""}`} onClick={() => setMoreFilters((v) => !v)} aria-expanded={moreFilters}>
+            More filters {moreFilters ? "−" : "+"}
+          </button>
+        </div>
       </div>
-      </div>
+      {noPantry ? <p className="explore-hint">Your pantry is empty, so there's nothing to match yet. <Link to="/pantry">Add what you have</Link> to use the pantry filter.</p> : null}
+      {moreFilters ? (
+        <div className="explore-more-filters">
+          <label className="check-row">
+            <input type="checkbox" checked={requirePantryMatch} onChange={(e) => setRequirePantryMatch(e.target.checked)} disabled={busy || noPantry} />
+            Only recipes using at least one pantry ingredient
+          </label>
+          <label>Must include<IngredientTypeahead options={ingredientOptions} selected={includeIngredients} onChange={setIncludeIngredients} placeholder="Find an ingredient…" disabled={busy} strictSelection valueMode="id" /></label>
+          <label>Exclude<IngredientTypeahead options={ingredientOptions} selected={excludeIngredients} onChange={setExcludeIngredients} placeholder="Find an ingredient…" disabled={busy} strictSelection valueMode="id" /></label>
+          <p className="explore-hint">Salt, pepper, water, oil, butter, sugar, flour and optional ingredients never count as missing.</p>
+        </div>
+      ) : null}
 
       <RecipeDrawer
         recipe={selected}
