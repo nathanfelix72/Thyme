@@ -57,6 +57,7 @@ class SettingsPublic(BaseModel):
     units: Units = "us"
     default_servings: int = 4
     shopping_preference: ShoppingPreference = "cheapest"
+    dinner_time: str = "18:00"
     inactive_calendar_ids: list[str] = Field(default_factory=list)
 
 
@@ -93,6 +94,11 @@ class SettingsUpdate(BaseModel):
     units: Units | None = None
     shopping_preference: ShoppingPreference | None = None
     default_servings: int | None = Field(default=None, ge=1, le=48)
+    dinner_time: str | None = Field(
+        default=None,
+        pattern=r"^([01]\d|2[0-3]):(00|15|30|45)$",
+        description="Usual dinner time as HH:MM on a 15-minute step; the meal planner's default.",
+    )
     inactive_calendar_ids: list[str] | None = Field(
         default=None,
         description="Google calendar ids marked inactive/hidden on Plan.",

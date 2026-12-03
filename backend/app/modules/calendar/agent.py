@@ -1242,6 +1242,8 @@ def named_recipe_plan(user_id, message, timezone_name, history):
     decision = validate_calendar_constraints(decision, message, [], timezone_name)
     if decision.action == 'respond':
         return edit_result(decision.message)
+    from app.modules.calendar.dinner_time import apply_usual_dinner_time
+    decision = apply_usual_dinner_time(decision, user_id, message)
     request = build_availability_request(decision, timezone_name)
     existing = scheduled_meals_by_date(user_id, request)
     if existing:
@@ -1406,6 +1408,9 @@ def run_agent(
     if pending_decision is None:
         decision = validate_custom_meal(decision, message, history)
         decision = validate_calendar_constraints(decision, message, history, timezone_name)
+    if decision.action in ('generate_plan', 'plan_specific_meal', 'check_availability'):
+        from app.modules.calendar.dinner_time import apply_usual_dinner_time  # the saved usual dinner time is the default
+        decision = apply_usual_dinner_time(decision, user_id, message, history)
 
     pantry_updates = pantry_store.apply_chat_changes(user_id, decision.pantry_changes)
 

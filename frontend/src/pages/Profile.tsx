@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { apiFetch, PROFILE_UPDATED_EVENT } from "../lib/api";
+import { DEFAULT_DINNER_TIME, dinnerTimeOptions } from "../lib/dinnerTime";
 import { AllergenChecklist } from "../components/AllergenChecklist";
 import { StarterCopyCleanup } from "../components/StarterCopyCleanup";
 import { SettingsTabs } from "../components/SettingsTabs";
@@ -26,6 +27,7 @@ type ProfileState = {
   allergies: string[];
   shopping_preference: ShoppingPreference;
   always_exclude_ingredients: string[];
+  dinner_time: string;
 };
 
 const empty: ProfileState = {
@@ -36,6 +38,7 @@ const empty: ProfileState = {
   allergies: [],
   shopping_preference: "cheapest",
   always_exclude_ingredients: [],
+  dinner_time: DEFAULT_DINNER_TIME,
 };
 
 /** True while the setup wizard is open on its "Your store" step (see pages/Setup.tsx). */
@@ -84,6 +87,7 @@ function ProfileSettings() {
       allergies: data.allergies || [],
       shopping_preference: data.shopping_preference || "cheapest",
       always_exclude_ingredients: data.always_exclude_ingredients || [],
+      dinner_time: data.dinner_time || DEFAULT_DINNER_TIME,
     };
     setProfile(next);
     setAlwaysExclude(next.always_exclude_ingredients.join(", "));
@@ -108,6 +112,7 @@ function ProfileSettings() {
           default_servings: profile.default_servings,
           allergies: profile.allergies,
           shopping_preference: profile.shopping_preference,
+          dinner_time: profile.dinner_time,
           always_exclude_ingredients: alwaysExclude
             .split(/[,;\n]+/)
             .map((s) => s.trim())
@@ -124,6 +129,7 @@ function ProfileSettings() {
         allergies: data.allergies || [],
         shopping_preference: data.shopping_preference || "cheapest",
         always_exclude_ingredients: data.always_exclude_ingredients || [],
+        dinner_time: data.dinner_time || DEFAULT_DINNER_TIME,
       };
       setProfile(next);
       setAlwaysExclude(next.always_exclude_ingredients.join(", "));
@@ -223,6 +229,22 @@ function ProfileSettings() {
               />
               <span className="field-hint">
                 Starting point when a recipe has no servings listed.
+              </span>
+            </label>
+
+            <label>
+              Usual dinner time
+              <select
+                value={profile.dinner_time}
+                onChange={(e) => setProfile({ ...profile, dinner_time: e.target.value })}
+              >
+                {dinnerTimeOptions(profile.dinner_time).map((o) => (
+                  <option key={o.value} value={o.value}>{o.label}</option>
+                ))}
+              </select>
+              <span className="field-hint">
+                The meal planner aims to have dinner ready then. A time you give in chat
+                (&ldquo;dinner at 7&rdquo;) wins for that request.
               </span>
             </label>
 

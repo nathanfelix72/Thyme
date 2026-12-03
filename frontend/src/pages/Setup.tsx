@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { AllergenChecklist } from "../components/AllergenChecklist";
+import { DEFAULT_DINNER_TIME, dinnerTimeOptions } from "../lib/dinnerTime";
 import { apiFetch, PROFILE_UPDATED_EVENT } from "../lib/api";
 import { GoogleSetupGuide } from "../modules/calendar/GoogleSetupGuide";
 import { KrogerSettings } from "../modules/shop/KrogerSettings";
@@ -65,7 +66,7 @@ const STAPLES = [
 
 const STORAGE_KEY = "thyme.setup";
 
-type About = { display_name: string; default_servings: number; units: Units };
+type About = { display_name: string; default_servings: number; units: Units; dinner_time?: string };
 type Food = { allergies: string[]; exclude: string };
 type BudgetForm = { amount: string; period: BudgetPeriod };
 type PantryItem = { id: string; name: string };
@@ -182,6 +183,7 @@ function SetupWizard() {
           display_name: data.display_name || "",
           default_servings: data.default_servings || 4,
           units: data.units === "metric" ? "metric" : "us",
+          dinner_time: data.dinner_time || DEFAULT_DINNER_TIME,
         });
         setFood({
           allergies: data.allergies || [],
@@ -251,6 +253,7 @@ function SetupWizard() {
           display_name: about.display_name.trim(),
           default_servings: about.default_servings,
           units: about.units,
+          dinner_time: about.dinner_time ?? DEFAULT_DINNER_TIME,
         });
         window.dispatchEvent(
           new CustomEvent(PROFILE_UPDATED_EVENT, {
@@ -351,6 +354,18 @@ function SetupWizard() {
                   <option value="us">US (cups, °F)</option>
                   <option value="metric">Metric (g, ml, °C)</option>
                 </select>
+              </label>
+              <label>
+                Usual dinner time
+                <select
+                  value={about.dinner_time ?? DEFAULT_DINNER_TIME}
+                  onChange={(e) => setAbout({ ...about, dinner_time: e.target.value })}
+                >
+                  {dinnerTimeOptions(about.dinner_time).map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
+                <span className="field-hint">The meal planner aims to have dinner ready then.</span>
               </label>
             </div>
           </>
