@@ -3,7 +3,12 @@ import type { FormEvent } from "react";
 import { useAuth } from "../../auth/AuthContext";
 import { apiFetch } from "../../lib/api";
 
-type Store = { location_id: string; name: string; address: string };
+type Store = {
+  location_id: string;
+  name: string;
+  address: string;
+  zip_code?: string | null;
+};
 type Status = { configured: boolean; connected: boolean; store: Store | null };
 type Notice = { kind: "success" | "error" | "progress"; text: string };
 
@@ -16,10 +21,6 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     );
   }
   return data as T;
-}
-
-function storeLabel(store: Store): string {
-  return store.address ? `${store.name} · ${store.address}` : store.name;
 }
 
 /**
@@ -44,7 +45,6 @@ export function KrogerSettings() {
   const [busy, setBusy] = useState(false);
   const [zip, setZip] = useState("");
   const [stores, setStores] = useState<Store[] | null>(null);
-  const [choice, setChoice] = useState("");
 
   function showError(err: unknown) {
     setNotice({
@@ -91,9 +91,22 @@ export function KrogerSettings() {
   }, [ready, signedIn]);
 
   function connect() {
+    // Open synchronously from the click so the browser doesn't block the tab
+    // while we fetch Kroger's authorization URL.
+    const authTab = window.open("about:blank", "_blank");
+    if (!authTab) {
+      showError(new Error("Allow pop-ups to connect your Kroger account in a new tab."));
+      return;
+    }
+    authTab.opener = null;
     void run(async () => {
-      const { url } = await request<{ url: string }>("/auth-url");
-      window.location.assign(url);
+      try {
+        const { url } = await request<{ url: string }>("/auth-url");
+        authTab.location.assign(url);
+      } catch (err) {
+        authTab.close();
+        throw err;
+      }
     });
   }
 
@@ -113,15 +126,20 @@ export function KrogerSettings() {
         `/stores?zip=${encodeURIComponent(zip)}`,
       );
       setStores(data.stores);
-      setChoice(data.stores[0]?.location_id ?? "");
     });
   }
 
-  function saveStore() {
+  function saveStore(store: Store) {
     void run(async () => {
       const next = await request<Status>("/store", {
         method: "PUT",
-        body: JSON.stringify({ location_id: choice }),
+        body: JSON.stringify({
+          location_id: store.location_id,
+          zip_code:
+            store.zip_code ||
+            /\b[0-9]{5}\b/.exec(store.address)?.[0] ||
+            zip,
+        }),
       });
       setStatus(next);
       setStores(null);
@@ -167,16 +185,32 @@ export function KrogerSettings() {
 
         {status?.configured ? (
           <>
-            <p className="settings-fieldset-lede">
-              <strong>Your store:</strong>{" "}
-              {status.store ? storeLabel(status.store) : "none selected"}
-            </p>
-            <p className="field-hint">
-              Used for recipe price checks and for shopping.
-            </p>
+            <p className="settings-fieldset-lede"><strong>Your store</strong></p>
+            {status.store ? (
+              <div className="kroger-selected-store">
+                <span className="kroger-store-icon" aria-hidden="true">✓</span>
+                <span className="kroger-store-text">
+                  <span className="kroger-store-name">{status.store.name}</span>
+                  <span className="kroger-store-address">{status.store.address}</span>
+                  <span className="kroger-selected-store-hint">
+                    Used for recipe price checks and shopping.
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  className="text-btn kroger-selected-store-clear"
+                  onClick={() => document.getElementById("kroger-store-zip")?.focus()}
+                >
+                  Change
+                </button>
+              </div>
+            ) : (
+              <p className="kroger-no-store">No store selected yet — find one below.</p>
+            )}
             <label>
               Find a store by ZIP code
               <input
+                id="kroger-store-zip"
                 value={zip}
                 onChange={(e) => setZip(e.target.value.trim())}
                 inputMode="numeric"
@@ -199,26 +233,27 @@ export function KrogerSettings() {
               </p>
             ) : null}
             {stores?.length ? (
-              <>
-                <label>
-                  Nearby stores
-                  <select
-                    value={choice}
-                    onChange={(e) => setChoice(e.target.value)}
-                  >
-                    {stores.map((s) => (
-                      <option key={s.location_id} value={s.location_id}>
-                        {storeLabel(s)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <div className="settings-actions">
-                  <button type="button" disabled={busy} onClick={saveStore}>
-                    Use this store
-                  </button>
-                </div>
-              </>
+              <ul className="kroger-store-list" aria-label="Nearby stores">
+                {stores.map((store) => (
+                  <li key={store.location_id}>
+                    <button
+                      type="button"
+                      className="kroger-store-option"
+                      disabled={busy}
+                      onClick={() => saveStore(store)}
+                    >
+                      <span className="kroger-store-icon" aria-hidden="true">🛒</span>
+                      <span className="kroger-store-text">
+                        <span className="kroger-store-name">{store.name}</span>
+                        <span className="kroger-store-address">{store.address}</span>
+                      </span>
+                      <span className="kroger-store-select" aria-hidden="true">
+                        Select →
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
             ) : null}
           </>
         ) : null}
