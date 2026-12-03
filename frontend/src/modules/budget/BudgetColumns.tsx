@@ -92,7 +92,7 @@ export function ShoppingListCard({ budget, events, expanded }: { budget: PlanBud
     <section className="budget-card" id="grocery-list" aria-labelledby="budget-list-title">
       <div className="budget-card__head">
         <h2 id="budget-list-title">Shopping list</h2>
-        {grocery.length ? <strong>{grocery.length} item{grocery.length === 1 ? "" : "s"} · {money(budget!.estimated_total ?? 0)} to buy</strong> : null}
+        {grocery.length ? <strong>{grocery.length} item{grocery.length === 1 ? "" : "s"} · {money(budget!.estimated_total ?? 0)} estimated</strong> : null}
       </div>
       {ok && budget.store_name ? <p className="budget-muted">{budget.store_name}</p> : null}
       {!ok ? <p className="budget-muted">{unavailableNote(budget) ?? "Nothing to show yet."}</p>
