@@ -99,6 +99,14 @@ def week_summary(user_id: str, start: date | None, timezone_name: str) -> dict[s
 
     for meal in meals:
         meal.pop("_key", None)
+    # Lunches and no-cook dinners Thyme kept (not calendar events) are part of the week's groceries too.
+    from app.modules.calendar import extras
+
+    for item in extras.between(user_id, week_start, week_end - timedelta(days=1)):
+        if item.get("recipe_id"):
+            meals.append({"date": item["date"], "meal_name": item["title"], "recipe_id": item["recipe_id"], "start": None, "end": None,
+                          "matched_by": "event", "batch": None, "extra": item["slot"],
+                          **({"leftovers_of": item["recipe_id"]} if item.get("leftovers") else {})})
     summary = planning.estimate_plan_cost(user_id, [m for m in meals if m["recipe_id"]])
     by_recipe = {m["recipe_id"]: m for m in summary.get("meals", [])}
     for meal in meals:

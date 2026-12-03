@@ -9,7 +9,7 @@ import { BookmarkButton } from "../rag/BookmarkButton";
 import { ownerOf } from "../rag/savedView";
 import { ShoppingCard } from "./ShoppingCard";
 import { failedLine } from "./addEvents.ts";
-import { draftTotal, nightChoices, whyBullets } from "./planView.ts";
+import { draftTotal, extraMeals, money, nightChoices, whyBullets } from "./planView.ts";
 import type { MealPlan } from "./planView.ts";
 import type { usePlanFlow } from "./usePlanFlow";
 
@@ -35,7 +35,7 @@ export function DraftBar({ flow, plan }: { flow: Flow; plan: MealPlan }) {
   const added = flow.added;
   const over = overBudgetNotice(plan.budget);
   const total = draftTotal(plan);
-  const nothing = !plan.meals.some(isPostable) && !plan.lunches?.length;
+  const nothing = !plan.meals.some(isPostable) && !extraMeals(plan).length;
   const offers = flow.locked ? [] : plan.leftover_offers ?? [];
 
   if (added) {
@@ -53,7 +53,8 @@ export function DraftBar({ flow, plan }: { flow: Flow; plan: MealPlan }) {
       <div className="draft-bar__text">
         <h2>Here's your draft for the rest of the week</h2>
         <p>Dashed meals are new. Nothing is on your calendar until you add it.{total ? ` ${total}.` : ""}</p>
-        {run.note ? <p className="draft-bar__note" role="status">{run.note}</p> : null}
+        {plan.cheapest_total ? <p className="draft-bar__note" role="status">The cheapest plan I can make is {money(plan.cheapest_total)}.</p> : null}
+        {run.note ? <p className="draft-bar__note" role="status">{run.note.replace(/^The cheapest plan I can make is \$[\d,.]+\.\s*/, "")}</p> : null}
         {plan.budget?.status === "unavailable" ? <p>{plan.budget.message || "Prices unavailable"}</p> : null}
         {plan.saved_requested && !plan.meals.some((m) => m.saved_pick) ? <p>None of your saved recipes fit this week's time and budget.</p> : null}
         {flow.planning ? <p role="status">Updating your plan…</p> : null}
@@ -98,7 +99,8 @@ export function DraftBar({ flow, plan }: { flow: Flow; plan: MealPlan }) {
 /** Under a draft card: Swap, the bookmark and, on a busy night, the other ways to handle it. */
 export function DraftCardActions({ flow, plan, date }: { flow: Flow; plan: MealPlan; date: string }) {
   const meal = plan.meals.find((m) => m.date === date);
-  if (!meal || meal.status === "already_scheduled" || flow.added) return null;
+  if (flow.added) return null;
+  if (!meal || meal.status === "already_scheduled") return null;
   const canSwap = !flow.locked && meal.status === "proposed" && !meal.fixed;
   const choices = !flow.locked && meal.status !== "proposed" ? nightChoices(meal, plan.timezone) : [];
   if (meal.status === "removed" || meal.status === "no_matching_recipe") return <p className="day-card__why">{meal.reason}</p>;

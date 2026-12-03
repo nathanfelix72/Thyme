@@ -56,6 +56,7 @@ export function ClearPlans({ timezone, drafts, onCleared, disabled }: {
         deleted = body.deleted.length;
         failed = events.filter((e) => body.failed.some((f) => f.event_id === e.event_id));
       }
+      await request("/api/plan/extras/clear", { method: "POST", body: JSON.stringify({ timezone_name: timezone }) });
       onCleared();
       setDraftCount(0);
       if (failed.length) {

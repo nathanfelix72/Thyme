@@ -1391,6 +1391,8 @@ def run_agent(
     ZoneInfo(timezone_name)
 
     history = history or []
+    if current_editable_plan(history, timezone_name) is None:  # a new request: typed words beat the page's defaults
+        settings = plan_settings.override_from_text(settings, message, timezone_name)
 
     pending_decision = pending_custom_decision(message, history, timezone_name)
     direct_custom = explicit_homemade_decision(message, timezone_name)
@@ -1502,6 +1504,8 @@ def run_agent(
     elif decision.action == "generate_plan":
         count = result["planned_meals"]
         reply = f"I found {count} meal{'s' if count != 1 else ''}. Review the proposed plan below. Nothing has been scheduled."
+        if result.get("cheapest_total"):
+            reply = f"The cheapest plan I can make is ${result['cheapest_total']:,.2f}. " + reply
     else:
         reply = format_response(
             model=model,

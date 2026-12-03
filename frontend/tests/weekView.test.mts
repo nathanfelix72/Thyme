@@ -44,3 +44,12 @@ test("headings and the summary numbers", () => {
   assert.equal(weekTitle("2030-03-17", "2030-03-04"), "Week of Mar 17");
   assert.equal(spentLine(null), null);
 });
+
+test("kept no-cook dinners and drafts past Saturday show on cards", () => {
+  const kept: WeekDay[] = [{ date: "2030-03-04", label: "busy", free_minutes: 0, kept_dinner: { title: "Wraps" } }];
+  const plan = { timezone: TZ, buffer_minutes: 15, planned_meals: 1, meals: [{ date: "2030-03-10", status: "busy_day", plan_mode: "no_cook" as const, meal_name: "Salad" }] } as MealPlan;
+  const all = buildCards({ start: "2030-03-03", days: kept, plan, added: new Set(), budget: null, today: "2030-03-04", timezone: TZ });
+  assert.deepEqual(all[1].dinner!.tags, ["No-cook"]);
+  assert.equal(all.length, 8);
+  assert.deepEqual([all[7].date, all[7].dinner!.title, all[7].dinner!.tags], ["2030-03-10", "Salad", ["No-cook"]]);
+});

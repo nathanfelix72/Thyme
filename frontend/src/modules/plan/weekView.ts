@@ -41,6 +41,11 @@ const minutesBetween = (a: string, b: string): number => Math.max(1, Math.round(
 function confirmedDinner(day: WeekDay, previous: WeekDay | undefined, budget: BudgetWeek | null, timezone: string): CardMeal | null {
   const events = day.events ?? [];
   if (!events.length) {
+    const kept = day.kept_dinner;
+    if (kept) {
+      const tag = kept.leftovers ? (previous ? `Leftovers from ${weekdayShort(previous.date)}` : "Leftovers") : "No-cook";
+      return { title: kept.title, recipeId: kept.recipe_id ?? null, note: "No cooking", cost: null, tags: [tag], draft: false };
+    }
     // A double batch the night before covers this one: leftovers need no event of their own.
     const doubled = previous?.events?.find((e) => e.batch === "double");
     if (!doubled) return null;
@@ -92,8 +97,10 @@ export function buildCards(input: {
   start: string; days: WeekDay[]; plan: MealPlan | null; added: Set<string>; budget: BudgetWeek | null; today: string; timezone: string;
 }): DayCard[] {
   const { start, days, plan, added, budget, today, timezone } = input;
-  return Array.from({ length: 7 }, (_, i) => {
-    const date = addDays(start, i);
+  // A draft can run past Saturday ("today through Sunday"): those nights get cards too, never hidden.
+  const week = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+  const beyond = [...new Set((plan?.meals ?? []).map((m) => m.date).filter((d) => d > week[6]))].sort();
+  return [...week, ...beyond].map((date) => {
     const day: WeekDay = days.find((d) => d.date === date) ?? { date, label: "unknown", free_minutes: null };
     const confirmed = confirmedDinner(day, days.find((d) => d.date === addDays(date, -1)), budget, timezone);
     const drafted = plan ? draftDinner(plan.meals.find((m) => m.date === date), plan, added.has(date)) : null;

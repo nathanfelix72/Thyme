@@ -95,9 +95,14 @@ def scheduled_day_message(events, timezone_name):
     return 'Already scheduled: ' + '; '.join(f"{e['meal_name']} ({clock(e['start'])}–{clock(e['end'])})" for e in events)
 
 
-def generate_meal_plan(user_id: str, request: AvailabilityRequest, query: str = 'easy dinner main course', include_ingredients: list[str] | None = None, exclude_ingredients: list[str] | None = None, allow_repeats: bool = False, include_web: bool = False, *, only_dates: set[str] | None = None, day_queries: dict[str, str] | None = None, servings: int | None = None, budget_cap: float | None = None, max_minutes: int | None = None, leftovers: bool = True, fixed: dict[str, str] | None = None, aims: set[str] | None = None) -> dict[str, Any]:
+def generate_meal_plan(user_id: str, request: AvailabilityRequest, query: str = 'easy dinner main course', include_ingredients: list[str] | None = None, exclude_ingredients: list[str] | None = None, allow_repeats: bool = False, include_web: bool = False, *, only_dates: set[str] | None = None, day_queries: dict[str, str] | None = None, servings: int | None = None, budget_cap: float | None = None, max_minutes: int | None = None, leftovers: bool = True, fixed: dict[str, str] | None = None, aims: set[str] | None = None, lunches: bool = False, busy_style: str | None = None, no_time: bool = False, strict_budget: bool = False) -> dict[str, Any]:
     """Generate a fresh plan; cache searches with identical duration limits."""
     scheduled = scheduled_meals_by_date(user_id, request)
+    if only_dates is not None:  # nights with a kept no-cook dinner are planned too: never overwrite them
+        from app.modules.calendar import extras
+        for kept in extras.all_for(user_id):
+            if kept['slot'] == 'dinner' and kept['date'] in only_dates and kept['date'] not in scheduled:
+                scheduled[kept['date']] = [{'meal_name': kept['title'], 'start': f"{kept['date']}T{request.meal_time.isoformat()}", 'end': f"{kept['date']}T{request.meal_time.isoformat()}"}]
     calendar = get_cooking_availability(user_id, request)
     from app.modules.calendar import preferences
     aims = {'calendar', 'budget'} if aims is None else aims
@@ -137,7 +142,9 @@ def generate_meal_plan(user_id: str, request: AvailabilityRequest, query: str = 
         if day['date'] in scheduled:
             proposals.append({'date': day['date'], 'day': day['day'], 'status': 'already_scheduled', 'reason': scheduled_day_message(scheduled[day['date']], request.timezone_name)})
             continue
-        available_minutes = day['longest_available_minutes']
+        available_minutes = 0 if no_time else day['longest_available_minutes']
+        if no_time:
+            day = {**day, 'longest_available_minutes': 0}
         if available_minutes <= 0:
             proposals.append(select_daily_meal(day, [], used_recipe_ids, allow_repeats))
             continue
@@ -163,12 +170,16 @@ def generate_meal_plan(user_id: str, request: AvailabilityRequest, query: str = 
             used_recipe_ids.add(proposal['recipe_id'])
         proposals.append(proposal)
     proposals.sort(key=lambda p: p['date'])
+    # The Plan page (it names its days): a night with no time still gets something, in the style asked for.
+    busy_prefs = {} if only_dates is None else {
+        'never_empty': True, **({'busy_style': busy_style} if busy_style and busy_style != 'auto' else {}), **({'no_quick': True} if no_time else {})}
     # Busy days (no or too little time) get options -- slow cooker, leftovers, make-ahead, quick, skip -- instead of
     # being dropped. A no-op unless some day found no meal; see calendar/busy_days.py.
     from app.modules.calendar import busy_days
     proposals = busy_days.add_busy_day_options(user_id, request, proposals, prefs={
         'query': query, 'include_ingredients': include_ingredients or [], 'exclude_ingredients': exclude_ingredients or [],
-        **({'max_time_minutes': max_minutes} if max_minutes else {}), **({'no_leftovers': True} if not leftovers else {})}, household=servings)
+        **({'max_time_minutes': max_minutes} if max_minutes else {}), **({'no_leftovers': True} if not leftovers else {}),
+        **busy_prefs}, household=servings)
     planned_meals = sum(p['status'] == 'proposed' for p in proposals)
     result = {
         'timezone': calendar['timezone'], 'start_date': request.start_date.isoformat(),
@@ -191,6 +202,16 @@ def generate_meal_plan(user_id: str, request: AvailabilityRequest, query: str = 
         result['no_leftovers'] = True
     if max_minutes:
         result['max_minutes'] = max_minutes
+    if busy_prefs:
+        result['busy_preferences'] = busy_prefs
+    if lunches:
+        from app.modules.calendar import lunches as lunch_planner
+        wanted_dates = [p['date'] for p in proposals if only_dates is None or p['date'] in only_dates]
+        lunch_planner.plan(user_id, result, wanted_dates, request.timezone_name, session=budget_session)
     if day_queries:
         result['day_preferences'] = {d: {'query': q} for d, q in day_queries.items()}
-    return budget_planning.attach(busy_days.finalize(result, user_id), user_id)
+    planned = budget_planning.attach(busy_days.finalize(result, user_id), user_id)
+    if strict_budget and budget_cap:
+        from app.modules.calendar import cheapest
+        planned = cheapest.fit(user_id, planned, request.timezone_name, budget_cap)
+    return planned

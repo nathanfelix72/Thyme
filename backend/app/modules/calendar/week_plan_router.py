@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
+from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from app.modules.calendar import slots, upcoming, warmup, week_plan
+from app.modules.calendar import extras, slots, upcoming, warmup, week_plan
 from app.modules.shared.auth import get_current_user_id
 
 router = APIRouter(prefix="/api/plan", tags=["plan"])
@@ -70,6 +71,16 @@ def clear_upcoming(body: ClearBody, user_id: str = Depends(get_current_user_id))
     return _calendar_call(lambda: upcoming.clear(user_id, zone, body.event_ids))
 
 
+class ExtrasClearBody(BaseModel):
+    timezone_name: str = Field(default="America/Boise", max_length=64)
+
+
+@router.post("/extras/clear")
+def clear_extras(body: ExtrasClearBody, user_id: str = Depends(get_current_user_id)) -> dict:
+    """"Clear upcoming plans" also forgets kept lunches and no-cook dinners from today on."""
+    return {"removed": extras.clear_from(user_id, datetime.now(ZoneInfo(_zone(body.timezone_name))).date())}
+
+
 class SlotBody(BaseModel):
     date: date
     timezone_name: str = Field(default="America/Boise", max_length=64)
@@ -87,3 +98,22 @@ def post_slot(body: SlotBody, user_id: str = Depends(get_current_user_id)) -> di
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+class ExtraMeal(BaseModel):
+    date: date
+    slot: Literal["lunch", "dinner"]
+    title: str = Field(min_length=1, max_length=200)
+    recipe_id: str | None = Field(default=None, max_length=200)
+    leftovers: bool = False
+
+
+class ExtrasBody(BaseModel):
+    items: list[ExtraMeal] = Field(min_length=1, max_length=42)
+
+
+@router.post("/extras")
+def post_extras(body: ExtrasBody, user_id: str = Depends(get_current_user_id)) -> dict:
+    """Lunches and no-cook dinners of an accepted plan: kept by Thyme, not put on the calendar."""
+    extras.save(user_id, [item.model_dump(mode="json") for item in body.items])
+    return {"saved": len(body.items)}

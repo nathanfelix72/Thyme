@@ -170,6 +170,10 @@ class PlanSettings(BaseModel):
     budget: float | None = Field(default=None, gt=0, lt=100000, allow_inf_nan=False)
     max_minutes: int | None = Field(default=None, ge=5, le=1440)
     leftovers: bool = True
+    lunches: bool = False
+    busy_style: Literal["auto", "slow_make_ahead", "leftovers", "quick"] | None = None
+    no_time: bool = False  # "I have no time to cook": every night is a busy night
+    strict_budget: bool = False  # a typed budget: if it can't be met, plan the cheapest and say so
     fixed: list[FixedMeal] = Field(default_factory=list, max_length=14)  # recipes the person is making
     # "Aim for" chips; None = the usual (fit my calendar, stay under budget)
     aims: list[Literal["calendar", "budget", "variety", "favorites", "quick", "saved"]] | None = None

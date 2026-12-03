@@ -125,6 +125,7 @@ class UserSettings:
     # they marked as ordered. Kroger's API can't read the cart back.
     cart_items: list[dict] | None = None
     cart_orders: list[dict] | None = None
+    plan_extras: list[dict] | None = None  # lunches and no-cook dinners (calendar/extras.py)
     kroger_refresh_token: str | None = None
     kroger_store: dict[str, str] | None = None
     shopping_preference: ShoppingPreference = "cheapest"
@@ -208,6 +209,10 @@ class UserSettings:
                 order for order in (payload.get("cart_orders") or [])
                 if isinstance(order, dict)
             ],
+            plan_extras=[
+                item for item in (payload.get("plan_extras") or [])
+                if isinstance(item, dict) and item.get("date") and item.get("slot")
+            ],
             kroger_refresh_token=payload.get("kroger_refresh_token"),
             kroger_store=_normalize_store(payload.get("kroger_store"))
             or _legacy_store(payload),
@@ -239,6 +244,7 @@ class UserSettings:
             "pantry_items": list(self.pantry_items or []),
             "cart_items": list(self.cart_items or []),
             "cart_orders": list(self.cart_orders or []),
+            "plan_extras": list(self.plan_extras or []),
             "kroger_refresh_token": self.kroger_refresh_token,
             "kroger_store": self.kroger_store,
             "shopping_preference": self.shopping_preference,

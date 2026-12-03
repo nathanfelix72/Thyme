@@ -12,7 +12,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from app.modules.budget import planning
-from app.modules.calendar import google_client
+from app.modules.calendar import extras, google_client
 from app.modules.calendar.availability import TimeWindow, weekly_availability
 from app.modules.calendar.dinner_time import usual_dinner_time
 from app.modules.settings.store import get_store
@@ -105,16 +105,28 @@ def week_overview(user_id: str, first: date, timezone_name: str) -> dict[str, An
     today = datetime.now(ZoneInfo(timezone_name)).date()
     events = confirmed_events(user_id, first, 7, timezone_name)
     dinners = {night: found[0]["meal_name"] for night, found in events.items()}
+    kept = {(e["date"], e["slot"]): e for e in extras.between(user_id, first, first + timedelta(days=6))}
+    for (on, slot), item in kept.items():
+        if slot == "dinner":
+            dinners.setdefault(date.fromisoformat(on), item["title"])
+
+    def off_calendar(d: date) -> dict[str, Any]:
+        lunch, dinner = kept.get((d.isoformat(), "lunch")), kept.get((d.isoformat(), "dinner"))
+        return {
+            "lunch": {"date": lunch["date"], "meal_name": lunch["title"], "recipe_id": lunch.get("recipe_id")} if lunch else None,
+            "kept_dinner": {"title": dinner["title"], "recipe_id": dinner.get("recipe_id"), "leftovers": dinner.get("leftovers", False)} if dinner else None,
+        }
+
     days = []
     for i in range(7):
         d = first + timedelta(days=i)
         if d < today:
-            days.append({"date": d.isoformat(), "label": "past", "free_minutes": None, "dinner": dinners.get(d), "events": events.get(d, [])})
+            days.append({"date": d.isoformat(), "label": "past", "free_minutes": None, "dinner": dinners.get(d), "events": events.get(d, []), **off_calendar(d)})
             continue
         free = sum(w.duration_minutes for w in ev.windows.get(d, [])) if ev else None
         days.append({
             "date": d.isoformat(), "label": day_label(free, bool(ev and d in ev.all_evening)),
-            "free_minutes": free, "dinner": dinners.get(d), "events": events.get(d, []), "longest_minutes": max((w.duration_minutes for w in ev.windows.get(d, [])), default=0) if ev else None,
+            "free_minutes": free, "dinner": dinners.get(d), "events": events.get(d, []), **off_calendar(d), "longest_minutes": max((w.duration_minutes for w in ev.windows.get(d, [])), default=0) if ev else None,
         })
     settings = get_store().get(user_id)
     from app.modules.budget.store import get_budget_store

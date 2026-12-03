@@ -13,7 +13,7 @@ import type { BudgetWeek } from "./weekView.ts";
 import type { PlanRecipe } from "./planApi";
 import { draftKey, draftWeeks, parseDraft, writeDraft } from "./planDraft.ts";
 import type { Draft, Run } from "./planDraft.ts";
-import { addedLine, chatHistory, firstReminder, isoDate, parseDate, planFrom, replyNote, swapMessage } from "./planView.ts";
+import { addedLine, chatHistory, extraMeals, firstReminder, isoDate, parseDate, planFrom, replyNote, swapMessage } from "./planView.ts";
 import type { MealPlan, PlanSettings, PlannedMeal, WeekOverview } from "./planView.ts";
 
 export type { Run };
@@ -267,9 +267,22 @@ export function usePlanFlow(weekStart: Date, showWeek: (start: Date) => void) {
         keep({ scheduled: result.nights, posted: result.posted, failed: result.failed });
         return;
       }
+      const extra = extraMeals(current);
+      if (extra.length) {
+        const res = await apiFetch("/api/plan/extras", { method: "POST", body: JSON.stringify({ items: extra }) }).catch(() => null);
+        if (!res?.ok) {
+          setFailure("Your calendar is updated, but the lunches and no-cook dinners couldn't be saved. Try again.");
+          return;
+        }
+      }
       const stat = await logSession(current, held.planId, held.run.startedAt);
       await settleLeftovers(current, held.planId);
-      const line = [addedLine(result.nights.length, firstReminder(pending.flatMap(eventsFor))), noEventLine(current.meals)].filter(Boolean).join(" ");
+      const lunchCount = current.lunches?.length ?? 0;
+      const line = [
+        addedLine(result.nights.length, firstReminder(pending.flatMap(eventsFor))),
+        noEventLine(current.meals),
+        lunchCount ? `${lunchCount} lunch${lunchCount === 1 ? "" : "es"} saved to your week.` : null,
+      ].filter(Boolean).join(" ");
       setDone({ week: start, draft: { ...latest, scheduled: result.nights, posted: result.posted }, added: { line, stat } });
       saveDraft(key, null);
     } finally {

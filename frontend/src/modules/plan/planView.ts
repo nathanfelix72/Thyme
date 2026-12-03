@@ -1,6 +1,6 @@
 // The Plan page's pure logic: reading the prompt, choosing which nights to plan, the conversation sent to the
 // planner (/api/calendar/chat), and every sentence the plan card shows. Free of React so `npm test` covers it.
-import { busyIntent, forChat, isPlanned, optionTitle, optionWhen } from "../calendar/busyDays.ts";
+import { busyIntent, forChat, isPlanned, isPostable, optionTitle, optionWhen } from "../calendar/busyDays.ts";
 import type { BusyKind, LeftoverOffer, PlanEvent, PlanMealLike } from "../calendar/busyDays.ts";
 import type { PlanBudget } from "../budget/budgetView.ts";
 
@@ -15,6 +15,8 @@ export type WeekDay = {
   dinner?: string | null;
   /** The Thyme events for that night. */
   events?: DayEvent[];
+  /** A no-cook or leftover dinner Thyme kept for that night (no calendar event). */
+  kept_dinner?: { title: string; recipe_id?: string | null; leftovers?: boolean } | null;
   /** A lunch planned for that day (kept by Thyme; lunches aren't calendar events). */
   lunch?: PlannedLunch | null;
 };
@@ -321,6 +323,7 @@ export type MealPlan = {
   busy_days?: number;
   saved_requested?: boolean;
   lunches?: PlannedLunch[];
+  cheapest_total?: number;
   leftover_offers?: LeftoverOffer[];
 };
 
@@ -533,4 +536,17 @@ export function listLine(budget: PlanBudget | null): string {
 export function draftTotal(plan: MealPlan): string | null {
   const badge = budgetBadge(plan);
   return badge ? `Draft total ${badge}` : null;
+}
+
+export type ExtraMeal = { date: string; slot: "lunch" | "dinner"; title: string; recipe_id: string | null; leftovers: boolean };
+
+/** What an accepted plan has besides calendar events: lunches, and dinners that need none (no-cook, leftovers). */
+export function extraMeals(plan: MealPlan): ExtraMeal[] {
+  const dinners: ExtraMeal[] = plan.meals
+    .filter((m) => m.status === "busy_day" && m.plan_mode && m.plan_mode !== "skip" && !isPostable(m))
+    .map((m) => ({ date: m.date, slot: "dinner", title: m.meal_name ?? "No-cook dinner", recipe_id: m.recipe_id ?? null, leftovers: m.plan_mode!.endsWith("leftovers") }));
+  const lunches: ExtraMeal[] = (plan.lunches ?? []).map((l) => ({
+    date: l.date, slot: "lunch", title: l.meal_name, recipe_id: l.recipe_id ?? null, leftovers: Boolean(l.leftovers_of),
+  }));
+  return [...dinners, ...lunches];
 }

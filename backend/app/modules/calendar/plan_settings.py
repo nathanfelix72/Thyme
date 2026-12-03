@@ -4,7 +4,7 @@ Customize). The model only interprets food preferences; these are applied by cod
 from __future__ import annotations
 
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -25,6 +25,36 @@ _ASKS_SAVED = re.compile(r"\b(?:something|one|a recipe|a meal|a dinner)\b[^.!?]{
 
 def asks_for_saved(message: str) -> bool:
     return bool(_ASKS_SAVED.search(message or ""))
+
+
+_NO_TIME = re.compile(r"\bno time (?:to|for) cook(?:ing)?\b|\bcan(?:'t|not) cook\b|\btoo busy to cook\b|\b(?:don't|do not) have (?:any )?time to cook\b", re.I)
+_REMAINING = re.compile(r"\b(?:remaining|rest of(?: the| this)?) (?:days?(?: (?:of|in))?(?: this| the)? ?week|week)\b|\bremaining days\b|\brest of the days\b", re.I)
+_TYPED_BUDGET = re.compile(r"(?:\b(?:under|below|less than|at most|no more than|max(?:imum)?(?: of)?|budget of)\s*\$\s*(\d+(?:\.\d{1,2})?))|(?:\$\s*(\d+(?:\.\d{1,2})?)\s*(?:budget|or less|max))|(?:\bunder\s+(\d+)\s*(?:dollars|bucks))", re.I)
+_TYPED_PEOPLE = re.compile(r"\bfor (\d{1,2})(?: (?:people|of us|adults|servings|portions))?\b(?!\s*(?:min|minutes|hours?|days?|dollars|bucks|\$|-))|\b(\d{1,2}) (?:people|of us)\b", re.I)
+
+
+def override_from_text(settings: Any, message: str, timezone_name: str) -> Any:
+    """What was typed beats what the page defaulted to: days, budget, people, lunches, "no time to cook"."""
+    if settings is None:
+        return None
+    text = (message or "").replace("’", "'")
+    changes: dict[str, Any] = {}
+    if _REMAINING.search(text):  # today through Sunday
+        today = datetime.now(ZoneInfo(timezone_name)).date()
+        changes["dates"] = [today + timedelta(days=i) for i in range((6 - today.weekday()) % 7 + 1)]
+    if _NO_TIME.search(text):
+        changes["no_time"] = True
+    budget = _TYPED_BUDGET.search(text)
+    if budget:
+        value = float(next(g for g in budget.groups() if g))
+        if value > 0:
+            changes.update(budget=value, strict_budget=True)
+    people = _TYPED_PEOPLE.search(text)
+    if people and 1 <= int(next(g for g in people.groups() if g)) <= 24:
+        changes["servings"] = int(next(g for g in people.groups() if g))
+    if re.search(r"\blunch(?:es)?\b", text, re.I):
+        changes["lunches"] = True
+    return settings.model_copy(update=changes)
 
 
 def day_requests(message: str) -> dict[str, str]:
@@ -59,6 +89,11 @@ def apply_to_decision(decision: Any, settings: Any, message: str, timezone_name:
         decision.action = "respond"
         decision.message = "Those days have already passed. Move to next week and try again."
         return decision
+    if settings.no_time or settings.lunches:  # code handles these; a model tends to turn them into search limits
+        decision.max_time_minutes = None
+        decision.include_ingredients = [i for i in decision.include_ingredients if not re.search(r"lunch|dinner|meal|time", i, re.I)]
+        if settings.no_time:
+            decision.query = "easy dinner main course"
     decision.start_date = dates[0]
     decision.days = min((dates[-1] - dates[0]).days + 1, 31)
     # A wish for one day ("something light Tuesday") shouldn't colour every day's search.
@@ -91,4 +126,8 @@ def plan_options(settings: Any, message: str) -> dict[str, Any]:
         "leftovers": settings.leftovers,
         "fixed": {f.date.isoformat(): f.recipe_id for f in settings.fixed},
         "aims": aims,
+        "lunches": settings.lunches,
+        "busy_style": settings.busy_style,
+        "no_time": settings.no_time,
+        "strict_budget": settings.strict_budget,
     }
