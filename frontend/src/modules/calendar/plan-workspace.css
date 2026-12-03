@@ -13,15 +13,6 @@
 .plan-page .plan-settings-popover .settings-actions button { text-align:left; padding:.65rem; background:var(--panel); color:var(--ink); border:1px solid var(--line); font-size:.82rem; }
 .plan-page .plan-settings-popover .settings-actions .danger { color:#b64b42; }
 .plan-page .plan-settings-popover .plan-legend { display:flex; flex-direction:column; align-items:flex-start; }
-.plan-page .plan-workspace { display:grid; grid-template-columns:minmax(0,1fr); gap:1rem; margin-top:1.1rem; align-items:start; }
-.plan-page .plan-workspace .thyme-chat { margin:0; padding:1rem; display:flex; flex-direction:column; background:var(--panel-soft); height:clamp(31rem, 72vh, 56rem); min-width:0; }
-.plan-page .thyme-chat-messages { flex:1; min-height:0; max-height:none; overflow-y:auto; overflow-x:hidden; }
-.plan-page .thyme-chat-message { overflow-wrap:anywhere; min-width:0; }
-.plan-page .thyme-chat-plan-header { flex-wrap:wrap; }
-.plan-page .thyme-chat-suggestions { grid-template-columns:1fr; }
-.plan-page .thyme-chat-form { flex-shrink:0; }
-.plan-page .thyme-chat-form textarea { min-width:0; }
-.plan-page .thyme-chat-footer { flex-shrink:0; }
 .plan-page .plan-calendar-pane { min-width:0; display:flex; flex-direction:column; gap:.65rem; border:1px solid var(--line); border-radius:16px; padding:.85rem; background:var(--panel-soft); height:clamp(31rem, 72vh, 56rem); }
 .plan-page .plan-calendar-pane .plan-toolbar { margin:0; }
 .plan-page .plan-week-nav { flex-wrap:wrap; gap:.45rem; }
@@ -37,5 +28,3 @@
 .plan-page .plan-preview-key i { display:inline-block; width:.8rem; height:.7rem; border-radius:3px; }
 .plan-page .key-proposed { background:color-mix(in srgb,var(--leaf) 20%,var(--page-bg)); border:1px dashed var(--leaf); }
 .plan-page .key-cooking { background:#3f6b45; }
-@container (min-width: 860px) { .plan-page .plan-workspace { grid-template-columns:minmax(270px, 35fr) minmax(0,65fr); } }
-@container (max-width: 500px) { .plan-page .plan-settings-popover { left:0; right:auto; } .plan-page .plan-workspace .thyme-chat,.plan-page .plan-calendar-pane { padding:.65rem; } }

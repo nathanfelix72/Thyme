@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { addedCost, meterHeadline, meterPercent, money, overBudgetNotice, unavailableNote } from "../src/modules/budget/budgetView.ts";
+import { meterHeadline, meterPercent, money, unavailableNote } from "../src/modules/budget/budgetView.ts";
 import type { PlanBudget } from "../src/modules/budget/budgetView.ts";
 
 const base: PlanBudget = {
@@ -35,18 +35,4 @@ test("unavailable prices get a quiet note, not a meter", () => {
   assert.equal(unavailableNote(off), "Prices unavailable — choose a store");
   assert.equal(unavailableNote({ ...off, reason: "not_configured", message: "Kroger price lookups aren't configured on this server." }), "Kroger price lookups aren't configured on this server.");
   assert.equal(unavailableNote(base), null);
-});
-
-test("over-budget guard: only warns when over, and names the cap when one is set", () => {
-  assert.equal(overBudgetNotice(base), null);
-  const over = { ...base, estimated_total: 132, remaining: -12, over_by: 12, state: "red" as const };
-  assert.equal(overBudgetNotice(over), "This plan is $12 over your $120 weekly budget");
-  assert.equal(overBudgetNotice({ ...over, budget_source: "cap" }), "This plan is $12 over your $120 cap for this plan");
-  assert.equal(overBudgetNotice(undefined), null);
-  assert.equal(overBudgetNotice({ ...over, status: "unavailable" }), null);
-});
-
-test("per-meal added cost", () => {
-  assert.equal(addedCost(base, "2030-03-04"), "+$12");
-  assert.equal(addedCost(base, "2030-03-05"), null);
 });

@@ -13,15 +13,7 @@
 .budget-meter-note, .budget-meter-hint { margin: 0; font-size: .74rem; color: var(--muted); line-height: 1.35; }
 .budget-quiet { margin: .45rem 0; font-size: .8rem; color: var(--muted); }
 
-.budget-badge { display: inline-block; padding: .05rem .45rem; border-radius: 999px; font-size: .72rem; font-weight: 700; margin-left: .35rem; vertical-align: middle; white-space: nowrap; }
-.budget-badge.added { background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); }
-.budget-badge.sale { background: color-mix(in srgb, var(--leaf) 22%, transparent); color: var(--leaf-deep); }
 
-.budget-over-guard { margin: .6rem 0; padding: .7rem .8rem; border: 1px solid #c9564b; border-radius: 10px; background: color-mix(in srgb, #c9564b 9%, var(--panel)); display: grid; gap: .5rem; }
-.budget-over-guard p { margin: 0; font-weight: 700; font-size: .88rem; }
-.budget-over-guard .budget-over-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
-.thyme-chat-cheaper-btn { margin: .15rem 0 .5rem; padding: .4rem .75rem; border-radius: 999px; border: 1px solid var(--leaf); background: transparent; color: var(--leaf-deep); font: inherit; font-size: .82rem; font-weight: 700; cursor: pointer; }
-.thyme-chat-cheaper-btn:disabled { opacity: .5; cursor: default; }
 
 /* Budget page */
 .budget-page { display: grid; gap: 1rem; }

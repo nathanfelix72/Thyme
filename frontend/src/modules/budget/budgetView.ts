@@ -14,7 +14,7 @@ export type GroceryLine = {
   multiplier?: number;
 };
 
-export type BudgetMeal = {
+type BudgetMeal = {
   date?: string | null;
   recipe_id?: string | null;
   meal_name?: string;
@@ -72,23 +72,4 @@ export function unavailableNote(b: PlanBudget | undefined | null): string | null
   if (!b || b.status !== "unavailable") return null;
   if (b.reason === "no_store") return "Prices unavailable — choose a store";
   return b.message || "Prices unavailable";
-}
-
-/** The warning shown at confirmation when the plan is over budget; null when it's fine (or unknown). */
-export function overBudgetNotice(b: PlanBudget | undefined | null): string | null {
-  if (!b || b.status !== "ok" || !b.over_by || !b.budget) return null;
-  const what = b.budget_source === "cap" ? "cap for this plan" : "weekly budget";
-  return `This plan is ${money(b.over_by)} over your ${money(b.budget)} ${what}`;
-}
-
-/** "+$12": what a meal adds to the grocery bill (ingredients no other meal in the plan buys). */
-export function addedCost(b: PlanBudget | undefined | null, date: string): string | null {
-  const meal = b?.status === "ok" ? b.meals.find((m) => m.date === date) : undefined;
-  if (!meal || meal.marginal_cost == null) return null;
-  return `+${money(meal.marginal_cost)}`;
-}
-
-export function mealOnSale(b: PlanBudget | undefined | null, date: string): string[] {
-  const meal = b?.status === "ok" ? b.meals.find((m) => m.date === date) : undefined;
-  return meal && meal.on_sale ? meal.sale_items ?? [] : [];
 }

@@ -5,9 +5,12 @@ import { apiFetch } from "../../lib/api";
 import { AuthGate } from "../rag/AuthGate";
 
 import { GoogleSetupGuide } from "./GoogleSetupGuide";
-import { MealPlannerChat } from "./MealPlannerChat";
-import type { MealPlan } from "./MealPlannerChat";
+import { PlanThread } from "../plan/PlanThread";
+import { PromptBox } from "../plan/PromptBox";
+import { WeekStrip } from "../plan/WeekStrip";
+import { usePlanFlow } from "../plan/usePlanFlow";
 import "./plan-workspace.css";
+import "../plan/plan.css";
 
 type GoogleStatus = {
   configured: boolean;
@@ -232,14 +235,14 @@ function timedEventStyle(layout: TimedLayout): CSSProperties {
 
 export function CalendarPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [preview, setPreview] = useState<MealPlan | null>(null);
   const timetableRef = useRef<HTMLDivElement>(null);
   const timetableBodyRef = useRef<HTMLDivElement>(null);
   const initializedCalendar = useRef<HTMLDivElement | null>(null);
-  const pendingMealFocus = useRef(false);
   const [status, setStatus] = useState<GoogleStatus | null>(null);
   const [week, setWeek] = useState<WeekPlan | null>(null);
   const [weekStart, setWeekStart] = useState(() => sundayOf(new Date()));
+  const flow = usePlanFlow(weekStart);
+  const [showFull, setShowFull] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -288,6 +291,7 @@ export function CalendarPage() {
   }, []);
 
   const loadSequence = useRef(0);
+  const wantWeek = useRef(false);
   const load = useCallback(async () => {
     const sequence = ++loadSequence.current;
     setBusy(true);
@@ -307,6 +311,8 @@ export function CalendarPage() {
       setStatus(nextStatus);
       setShowSetup(!nextStatus.configured);
 
+      // The week's events only feed the full calendar, which is collapsed until asked for.
+      if (!wantWeek.current) return;
       const weekRes = await apiFetch(
         `/api/calendar/week?start=${encodeURIComponent(startIso)}`,
       );
@@ -319,15 +325,15 @@ export function CalendarPage() {
     } catch (err) {
       if (sequence !== loadSequence.current) return;
       setError(err instanceof Error ? err.message : "Failed to load calendar");
-      setShowSetup(true);
     } finally {
       if (sequence === loadSequence.current) setBusy(false);
     }
   }, [startIso]);
 
   useEffect(() => {
+    wantWeek.current = showFull;
     void load();
-  }, [load]);
+  }, [load, showFull]);
 
   useEffect(() => {
     const flag = searchParams.get("google");
@@ -342,6 +348,10 @@ export function CalendarPage() {
     }
     setSearchParams({}, { replace: true });
   }, [searchParams, setSearchParams]);
+
+  useEffect(() => {
+    if (flow.added) void load();
+  }, [flow.added, load]);
 
   const connected = Boolean(status?.connected || week?.connected);
   const configured = status?.configured ?? false;
@@ -425,15 +435,6 @@ export function CalendarPage() {
     return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
   }, [week, hiddenCalendars]);
 
-  const onPlanChanged = useCallback((plan: MealPlan | null) => {
-    pendingMealFocus.current = Boolean(plan?.meals.some(meal => meal.status === "proposed" && meal.start));
-    setPreview(plan);
-    if (plan?.meals.length) setWeekStart(sundayOf(parseLocalDate(plan.meals[0].date)));
-  }, []);
-  const onMealScheduled = useCallback((day: string) => {
-    setPreview(plan => plan ? { ...plan, meals: plan.meals.filter(meal => meal.date !== day) } : null);
-  }, []);
-
   // Focus the dinner hours without hiding morning events or resetting manual scrolling.
   useLayoutEffect(() => {
     const scroller = timetableRef.current;
@@ -450,29 +451,11 @@ export function CalendarPage() {
       scroller.scrollTop = Math.max(0, positionAt(Math.max(DAY_START_HOUR * 60, minutes)) - headerHeight);
     };
 
-    const firstMount = initializedCalendar.current !== scroller;
-    if (firstMount) {
+    if (initializedCalendar.current !== scroller) {
       initializedCalendar.current = scroller;
       scrollToMinute(14 * 60);
     }
-    // Only a new or edited proposal requests focus; approval/refresh does not.
-    if (!pendingMealFocus.current) return;
-    if (week.start !== startIso) return;
-    pendingMealFocus.current = false;
-    const starts = (preview?.meals ?? [])
-      .filter(meal => meal.status === "proposed" && meal.start && days.includes(meal.date))
-      .map(meal => minutesSinceMidnight(meal.start!));
-    if (!starts.length) return;
-    const earliest = Math.min(...starts);
-    const latestEnd = Math.max(...(preview?.meals ?? [])
-      .filter(meal => meal.status === "proposed" && meal.end && days.includes(meal.date))
-      .map(meal => minutesSinceMidnight(meal.end!)), earliest);
-    const top = scroller.scrollTop + headerHeight;
-    const bottom = scroller.scrollTop + scroller.clientHeight;
-    if (positionAt(earliest) < top || positionAt(latestEnd) > bottom) {
-      scrollToMinute(earliest - 60);
-    }
-  }, [connected, week, startIso, days, preview]);
+  }, [connected, week, showFull]);
 
   const byDay = useMemo(() => {
     const map = new Map<
@@ -489,13 +472,14 @@ export function CalendarPage() {
       if (ev.all_day) bucket.allDay.push(ev);
       else bucket.timed.push(ev);
     }
-    for (const meal of preview?.meals || []) {
-      if (meal.status !== "proposed" || !meal.start || !meal.end || !meal.meal_name) continue;
-      const event: CalendarEvent = { id: `draft:${meal.date}`, title: `Cook: ${meal.meal_name}`, start: meal.start, end: meal.end, all_day: false, proposed: true };
+    // Draft: what "Add to calendar" would create (dashed on the calendar until it's added).
+    const draft = flow.added ? [] : flow.run?.review?.events ?? [];
+    for (const [n, e] of draft.entries()) {
+      const event: CalendarEvent = { id: `draft:${n}`, title: e.title || `Cook: ${e.meal_name}`, start: e.start, end: e.end, all_day: false, proposed: true };
       map.get(eventDayKey(event))?.timed.push(event);
     }
     return map;
-  }, [days, week, hiddenCalendars, preview]);
+  }, [days, week, hiddenCalendars, flow.run, flow.added]);
 
   function toggleCalendar(id: string) {
     setHiddenCalendars((prev) => {
@@ -512,80 +496,83 @@ export function CalendarPage() {
 
   const gridHeight = (DAY_END_HOUR - DAY_START_HOUR) * PX_PER_HOUR;
 
+  const settingsMenu = (
+    <details className="plan-settings-menu">
+      <summary>Calendar settings <span aria-hidden="true">▾</span></summary>
+      <div className="plan-settings-popover">
+        <strong>{connected ? "Google Calendar connected" : "Google Calendar not connected"}</strong>
+        {connected && (status?.email || week?.email) && (
+    <p className="plan-connected-hint">
+      Connected as {status?.email || week?.email}
+      {busy ? " · Refreshing…" : ""}
+    </p>
+        )}
+
+        {calendarLegend.length > 0 && (
+    <div className="plan-legend-block">
+      <p className="plan-legend-hint">
+        Click a calendar to mark it inactive — stays saved on your profile
+      </p>
+      <ul className="plan-legend">
+        {calendarLegend.map((cal) => (
+          <li key={cal.id}>
+            <button
+              type="button"
+              className={`plan-legend-toggle${cal.visible ? "" : " is-off"}`}
+              onClick={() => toggleCalendar(cal.id)}
+              aria-pressed={cal.visible}
+            >
+              <span
+                className="plan-legend-swatch"
+                style={{ background: cal.color }}
+              />
+              {cal.name}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+        )}
+
+    <div className="settings-actions">
+      {!connected ? (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void onConnect()}
+        >
+          Connect Google Calendar
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="text-btn danger"
+          disabled={busy}
+          onClick={() => void onDisconnect()}
+        >
+          Disconnect
+        </button>
+      )}
+      {!setupVisible && (
+        <button
+          type="button"
+          className="text-btn"
+          disabled={busy}
+          onClick={() => setShowSetup(true)}
+        >
+          One-time Google setup
+        </button>
+      )}
+    </div>            </div>
+    </details>
+  );
+
   return (
     <AuthGate eyebrow="02 · Plan" title="Plan">
       <section className="page-panel plan-page">
         <header className="plan-workspace-header">
           <div><p className="eyebrow">02 · Plan</p><h1>Plan</h1>
-            <p className="lede">Plan meals around your schedule with Thyme.</p></div>
-          <details className="plan-settings-menu">
-            <summary>Calendar settings <span aria-hidden="true">▾</span></summary>
-            <div className="plan-settings-popover">
-              <strong>{connected ? "Google Calendar connected" : "Google Calendar not connected"}</strong>
-        {connected && (status?.email || week?.email) && (
-          <p className="plan-connected-hint">
-            Connected as {status?.email || week?.email}
-            {busy ? " · Refreshing…" : ""}
-          </p>
-        )}
-
-        {calendarLegend.length > 0 && (
-          <div className="plan-legend-block">
-            <p className="plan-legend-hint">
-              Click a calendar to mark it inactive — stays saved on your profile
-            </p>
-            <ul className="plan-legend">
-              {calendarLegend.map((cal) => (
-                <li key={cal.id}>
-                  <button
-                    type="button"
-                    className={`plan-legend-toggle${cal.visible ? "" : " is-off"}`}
-                    onClick={() => toggleCalendar(cal.id)}
-                    aria-pressed={cal.visible}
-                  >
-                    <span
-                      className="plan-legend-swatch"
-                      style={{ background: cal.color }}
-                    />
-                    {cal.name}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-          <div className="settings-actions">
-            {!connected ? (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void onConnect()}
-              >
-                Connect Google Calendar
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="text-btn danger"
-                disabled={busy}
-                onClick={() => void onDisconnect()}
-              >
-                Disconnect
-              </button>
-            )}
-            {!setupVisible && (
-              <button
-                type="button"
-                className="text-btn"
-                disabled={busy}
-                onClick={() => setShowSetup(true)}
-              >
-                One-time Google setup
-              </button>
-            )}
-          </div>            </div>
-          </details>
+            <p className="lede">Tell Thyme what the week should look like. It plans around your calendar and budget.</p></div>
         </header>
 
         {setupVisible && (
@@ -610,11 +597,32 @@ export function CalendarPage() {
 
         {message && <p className="settings-status">{message}</p>}
         {error && <p className="inline-notice">{error}</p>}
-        {busy && !week && <p className="settings-status">Loading…</p>}
 
-        <div className="plan-workspace">
-          <MealPlannerChat onScheduled={() => void load()} onPlanChanged={onPlanChanged} onMealScheduled={onMealScheduled} />
-          <section className="plan-calendar-pane" aria-label="Weekly calendar">
+        <div className="plan-flow">
+          <WeekStrip
+            start={flow.start}
+            days={flow.days}
+            connected={connected}
+            planned={flow.planned}
+            busy={flow.planning}
+            onPrev={() => setWeekStart((d) => addDays(d, -7))}
+            onNext={() => setWeekStart((d) => addDays(d, 7))}
+            onToday={() => setWeekStart(sundayOf(new Date()))}
+            settings={settingsMenu}
+            onHelp={() => {
+              setShowSetup(true);
+              window.setTimeout(() => document.getElementById("google-setup")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+            }}
+          />
+          {flow.run ? <PlanThread flow={flow} /> : <PromptBox flow={flow} />}
+        </div>
+
+        <div className="plan-full">
+          <button type="button" className="plan-link" aria-expanded={showFull} aria-controls="plan-full-calendar" onClick={() => setShowFull(!showFull)}>
+            Show full calendar <span aria-hidden="true">{showFull ? "▴" : "▾"}</span>
+          </button>
+          {showFull ? (
+          <section id="plan-full-calendar" className="plan-calendar-pane" aria-label="Weekly calendar">
         <div className="plan-toolbar">
           <div className="plan-week-nav">
             <button
@@ -749,6 +757,7 @@ export function CalendarPage() {
         )}
             <div className="plan-preview-key"><span><i className="key-proposed" /> Proposed meals</span><span><i className="key-cooking" /> Scheduled cooking</span><span>Other events use calendar colors</span></div>
           </section>
+          ) : null}
         </div>
       </section>
     </AuthGate>
