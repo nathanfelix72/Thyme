@@ -61,6 +61,8 @@ ingredients, one entry per ingredient used:
 - line: the number of the line it is written on
 - quantity and unit: copied EXACTLY as written (keep "½", "c", "TB"); null if not written
 - name: the food, in the words used on that line
+- In an ingredient list, every separate bullet or line is its own ingredient entry.
+  Never group one listed line as a substitution for the previous line.
 - Never convert, total, or guess amounts. Include ingredients without amounts.
 - Skip headings. In prose recipes, list ingredients mentioned inside the sentences, once each.
 

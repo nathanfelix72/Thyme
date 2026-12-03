@@ -1,6 +1,6 @@
 """One-time backfill of INSTRUCTIONS for the starter catalog, read from each recipe's own page.
 
-recipes_cleaned.csv ships without instructions. This module (driven by
+The Thyme library file ships without instructions. This module (driven by
 backend/scripts/backfill_catalog_instructions.py, run by hand) visits each recipe's source_url,
 reads the page's schema.org Recipe JSON-LD and keeps `recipeInstructions` exactly as written
 (HTML stripped, nothing rewritten, no AI). Pages without instructions are recorded as missing;
@@ -16,7 +16,6 @@ says who we are, there are timeouts, one retry, and a site that keeps failing is
 
 from __future__ import annotations
 
-import csv
 import json
 import logging
 import os
@@ -310,8 +309,7 @@ def _digits(value: Any) -> bool:
 def catalog_rows() -> list[CatalogRow]:
     from app.modules.recipes import seed_import
 
-    with seed_import.CSV_PATH.open(encoding="utf-8", newline="") as fh:
-        rows = list(csv.DictReader(fh))
+    rows = seed_import.load_rows()
     return [
         CatalogRow(r["recipe_id"].strip(), r["source_url"].strip(), (r.get("name") or "").strip(),
                    has_servings=bool(_digits(r.get("servings")) or _digits(r.get("yield"))))

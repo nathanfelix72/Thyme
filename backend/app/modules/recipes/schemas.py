@@ -17,6 +17,7 @@ class IngredientAlternative(BaseModel):
     name: str
     quantity: str | None = None
     unit: str | None = None
+    preparation: str | None = None
     ingredient_id: str | None = None
 
 

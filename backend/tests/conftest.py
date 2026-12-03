@@ -20,6 +20,11 @@ if str(BACKEND_ROOT) not in sys.path:
 @pytest.fixture()
 def tmp_data(tmp_path, monkeypatch):
     """Isolate recipe + chroma storage under a temp directory."""
+    import shutil
+
+    from app.modules.ingredients import store as ingredient_store
+    from app.modules.recipes import ingredients as recipe_ingredients
+    from app.modules.recipes import normalize
     from app.modules.shared import config
 
     data = tmp_path / "data"
@@ -32,7 +37,17 @@ def tmp_data(tmp_path, monkeypatch):
     # Force the local JSON recipe/ingredient stores even if the developer's
     # own .env points at a real Mongo — otherwise tests read/write real data.
     monkeypatch.setattr(config, "MONGO_URI", "")
-    return data
+    # The ingredient table defaults to the bundled recipes/data/ingredients.json,
+    # read/written in place — without this, any test that resolves a new
+    # ingredient permanently writes test fixture junk into that real file.
+    tmp_ingredients_path = data / "ingredients.json"
+    shutil.copyfile(recipe_ingredients.INGREDIENTS_PATH, tmp_ingredients_path)
+    monkeypatch.setattr(ingredient_store, "INGREDIENTS_PATH", tmp_ingredients_path)
+    normalize._ingredient_table_and_patterns.cache_clear()
+    yield data
+    # Leave the cache clean so a test that doesn't use this fixture never sees
+    # another test's temp-directory table (gone the moment tmp_path is torn down).
+    normalize._ingredient_table_and_patterns.cache_clear()
 
 
 @pytest.fixture()

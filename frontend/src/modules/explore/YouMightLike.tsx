@@ -67,7 +67,7 @@ export function YouMightLike() {
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(errorDetail(body, "Could not copy that recipe"));
       setSelectedOwner("me");
-      setStartInEdit(true);
+      setStartInEdit(false);
       setCopiedId((body as Recipe).recipe_id);
       setSelected(body as Recipe);
     } catch (err) {

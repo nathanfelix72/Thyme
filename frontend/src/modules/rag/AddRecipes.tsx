@@ -56,7 +56,7 @@ type Summary = {
   not_selected: number;
   skipped: Problem[];
 };
-type Opened = { recipe: Recipe; edit: boolean; nonce: number };
+type Opened = { recipe: Recipe; edit: boolean; nonce: number; importItemId?: string };
 
 const OVERRIDE_LABELS: Record<Exclude<Override, "">, string> = {
   web: "Website link(s)",
@@ -117,7 +117,7 @@ export function AddRecipes({ googleReturn, googleDetail }: { googleReturn?: stri
   const [job, setJob] = useState<Job | null>(null);
   const [lastMessage, setLastMessage] = useState("");
   const [edits, setEdits] = useState<Record<string, Edit>>({});
-  const [preview, setPreview] = useState<Record<string, string | null>>({});
+  const [importDrafts, setImportDrafts] = useState<Record<string, Recipe>>({});
   const [busy, setBusy] = useState(false);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [drive, setDrive] = useState<DriveStatus | null>(null);
@@ -266,21 +266,6 @@ export function AddRecipes({ googleReturn, googleDetail }: { googleReturn?: stri
     setLastMessage("Stopping after the current item…");
   }
 
-  async function togglePreview(id: string) {
-    if (preview[id] !== undefined) {
-      setPreview((prev) => {
-        const next = { ...prev };
-        delete next[id];
-        return next;
-      });
-      return;
-    }
-    setPreview((prev) => ({ ...prev, [id]: null }));
-    const res = await apiFetch(`${ENDPOINT}/${jobId.current}/items/${id}`);
-    const data = await res.json().catch(() => ({}));
-    setPreview((prev) => ({ ...prev, [id]: res.ok ? (data.raw_text as string) : "Could not load the text." }));
-  }
-
   const items = job?.items ?? [];
   const chosen = items.filter((i) => edits[i.id]?.selected && !i.committed);
 
@@ -301,6 +286,24 @@ export function AddRecipes({ googleReturn, googleDetail }: { googleReturn?: stri
     }
   }
 
+  async function openImportPreview(itemId: string) {
+    setError("");
+    try {
+      let recipe = importDrafts[itemId];
+      if (!recipe) {
+        const res = await apiFetch(`${ENDPOINT}/${jobId.current}/items/${itemId}`);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(errorDetail(data, "Could not open the recipe preview"));
+        recipe = data.recipe as Recipe;
+        setImportDrafts((prev) => ({ ...prev, [itemId]: recipe }));
+      }
+      nonce.current += 1;
+      setOpened({ recipe, edit: true, nonce: nonce.current, importItemId: itemId });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not open the recipe preview");
+    }
+  }
+
   async function commit() {
     setBusy(true);
     setError("");
@@ -313,6 +316,7 @@ export function AddRecipes({ googleReturn, googleDetail }: { googleReturn?: stri
             title: edits[i.id].title,
             tags: edits[i.id].tags.split(",").map((t) => t.trim()).filter(Boolean),
             use_image: edits[i.id].useImage,
+            recipe: importDrafts[i.id] ?? null,
           })),
         }),
       });
@@ -338,7 +342,7 @@ export function AddRecipes({ googleReturn, googleDetail }: { googleReturn?: stri
     setChanging(false);
     setJob(null);
     setEdits({});
-    setPreview({});
+    setImportDrafts({});
     setSummary(null);
     setOpened(null);
     setError("");
@@ -529,7 +533,8 @@ export function AddRecipes({ googleReturn, googleDetail }: { googleReturn?: stri
             <h2>Review before saving</h2>
             <p className="add-lede">
               Found {items.length} recipe{items.length === 1 ? "" : "s"}
-              {job.status === "cancelled" ? " (stopped early)" : ""}. Nothing is saved until you press import.
+              {job.status === "cancelled" ? " (stopped early)" : ""}. Open a preview to review and edit recipe details before importing.
+              Nothing is saved until you press import.
             </p>
           </div>
           {items.length ? (
@@ -619,11 +624,10 @@ export function AddRecipes({ googleReturn, googleDetail }: { googleReturn?: stri
                         </div>
                       ) : null}
                     </div>
-                    <button type="button" className="add-link" aria-expanded={preview[item.id] !== undefined} onClick={() => void togglePreview(item.id)}>
-                      {preview[item.id] !== undefined ? "Hide text" : "Preview"}
+                    <button type="button" className="add-link" onClick={() => void openImportPreview(item.id)}>
+                      Open preview
                     </button>
                   </div>
-                  {preview[item.id] !== undefined ? <pre className="add-preview">{preview[item.id] ?? "Loading…"}</pre> : null}
                 </li>
               );
             })}
@@ -727,10 +731,17 @@ export function AddRecipes({ googleReturn, googleDetail }: { googleReturn?: stri
           key={opened.nonce}
           recipe={opened.recipe}
           onClose={() => setOpened(null)}
-          persistEdits
-          marksEnabled
+          persistEdits={!opened.importItemId}
+          marksEnabled={!opened.importItemId}
           startInEdit={opened.edit}
-          onUpdated={(next) => setOpened((o) => (o ? { ...o, recipe: next } : o))}
+          allowUnresolvedDraft={Boolean(opened.importItemId)}
+          draftOnly={Boolean(opened.importItemId)}
+          onUpdated={(next) => {
+            setOpened((o) => (o ? { ...o, recipe: next } : o));
+            if (opened.importItemId) {
+              setImportDrafts((prev) => ({ ...prev, [opened.importItemId as string]: next }));
+            }
+          }}
         />
       ) : null}
     </div>

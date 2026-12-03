@@ -163,6 +163,7 @@ def _parse_store(item: Any) -> KrogerStore | None:
         location_id=str(item["locationId"]),
         name=str(item.get("name") or item.get("chain") or "Kroger store"),
         address=", ".join(str(p) for p in parts if p),
+        zip_code=str(address.get("zipCode") or "").strip() or None,
     )
 
 

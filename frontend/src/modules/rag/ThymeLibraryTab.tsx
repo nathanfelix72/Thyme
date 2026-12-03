@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../../lib/api";
+import { AllergenTags } from "./AllergenTags";
 import { KeywordBadges } from "./KeywordBadges";
 import { RecipeImage } from "./RecipeImage";
-import { LetterTabs, letterKey, useLetterTab } from "./LetterTabs";
+import { LetterTabs, useLetterTab } from "./LetterTabs";
 import { RatingBadge } from "./RecipeMarks";
 import { BookmarkButton } from "./BookmarkButton";
 import type { RecipeSummary } from "./types";
@@ -15,11 +16,13 @@ export function ThymeLibraryTab({
   recipes,
   loaded,
   busy,
+  pantryKeywords,
   onOpen,
 }: {
   recipes: RecipeSummary[];
   loaded: boolean;
   busy: boolean;
+  pantryKeywords: string[];
   onOpen: (recipeId: string) => void;
 }) {
   const marks = useRecipeMarks();
@@ -86,7 +89,7 @@ export function ThymeLibraryTab({
     <div className="thyme-library">
       <p className="lede">
         {recipes.length} recipes shared with everyone. Rate one 4+ and it appears in{" "}
-        <strong>My library</strong>; use <strong>Make it my own</strong> to edit a copy.
+        <strong>My library</strong>; use <strong>Add to library</strong> to edit a copy.
       </p>
       <div className="recipe-box">
         <div className="recipe-box-lid">
@@ -164,9 +167,6 @@ export function ThymeLibraryTab({
                   className="index-card"
                   style={{ animationDelay: `${Math.min(idx, 12) * 35}ms` }}
                 >
-                  <div className="index-card-tab" aria-hidden="true">
-                    {letterKey(r.title)}
-                  </div>
                   <button type="button" className="index-card-body" disabled={busy} onClick={() => onOpen(r.recipe_id)}>
                     <RecipeImage recipe={r} variant="thumb" />
                     <span className="index-card-text">
@@ -186,8 +186,8 @@ export function ThymeLibraryTab({
                         : "No ratings yet"}
                     </span>
                     <RatingBadge rating={marks.ratingOf(r.recipe_id, "shared")} />
-                    <KeywordBadges keywords={r.ingredient_keywords} limit={5} />
-                    {r.preview ? <span className="index-card-preview">{r.preview}</span> : null}
+                    <KeywordBadges keywords={r.ingredient_keywords} maxRows={2} pantryKeywords={pantryKeywords} />
+                    <AllergenTags allergens={r.allergens} />
                     </span>
                   </button>
                   <BookmarkButton recipeId={r.recipe_id} owner="shared" title={r.title} />

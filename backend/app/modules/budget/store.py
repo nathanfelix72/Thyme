@@ -96,11 +96,19 @@ class DynamoBudgetStore:
         return _clean(item)
 
     def put(self, user_id: str, settings: BudgetSettings) -> BudgetSettings:
-        item: dict[str, Any] = {"user_id": user_id, "period": settings.period}
-        if settings.amount is not None:
-            item["amount"] = Decimal(str(settings.amount))
-        self._table.put_item(Item=item)
-        return settings
+        try:
+            item: dict[str, Any] = {"user_id": user_id, "period": settings.period}
+            if settings.amount is not None:
+                item["amount"] = Decimal(str(settings.amount))
+            self._table.put_item(Item=item)
+            return settings
+        except Exception as exc:
+            if "ResourceNotFoundException" in str(type(exc).__name__):
+                raise RuntimeError(
+                    f"Budget table '{self.table_name}' not found in region '{self.region}'. "
+                    f"Run: terraform apply -target=aws_dynamodb_table.budget_settings"
+                ) from exc
+            raise
 
 
 def get_budget_store() -> BudgetStore:

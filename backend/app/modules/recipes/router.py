@@ -126,7 +126,8 @@ async def preview_url_recipe(
     try:
         page = await run_in_threadpool(recipe_page_from_url, body.url)
         return ingest_from_url(
-            user_id, source_url=page.final_url, text=page.text, persist=False, image_url=page.image_url
+            user_id, source_url=page.final_url, text=page.text, persist=False,
+            image_url=page.image_url, structured=page.structured,
         )
     except UrlFetchError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -240,7 +241,8 @@ async def upload_from_url(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     try:
         recipes = ingest_from_url(
-            user_id, source_url=page.final_url, text=page.text, image_url=page.image_url
+            user_id, source_url=page.final_url, text=page.text,
+            image_url=page.image_url, structured=page.structured,
         )
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=400, detail=str(exc)) from exc

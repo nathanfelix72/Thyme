@@ -6,6 +6,7 @@ import { apiFetch, PROFILE_UPDATED_EVENT } from "../lib/api";
 import { GoogleSetupGuide } from "../modules/calendar/GoogleSetupGuide";
 import { KrogerSettings } from "../modules/shop/KrogerSettings";
 import { AuthGate } from "../modules/rag/AuthGate";
+import { IngredientTypeahead, useIngredientOptions } from "../modules/rag/IngredientTypeahead";
 import { errorDetail } from "../modules/rag/helpers";
 
 /* ------------------------------------------------------------------ *
@@ -67,7 +68,7 @@ const STAPLES = [
 const STORAGE_KEY = "thyme.setup";
 
 type About = { display_name: string; default_servings: number; units: Units; dinner_time?: string };
-type Food = { allergies: string[]; exclude: string };
+type Food = { allergies: string[]; exclude_ids: string[] };
 type BudgetForm = { amount: string; period: BudgetPeriod };
 type PantryItem = { id: string; name: string };
 type GoogleStatus = {
@@ -134,7 +135,8 @@ function SetupWizard() {
   const [about, setAbout] = useState<About>(
     saved.about ?? { display_name: "", default_servings: 4, units: "us" },
   );
-  const [food, setFood] = useState<Food>(saved.food ?? { allergies: [], exclude: "" });
+  const [food, setFood] = useState<Food>(saved.food ?? { allergies: [], exclude_ids: [] });
+  const ingredientOptions = useIngredientOptions();
   const [budget, setBudget] = useState<BudgetForm>(
     saved.budget ?? { amount: "", period: "weekly" },
   );
@@ -187,7 +189,7 @@ function SetupWizard() {
         });
         setFood({
           allergies: data.allergies || [],
-          exclude: (data.always_exclude_ingredients || []).join(", "),
+          exclude_ids: data.always_exclude_ingredients || [],
         });
       })
       .catch(() => undefined);
@@ -265,10 +267,7 @@ function SetupWizard() {
       case "food": {
         await putJson("/api/settings", {
           allergies: food.allergies,
-          always_exclude_ingredients: food.exclude
-            .split(/[,;\n]+/)
-            .map((s) => s.trim())
-            .filter(Boolean),
+          always_exclude_ingredients: food.exclude_ids,
         });
         return;
       }
@@ -384,12 +383,13 @@ function SetupWizard() {
               />
               <label>
                 Other ingredients to always exclude
-                <input
-                  value={food.exclude}
-                  onChange={(e) => setFood({ ...food, exclude: e.target.value })}
-                  placeholder="cilantro, mushrooms"
+                <IngredientTypeahead
+                  options={ingredientOptions}
+                  selected={food.exclude_ids}
+                  onChange={(ids) => setFood({ ...food, exclude_ids: ids })}
+                  placeholder="Find an ingredient…"
+                  valueMode="id"
                 />
-                <span className="field-hint">Comma-separated.</span>
               </label>
             </div>
           </>

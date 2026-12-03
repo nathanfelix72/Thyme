@@ -15,6 +15,11 @@ Status = Literal["draft", "reviewed", "ai_normalized"]
 class IngredientEntry(BaseModel):
     id: str
     aliases: list[str] = Field(default_factory=list)
+    # Canonical display forms, picked between by quantity (see
+    # recipes/ingredients.py:display_name). None on older/unreviewed rows —
+    # fall back to id/aliases same as before these existed.
+    name_singular: str | None = None
+    name_plural: str | None = None
     allergens: list[str] = Field(default_factory=list)
     # Derived the same way as allergens — a deterministic keyword scanner
     # (diet_rules.classify_diet), never free-form. Missing/None on older
@@ -46,6 +51,8 @@ class IngredientCreate(BaseModel):
 
 class IngredientUpdate(BaseModel):
     aliases: list[str] | None = None
+    name_singular: str | None = None
+    name_plural: str | None = None
     allergens: list[str] | None = None
     vegan: bool | None = None
     vegetarian: bool | None = None

@@ -3,10 +3,13 @@ import { Link } from "react-router-dom";
 import { useAuth } from "../../auth/AuthContext";
 import { apiFetch } from "../../lib/api";
 import { AuthGate } from "./AuthGate";
+import { AllergenTags } from "./AllergenTags";
 import { errorDetail } from "./helpers";
-import { KeywordBadges } from "./KeywordBadges";
+import { KeywordBadges, normalizeIngredientLabel } from "./KeywordBadges";
+import { useIngredientOptions } from "./IngredientTypeahead";
 import { RecipeDrawer } from "./RecipeDrawer";
-import { LetterTabs, letterKey, useLetterTab } from "./LetterTabs";
+import { ConfirmModal } from "./ConfirmModal";
+import { LetterTabs, useLetterTab } from "./LetterTabs";
 import { RecipeImage } from "./RecipeImage";
 import { RatingBadge } from "./RecipeMarks";
 import { BookmarkButton } from "./BookmarkButton";
@@ -19,6 +22,14 @@ type SourceFilter = "all" | "upload" | "web";
 type SortMode = "default" | "rating";
 type LibraryTab = "mine" | "thyme";
 
+function TrashIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M4 7h16M9 7V4h6v3m-8 0 1 13a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2l1-13" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 export function LibraryPage() {
   const { ready, signedIn, email } = useAuth();
   const [library, setLibrary] = useState<RecipeSummary[]>([]);
@@ -30,6 +41,8 @@ export function LibraryPage() {
   const [query, setQuery] = useState("");
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
   const marks = useRecipeMarks();
+  const ingredientOptions = useIngredientOptions();
+  const [pantryNames, setPantryNames] = useState<string[]>([]);
   const [sortMode, setSortMode] = useState<SortMode>("default");
   const [ratedFourPlus, setRatedFourPlus] = useState(false);
   // "See all in Library" on Explore arrives with ?saved=1.
@@ -41,6 +54,7 @@ export function LibraryPage() {
   const [makingMine, setMakingMine] = useState(false);
   const [startInEdit, setStartInEdit] = useState(false);
   const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set());
+  const [confirmDelete, setConfirmDelete] = useState<{ ids: string[]; label: string } | null>(null);
 
   const loadLibrary = useCallback(async () => {
     setLoadingList(true);
@@ -69,6 +83,32 @@ export function LibraryPage() {
       .catch(() => setSharedList([]))
       .finally(() => setSharedLoaded(true));
   }, [loadLibrary, ready, signedIn]);
+
+  useEffect(() => {
+    if (!ready || !signedIn) return;
+    let live = true;
+    apiFetch("/api/pantry")
+      .then((res) => (res.ok ? res.json() : { items: [] }))
+      .then((data: { items?: { name: string; kind?: string | null }[] }) => {
+        if (live) setPantryNames((data.items || []).filter((item) => item.kind !== "leftover").map((item) => item.name));
+      })
+      .catch(() => {
+        if (live) setPantryNames([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, [ready, signedIn]);
+
+  const pantryKeywords = useMemo(() => {
+    const names = new Set(pantryNames.map(normalizeIngredientLabel));
+    for (const option of ingredientOptions) {
+      if (option.aliases.some((alias) => names.has(normalizeIngredientLabel(alias)))) {
+        option.aliases.forEach((alias) => names.add(normalizeIngredientLabel(alias)));
+      }
+    }
+    return [...names];
+  }, [pantryNames, ingredientOptions]);
 
   // "My library" = my own recipes + Thyme-library recipes I rated 4+ (unless I
   // already made my own copy, which then stands in for the original).
@@ -171,17 +211,14 @@ export function LibraryPage() {
     }
   }
 
+  function requestDelete(ids: string[], label: string) {
+    if (!ids.length) return;
+    setConfirmDelete({ ids, label });
+  }
+
   async function deleteIds(ids: string[], label: string) {
     if (!ids.length) return;
-    if (
-      !window.confirm(
-        ids.length === 1
-          ? `Delete “${label}” from your library? This cannot be undone.`
-          : `Delete ${ids.length} recipes from your library? This cannot be undone.`,
-      )
-    ) {
-      return;
-    }
+    setConfirmDelete(null);
     setDeleting(true);
     setNotice({
       kind: "progress",
@@ -248,10 +285,10 @@ export function LibraryPage() {
       if (!res.ok) throw new Error(errorDetail(data, "Could not copy that recipe"));
       await loadLibrary();
       setSelectedOwner("me");
-      setStartInEdit(true);
+      setStartInEdit(false);
       setSelected(data as Recipe);
       setTab("mine");
-      setNotice({ kind: "success", text: "Copied to your library — edit away." });
+      setNotice({ kind: "success", text: "Added to your library." });
     } catch (err) {
       setNotice({
         kind: "error",
@@ -262,14 +299,14 @@ export function LibraryPage() {
     }
   }
 
-  async function onDelete(recipeId: string, title: string) {
-    await deleteIds([recipeId], title);
+  function onDelete(recipeId: string, title: string) {
+    requestDelete([recipeId], title);
   }
 
-  async function onBulkDelete() {
+  function onBulkDelete() {
     const ids = [...checkedIds];
     const first = library.find((r) => r.recipe_id === ids[0]);
-    await deleteIds(ids, first?.title || "recipes");
+    requestDelete(ids, first?.title || "recipes");
   }
 
   const busy = loadingRecipe || deleting;
@@ -337,6 +374,7 @@ export function LibraryPage() {
             recipes={sharedList}
             loaded={sharedLoaded}
             busy={busy}
+            pantryKeywords={pantryKeywords}
             onOpen={(id) => void openRecipe(id, "shared")}
           />
         </div>
@@ -406,6 +444,7 @@ export function LibraryPage() {
                   <label className="check-row">
                     Sort
                     <select
+                      className="library-sort-select"
                       value={sortMode}
                       onChange={(e) => setSortMode(e.target.value as SortMode)}
                     >
@@ -484,9 +523,6 @@ export function LibraryPage() {
                         }
                         style={{ animationDelay: `${Math.min(idx, 12) * 35}ms` }}
                       >
-                        <div className="index-card-tab" aria-hidden="true">
-                          {letterKey(r.title)}
-                        </div>
                         {isShared ? null : (
                           <label className="index-card-check">
                             <input
@@ -526,24 +562,26 @@ export function LibraryPage() {
                           <RatingBadge rating={marks.ratingOf(r.recipe_id, isShared ? "shared" : "me")} />
                           <KeywordBadges
                             keywords={r.ingredient_keywords}
-                            limit={5}
+                            maxRows={2}
+                            pantryKeywords={pantryKeywords}
                           />
-                          {r.preview ? (
-                            <span className="index-card-preview">
-                              {r.preview}
-                            </span>
-                          ) : null}
+                          <AllergenTags allergens={r.allergens} />
                           </span>
                         </button>
                         <BookmarkButton recipeId={r.recipe_id} owner={isShared ? "shared" : "me"} title={r.title} />
                         {isShared ? null : (
                           <button
                             type="button"
-                            className="text-btn danger index-card-delete"
+                            className="index-card-delete-icon"
+                            aria-label={`Remove ${r.title} from library`}
+                            title="Remove from library"
                             disabled={busy}
-                            onClick={() => onDelete(r.recipe_id, r.title)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onDelete(r.recipe_id, r.title);
+                            }}
                           >
-                            Remove
+                            <TrashIcon />
                           </button>
                         )}
                       </li>
@@ -560,6 +598,7 @@ export function LibraryPage() {
         recipe={selected}
         onClose={() => setSelected(null)}
         onDelete={selectedOwner === "me" ? onDelete : undefined}
+        onRemoved={(recipeId) => setLibrary((prev) => prev.filter((r) => r.recipe_id !== recipeId))}
         deleting={deleting}
         persistEdits={selectedOwner === "me"}
         marksEnabled
@@ -599,6 +638,23 @@ export function LibraryPage() {
           );
         }}
       />
+
+      {confirmDelete ? (
+        <ConfirmModal
+          title="Delete recipe"
+          message={
+            confirmDelete.ids.length === 1
+              ? `Delete "${confirmDelete.label}" from your library? This cannot be undone.`
+              : `Delete ${confirmDelete.ids.length} recipes from your library? This cannot be undone.`
+          }
+          confirmLabel="Delete"
+          busyLabel="Deleting…"
+          danger
+          busy={deleting}
+          onConfirm={() => void deleteIds(confirmDelete.ids, confirmDelete.label)}
+          onCancel={() => setConfirmDelete(null)}
+        />
+      ) : null}
     </AuthGate>
   );
 }

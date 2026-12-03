@@ -137,6 +137,8 @@ def select_store(
         details = kroger_client.get_store_details(body.location_id)
     except kroger_client.KrogerError as exc:
         raise _bad_gateway(exc) from exc
+    if not details.zip_code and body.zip_code:
+        details = details.model_copy(update={"zip_code": body.zip_code})
     store = get_store()
     settings = store.get(user_id)
     settings.kroger_store = details.model_dump()

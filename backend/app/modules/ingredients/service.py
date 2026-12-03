@@ -20,7 +20,7 @@ from app.modules.ingredients.schemas import IngredientCreate, IngredientEntry, I
 from app.modules.ingredients.store import get_ingredient_store
 from app.modules.recipes.allergen_rules import find_allergens
 from app.modules.recipes.diet_rules import classify_diet
-from app.modules.recipes.ingredients import to_id
+from app.modules.recipes.ingredients import derive_singular_plural, to_id
 from app.modules.recipes.normalize import _match_ingredient_text, clear_ingredient_cache
 
 
@@ -41,9 +41,12 @@ def create_ingredient(payload: IngredientCreate) -> IngredientEntry:
     aliases = _dedupe_aliases([payload.name, *payload.aliases])
     blob = " ".join(aliases)
     vegan, vegetarian = classify_diet(blob)
+    singular, plural = derive_singular_plural(payload.name)
     entry = IngredientEntry(
         id=entry_id,
         aliases=aliases,
+        name_singular=singular,
+        name_plural=plural,
         allergens=sorted(find_allergens(blob)),
         vegan=vegan,
         vegetarian=vegetarian,
@@ -84,9 +87,12 @@ def ensure_ai_ingredient(
         entry_id = f"{base_id}_{suffix}"
         suffix += 1
     vegan, vegetarian = classify_diet(clean)
+    singular, plural = derive_singular_plural(clean)
     entry = IngredientEntry(
         id=entry_id,
         aliases=[clean],
+        name_singular=singular,
+        name_plural=plural,
         allergens=sorted(find_allergens(clean)),
         vegan=vegan,
         vegetarian=vegetarian,
@@ -294,9 +300,12 @@ def resolve_with_agent(name: str, llm: Any) -> tuple[IngredientEntry, bool, bool
     aliases = _dedupe_aliases([name])
     blob = " ".join(aliases)
     vegan, vegetarian = classify_diet(blob)
+    singular, plural = derive_singular_plural(name)
     entry = IngredientEntry(
         id=entry_id,
         aliases=aliases,
+        name_singular=singular,
+        name_plural=plural,
         allergens=sorted(find_allergens(blob)),
         vegan=vegan,
         vegetarian=vegetarian,

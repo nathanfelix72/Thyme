@@ -149,7 +149,8 @@ export function eventsFor(meal: PlanMealLike): PlanEvent[] {
 
 /** Has something to put on the calendar. */
 export function isPostable(meal: PlanMealLike): boolean {
-  return (meal.status === "proposed" || meal.status === "busy_day") && eventsFor(meal).length > 0;
+  const events = eventsFor(meal);
+  return (meal.status === "proposed" || meal.status === "busy_day") && events.length > 0 && events.every(event => Boolean(event.recipe_id));
 }
 
 /** Counts as a planned meal (leftovers do; skip and unfilled days don't). */

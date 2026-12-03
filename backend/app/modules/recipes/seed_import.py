@@ -1,4 +1,4 @@
-"""Bulk-import the bundled recipes_cleaned.csv (the starter dataset) into a
+"""Bulk-import the bundled thyme_library.json (the starter dataset) into a
 user's library, running every ingredient line through the same resolver
 normalize.py uses for live ingest — so imported recipes get real
 ingredient_ids/allergens, not just free text.
@@ -32,12 +32,45 @@ from app.modules.recipes.ingredients import (
 )
 from app.modules.recipes.normalize import _resolve_ingredient_lines
 from app.modules.recipes.schemas import Ingredient, IngredientAlternative, Recipe, clean_image_url
+from app.modules.recipes.ids import SEED_SOURCE_DOC
 from app.modules.recipes.service import _index_many
 from app.modules.recipes.structured import parse_servings
 from app.modules.recipes.store import RecipeStore, get_recipe_store
 
-CSV_PATH = Path(__file__).resolve().parent / "data" / "recipes_cleaned.csv"
-OVERRIDES_PATH = Path(__file__).resolve().parent / "data" / "recipe_ingredient_overrides.json"
+# The starter library is maintained as JSON. Keep CSV_PATH as the public compatibility path for
+# catalog tooling and callers that inspect the source CSV; tests and local tooling can still point
+# CSV_PATH at a temporary CSV to exercise imports.
+_DATA_PATH = Path(__file__).resolve().parent / "data"
+CSV_PATH = _DATA_PATH / "recipes_cleaned.csv"
+LIBRARY_PATH = _DATA_PATH / "thyme_library.json"
+_DEFAULT_CSV_PATH = CSV_PATH
+
+
+def catalog_path() -> Path:
+    """Use a caller-supplied CSV when CSV_PATH was redirected, otherwise the curated JSON catalog."""
+    return CSV_PATH if CSV_PATH != _DEFAULT_CSV_PATH else LIBRARY_PATH
+
+
+def load_rows(path: Path | None = None) -> list[dict[str, str]]:
+    """Library rows as the importer reads them: every value a string, lists joined with "; ".
+
+    JSON keeps ingredients and meal types as lists (easier to edit); joining them here means
+    the rest of the importer sees exactly what it saw from the CSV.
+    """
+    path = path or catalog_path()
+    if path.suffix.lower() != ".json":
+        return list(csv.DictReader(path.read_text(encoding="utf-8").splitlines()))
+    rows = []
+    for item in json.loads(path.read_text(encoding="utf-8")):
+        rows.append({
+            key: value if key == "ingredient_overrides"  # structured per-recipe fixes stay a list of dicts
+            else "; ".join(str(v) for v in value) if isinstance(value, list)
+            else ("" if value is None else str(value))
+            for key, value in item.items()
+        })
+    return rows
+
+
 
 # The seed's meal_type words -> the meal tags Choose recipes reads.
 _SEED_MEALS: dict[str, tuple[str, ...]] = {
@@ -74,7 +107,7 @@ def seed_meal_tags(meal_type: str | None) -> list[str]:
 def seed_meal_types_by_title() -> dict[str, list[str]]:
     """Seed recipe title (casefolded) -> meal tags, for seed recipes saved
     before the import kept them."""
-    rows = csv.DictReader(CSV_PATH.read_text(encoding="utf-8").splitlines())
+    rows = load_rows()
     out = {}
     for row in rows:
         tags = seed_meal_tags(row.get("meal_type"))
@@ -96,7 +129,8 @@ ProgressFn = Callable[[dict[str, Any]], None] | None
 #   5 = prep_styles / hands_on_minutes are derived for busy-day planning (see prep_style.py)
 #   6 = missing servings are filled from each page's recipeYield (local catalog_instructions.json)
 #   7 = yield_text keeps the yield's wording, so "24 cookies" isn't mistaken for 24 people (servings.py)
-CATALOG_VERSION = 7
+#   8 = source_doc is "thyme_library.json" (was "recipes_cleaned.csv")
+CATALOG_VERSION = 8
 
 
 def _split_lines(raw: str) -> list[str]:
@@ -138,14 +172,12 @@ def _build_raw_text(title: str, description: str, lines: list[str], instructions
 
 def _apply_seed_overrides(
     seed_id: str,
+    overrides: list[dict],
     ingredients: list[Ingredient],
     ingredient_ids: list[str],
     allergens: list[str],
     needs_check: list[str],
 ) -> tuple[list[Ingredient], list[str], list[str], list[str]]:
-    if not OVERRIDES_PATH.exists():
-        return ingredients, ingredient_ids, allergens, needs_check
-    overrides = json.loads(OVERRIDES_PATH.read_text(encoding="utf-8")).get(seed_id, [])
     if not overrides:
         return ingredients, ingredient_ids, allergens, needs_check
 
@@ -157,7 +189,12 @@ def _apply_seed_overrides(
     for override in overrides:
         index = int(override["index"])
         name = str(override["name"]).strip()
-        ingredient_id = resolve_ingredient_id(name, table)
+        # Ingredient IDs are useful for curated catalog overrides where the
+        # same display alias appears on more than one table row. Name-only
+        # overrides remain supported for older entries.
+        ingredient_id = str(override.get("ingredient_id") or "").strip()
+        if ingredient_id not in table:
+            ingredient_id = resolve_ingredient_id(name, table)
         if index >= len(result) or not ingredient_id:
             raise ValueError(f"Seed override for {seed_id} cannot resolve {name!r}.")
         entry = table[ingredient_id]
@@ -172,7 +209,9 @@ def _apply_seed_overrides(
         alternative_ids = []
         for raw_alt in override.get("alternatives", []):
             alt_name = str(raw_alt["name"]).strip()
-            alt_id = resolve_ingredient_id(alt_name, table)
+            alt_id = str(raw_alt.get("ingredient_id") or "").strip()
+            if alt_id not in table:
+                alt_id = resolve_ingredient_id(alt_name, table)
             if not alt_id:
                 raise ValueError(f"Seed alternative for {seed_id} cannot resolve {alt_name!r}.")
             alt_entry = table[alt_id]
@@ -222,7 +261,7 @@ def import_seed_catalog(
     "thyme-<catalog id>" recipe ids (idempotent; ratings survive a reseed).
     """
     store = store or get_recipe_store()
-    rows = list(csv.DictReader(CSV_PATH.read_text(encoding="utf-8").splitlines()))
+    rows = load_rows()
     # Instructions scraped from each recipe's own page live in a LOCAL, gitignored file (never in the
     # CSV). Only the shared library uses them; recipes without an entry stay exactly as they are.
     scraped_steps = catalog_instructions.load_steps() if shared else {}
@@ -237,7 +276,8 @@ def import_seed_catalog(
             continue
         ingredients, ingredient_ids, allergens, needs_check = _resolve_ingredient_lines(lines)
         ingredients, ingredient_ids, allergens, needs_check = _apply_seed_overrides(
-            row.get("recipe_id", ""), ingredients, ingredient_ids, allergens, needs_check
+            row.get("recipe_id", ""), row.get("ingredient_overrides") or [],
+            ingredients, ingredient_ids, allergens, needs_check,
         )
         title = (row.get("name") or "").strip() or "Untitled recipe"
         instructions = (row.get("instructions") or "").strip()
@@ -279,7 +319,7 @@ def import_seed_catalog(
             allergens=allergens,
             needs_check=needs_check,
             steps=merged_steps or ([instructions] if instructions else []),
-            source_doc="recipes_cleaned.csv",
+            source_doc=SEED_SOURCE_DOC,
             source_url=(row.get("source_url") or "").strip() or None,
             source_name=(row.get("source_name") or "").strip() or None,
             image_url=clean_image_url(row.get("image_url")),
