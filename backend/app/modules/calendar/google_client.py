@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 from urllib.parse import quote, urlencode
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -311,6 +312,43 @@ def list_week_events(
 # Unlike retrieving individual events, this does not
 # require appointment titles or descriptions.
 
+def _primary_busy_without_thyme(client: httpx.Client, access_token: str, window: TimeWindow) -> list[TimeWindow]:
+    """What free/busy would report for the primary calendar, minus the events Thyme made. Raises on errors."""
+    found: list[TimeWindow] = []
+    page = None
+    while True:
+        params = {
+            "timeMin": window.start.astimezone(timezone.utc).isoformat(),
+            "timeMax": window.end.astimezone(timezone.utc).isoformat(),
+            "singleEvents": "true", "showDeleted": "false", "maxResults": "250",
+        }
+        if page:
+            params["pageToken"] = page
+        response = client.get(_events_url("primary"), headers={"Authorization": f"Bearer {access_token}"}, params=params)
+        if response.status_code >= 400:
+            raise RuntimeError(f"Unable to read your calendar ({response.status_code}).")
+        data = response.json()
+        zone = ZoneInfo(data.get("timeZone") or "UTC")
+        for item in data.get("items", []):
+            if item.get("status") == "cancelled" or item.get("transparency") == "transparent":
+                continue
+            if ((item.get("extendedProperties") or {}).get("private") or {}).get("source") == "thyme":
+                continue
+            if any(a.get("self") and a.get("responseStatus") == "declined" for a in item.get("attendees") or []):
+                continue
+            ends = []
+            for edge in (item.get("start") or {}, item.get("end") or {}):
+                if edge.get("dateTime"):
+                    ends.append(datetime.fromisoformat(edge["dateTime"].replace("Z", "+00:00")))
+                elif edge.get("date"):  # an all-day event that shows as busy
+                    ends.append(datetime.combine(date.fromisoformat(edge["date"]), time.min, tzinfo=zone))
+            if len(ends) == 2 and ends[1] > ends[0]:
+                found.append(TimeWindow(ends[0], ends[1]))
+        page = data.get("nextPageToken")
+        if not page:
+            return found
+
+
 def list_busy_windows(
     refresh_token: str,
     *,
@@ -318,7 +356,10 @@ def list_busy_windows(
     end: datetime,
     inactive_calendar_ids: list[str] | None = None,
     include_primary: bool = False,
+    ignore_thyme: bool = False,
 ) -> list[TimeWindow]:
+    """Busy intervals on the active calendars. ignore_thyme leaves out Thyme's own meal and prep events (on the
+    primary calendar, which free/busy can't filter, so that one is read event by event)."""
 
     # Make sure the requested period includes time zones
     # and represents a valid interval.
@@ -370,6 +411,12 @@ def list_busy_windows(
                 "No active calendars available. "
                 "Activate at least one calendar on the Plan page."
             )
+
+        if ignore_thyme:
+            primary_id = fetch_user_email(access_token)
+            if primary_id in calendar_ids:
+                calendar_ids.remove(primary_id)
+                busy_windows.extend(_primary_busy_without_thyme(client, access_token, query_window))
 
         # Google allows up to 50 calendars per FreeBusy
         # request, so divide larger lists into batches.

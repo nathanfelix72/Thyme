@@ -26,9 +26,11 @@ test("orders of at most 40, a new id when the list changes", () => {
 
 test("progress and what's in the cart", () => {
   const run = { items: [{ ingredient: "1 package green onions", status: "added" }, { ingredient: "1 package beans", status: "pending" }] };
-  assert.equal(batchState(run).label, "1 of 2 added so far");
-  assert.equal(batchState({ items: [run.items[0]] }).label, "Done: 1 added to your cart");
-  assert.equal(batchState(null).label, "Not ordered yet");
+  assert.equal(batchState(run, 3).label, "1 of 3 added so far");
+  // looked up but nothing added: not started
+  assert.deepEqual(batchState({ items: [run.items[1]] }, 3), { label: "Not ordered yet", done: false, started: false });
+  assert.equal(batchState({ items: [run.items[0]] }, 2).label, "Done: 1 added to your cart");
+  assert.equal(batchState(null, 2).label, "Not ordered yet");
   const batches = batchesFor(orderLines(budget([line("onions"), line("green onions"), line("beans")]), null), "2030-03-03");
   const marks = cartMarks(batches, { [batches[0].id]: run }, ["beans"]);
   assert.deepEqual([marks.get("green onions"), marks.get("onions"), marks.get("beans")], ["added", undefined, "added"]);

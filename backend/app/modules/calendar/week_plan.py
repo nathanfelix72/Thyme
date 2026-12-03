@@ -51,6 +51,7 @@ def evenings(user_id: str, first: date, days: int, timezone_name: str) -> Evenin
         busy = google_client.list_busy_windows(
             settings.google_refresh_token, start=start, end=end,
             inactive_calendar_ids=settings.inactive_calendar_ids, include_primary=True,
+            ignore_thyme=True,  # a planned dinner doesn't make its own evening "busy"
         )
         free = weekly_availability(first, busy, timezone_name, WINDOW_START, dinner, days, BUFFER_MINUTES, 1)
     except Exception as exc:  # noqa: BLE001 - Google down / token revoked: plan without calendar info
@@ -78,8 +79,9 @@ def day_label(free_minutes: int | None, all_evening: bool) -> str:
     return "open" if free_minutes >= OPEN_MINUTES else "some" if free_minutes >= SOME_MINUTES else "busy"
 
 
-def confirmed_events(user_id: str, first: date, days: int, timezone_name: str) -> dict[date, list[dict[str, Any]]]:
-    """The Thyme events on the calendar, by the night they're for (a prep step counts for the dinner it serves)."""
+def confirmed_events(user_id: str, first: date, days: int, timezone_name: str) -> dict[date, list[dict[str, Any]]] | None:
+    """The Thyme events on the calendar, by the night they're for (a prep step counts for the dinner it serves).
+    None when the calendar is connected but couldn't be read: that is not the same as no meals."""
     token = get_store().get(user_id).google_refresh_token
     if not token:
         return {}
@@ -97,13 +99,14 @@ def confirmed_events(user_id: str, first: date, days: int, timezone_name: str) -
         return found
     except Exception as exc:  # noqa: BLE001 - the week view works without them
         log.info("confirmed dinners not readable: %s", exc)
-        return {}
+        return None
 
 
 def week_overview(user_id: str, first: date, timezone_name: str) -> dict[str, Any]:
     ev = evenings(user_id, first, 7, timezone_name)
     today = datetime.now(ZoneInfo(timezone_name)).date()
-    events = confirmed_events(user_id, first, 7, timezone_name)
+    read = confirmed_events(user_id, first, 7, timezone_name)
+    events = read or {}
     dinners = {night: found[0]["meal_name"] for night, found in events.items()}
     kept = {(e["date"], e["slot"]): e for e in extras.between(user_id, first, first + timedelta(days=6))}
     for (on, slot), item in kept.items():
@@ -133,6 +136,7 @@ def week_overview(user_id: str, first: date, timezone_name: str) -> dict[str, An
 
     return {
         "calendar_connected": ev is not None,
+        "events_loaded": read is not None,
         "dinner_time": (ev.dinner if ev else usual_dinner_time(user_id)).strftime("%H:%M"),
         "days": days,
         "defaults": {

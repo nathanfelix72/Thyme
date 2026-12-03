@@ -57,7 +57,9 @@ export function AddToKrogerCart({ order }: { order: WeekOrder }) {
   }
   // Checked after the connection: without a store there are no prices, so no list either.
   if (!order.batches.length) return null;
-  const next = order.batches.find((b) => !batchState(order.runs[b.id]).done);
+  const next = order.batches.find((b) => !batchState(order.runs[b.id], b.lines.length).done);
+
+  const only = order.batches.length === 1 ? batchState(order.runs[order.batches[0].id], order.batches[0].lines.length) : null;
 
   function shop(batch: Batch) {
     const missing = missingModel(settings);
@@ -71,7 +73,7 @@ export function AddToKrogerCart({ order }: { order: WeekOrder }) {
         onClick={() => (order.batches.length > 1 ? setListed(!listed) : shop(order.batches[0]))}>
         Add to Kroger cart
       </button>
-      {order.batches.length === 1 && order.runs[order.batches[0].id] ? <span className="kroger-order__state">{batchState(order.runs[order.batches[0].id]).label}</span> : null}
+      {only && only.started ? <span className="kroger-order__state">{only.label}</span> : null}
       {blocked ? (
         <p className="kroger-order__notice" role="alert">
           Adding to your cart uses your Shopping agent model, and {blocked} has no API key saved. <Link to="/ai-settings">Open AI settings</Link>.
@@ -81,7 +83,7 @@ export function AddToKrogerCart({ order }: { order: WeekOrder }) {
         <>
           <ol className="kroger-order__batches">
             {order.batches.map((b) => {
-              const state = batchState(order.runs[b.id]);
+              const state = batchState(order.runs[b.id], b.lines.length);
               return (
                 <li key={b.id}>
                   <span><strong>Order {b.n}: items {b.from}–{b.from + b.lines.length - 1}</strong> {state.label}</span>

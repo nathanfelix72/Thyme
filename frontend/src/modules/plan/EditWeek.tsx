@@ -4,7 +4,7 @@ import { RecipePicker } from "../shop/ChooseRecipes";
 import "../shop/shop.css";
 import { eventRequest } from "../calendar/busyDays";
 import { DayCards } from "./WeekCards";
-import { asPlan, changes, editState, fromPlan, hasChanges, move, nameDays } from "./editState.ts";
+import { asPlan, changes, editState, fromPlan, hasChanges, isEditReply, move, nameDays } from "./editState.ts";
 import type { Change, EditMeal, EditState } from "./editState.ts";
 import { chatHistory, planFrom, weekdayName, weekdayShort } from "./planView.ts";
 import type { WeekDay } from "./planView.ts";
@@ -23,13 +23,16 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 }
 
 /** The week in edit mode. Nothing touches the calendar until Done. */
-export function EditWeek({ start, days, today, timezone, cards, recipes, onClose, onSaved }: {
+export function EditWeek({ start, days, today, timezone, cards, recipes, onClose, onSaved, onCleared }: {
   start: string; days: WeekDay[]; today: string; timezone: string; cards: DayCard[]; recipes: PlanRecipe[];
   onClose: () => void;
   /** Reread the calendar. */
   onSaved: () => void;
+  /** "Clear this week" ran: drop the week's draft. */
+  onCleared: () => void;
 }) {
-  const [original] = useState<EditState>(() => editState(start, days, today));
+  const [original] = useState<EditState>(() => editState(start, days, today, new Set(cards.filter((c) => c.dinner?.draft).map((c) => c.date))));
+  const [clearing, setClearing] = useState(false);
   const [state, setState] = useState<EditState>(original);
   const [adding, setAdding] = useState<Record<string, string>>({});
   const [dragged, setDragged] = useState<string | null>(null);
@@ -72,11 +75,16 @@ export function EditWeek({ start, days, today, timezone, cards, recipes, onClose
     setBusy(false);
     if (!r.ok) return setNote(r.text);
     const plan = planFrom(r.body);
+    if (!isEditReply(r.body)) {
+      // A fresh plan (or anything else) isn't a change to these dinners.
+      setNote(plan ? "I couldn't turn that into a change to this week, so nothing changed. Try naming a day, like \"Move the lasagna to Thursday\"." : r.body.message);
+      return;
+    }
     if (plan) {
       setState((s) => fromPlan(s, plan));
       setText("");
     }
-    setNote(r.body.message.replace(/ Nothing has been scheduled\./g, ""));
+    setNote(r.body.message.replace(/ Nothing has been scheduled\./g, "").replace(/\s*Review the proposed plan below\./g, ""));
   }
 
   /** Delete what changed, then create the new dinners. What fails is named and can be tried again. */
@@ -131,6 +139,16 @@ export function EditWeek({ start, days, today, timezone, cards, recipes, onClose
     void save(todo);
   }
 
+  /** The dinners on the calendar from today on, as loaded. */
+  const onCalendar = Object.entries(original).flatMap(([date, m]) => (m?.eventIds.length ? [{ date, meal: m }] : []));
+
+  function clearWeek() {
+    setClearing(false);
+    onCleared();
+    if (!onCalendar.length) return onClose();
+    void save({ remove: onCalendar.map(({ date, meal }) => ({ date, title: meal.title, eventIds: meal.eventIds })), add: [] });
+  }
+
   const edited: DayCard[] = cards.map((card) => {
     if (!(card.date in state)) return card;
     const meal = state[card.date];
@@ -173,7 +191,7 @@ export function EditWeek({ start, days, today, timezone, cards, recipes, onClose
           },
         } : {})}
         extra={(card) => {
-          if (!(card.date in state)) return null;
+          if (!(card.date in state)) return card.dinner?.draft ? <p className="plan-quiet">In your draft: change it there.</p> : null;
           const meal = state[card.date];
           const day = weekdayName(card.date);
           if (meal) {
@@ -214,6 +232,25 @@ export function EditWeek({ start, days, today, timezone, cards, recipes, onClose
         </div>
         {note ? <p className="plan-quiet" role="status">{note}</p> : null}
       </form>
+
+      {clearing ? (
+        <div className="plan-guard" role="alertdialog" aria-label="Clear this week">
+          <p>
+            Clear this week? {onCalendar.length
+              ? `This deletes ${onCalendar.length} upcoming dinner${onCalendar.length === 1 ? "" : "s"} and any prep steps from your calendar: ${onCalendar.map(({ date, meal }) => `${weekdayShort(date)} ${meal.title}`).join(", ")}.`
+              : "There are no upcoming dinners on your calendar."}
+            {cards.some((c) => c.dinner?.draft) ? " Your draft for this week is discarded too." : ""}
+          </p>
+          <div>
+            <button type="button" className="plan-btn plan-btn--quiet" onClick={() => setClearing(false)}>Keep them</button>
+            <button type="button" className="plan-btn" onClick={clearWeek}>Clear week</button>
+          </div>
+        </div>
+      ) : (
+        <p className="plan-clear">
+          <button type="button" className="plan-link" disabled={locked || (!onCalendar.length && !cards.some((c) => c.dinner?.draft))} onClick={() => setClearing(true)}>Clear this week</button>
+        </p>
+      )}
     </>
   );
 }

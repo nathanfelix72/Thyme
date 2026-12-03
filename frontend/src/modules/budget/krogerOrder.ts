@@ -49,12 +49,15 @@ export function batchesFor(lines: OrderLine[], week: string): Batch[] {
 
 type RunLike = { items: { ingredient: string; status: string }[] } | null | undefined;
 
-export function batchState(run: RunLike): { label: string; done: boolean; started: boolean } {
-  if (!run) return { label: "Not ordered yet", done: false, started: false };
+/** `total`: the lines in the order. The order window leaves staples (and your exclusions) unchecked, so the run can
+ *  hold fewer. Nothing added or skipped yet means the order hasn't started, even if products were looked up. */
+export function batchState(run: RunLike, total: number): { label: string; done: boolean; started: boolean } {
+  const idle = { label: "Not ordered yet", done: false, started: false };
+  if (!run) return idle;
   const added = run.items.filter((i) => i.status === "added").length;
   const settled = run.items.filter((i) => i.status === "added" || i.status === "skipped").length;
   if (run.items.length && settled === run.items.length) return { label: `Done: ${added} added to your cart`, done: true, started: true };
-  return { label: `${added} of ${run.items.length} added so far`, done: false, started: true };
+  return settled ? { label: `${added} of ${total} added so far`, done: false, started: true } : idle;
 }
 
 /** Ingredient name (lower case) -> "added" or "skipped". An order shows each line as "quantity unit name", so match on

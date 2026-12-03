@@ -24,6 +24,8 @@ export type DayCard = {
   label: DayLabel;
   dinner: CardMeal | null;
   lunch: CardMeal | null;
+  /** The plan says no dinner that night. */
+  skipped?: boolean;
 };
 
 export type BudgetWeek = {
@@ -110,6 +112,7 @@ export function buildCards(input: {
     return {
       date, weekday: weekdayShort(date), day: String(parseDate(date).getDate()), today: date === today, past: date < today,
       label: date < today ? "past" : day.label, dinner: confirmed ?? drafted, lunch,
+      skipped: plan?.meals.some((m) => m.date === date && (m.status === "removed" || (m.status === "busy_day" && m.plan_mode === "skip"))) ?? false,
     };
   });
 }
@@ -132,10 +135,10 @@ export function busySummary(days: WeekDay[]): string {
   return live.length && live.every((d) => d.label !== "unknown") ? "Your evenings look open" : "";
 }
 
-/** "3 dinners planned, 2 open": open means a coming evening with no dinner that isn't eating out. */
+/** "3 dinners planned, 2 open": open means today or later, no dinner, not skipped or eating out. */
 export function countsLine(cards: DayCard[]): string {
   const planned = cards.filter((c) => c.dinner).length;
-  const open = cards.filter((c) => !c.dinner && !c.past && c.label !== "eating_out").length;
+  const open = cards.filter((c) => !c.dinner && !c.past && !c.skipped && c.label !== "eating_out").length;
   return `${planned} dinner${planned === 1 ? "" : "s"} planned, ${open} open`;
 }
 
@@ -149,7 +152,5 @@ export function savedLine(budget: BudgetWeek | null): string | null {
   const minutes = budget?.time_saved?.minutes_saved;
   return minutes ? `${minutes} min saved this week` : null;
 }
-
-export const itemCount = (budget: BudgetWeek | null): number => (budget?.budget?.status === "ok" ? budget.budget.grocery.length : 0);
 
 export const hasPlanned = (cards: DayCard[]): boolean => cards.some((c) => c.dinner || c.lunch);

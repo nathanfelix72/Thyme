@@ -103,7 +103,7 @@ export function ShoppingListCard({ budget, events, expanded, week, draft }: {
     <section className="budget-card" id="grocery-list" aria-labelledby="budget-list-title">
       <div className="budget-card__head">
         <h2 id="budget-list-title">Shopping list</h2>
-        {grocery.length ? <strong>{grocery.length} item{grocery.length === 1 ? "" : "s"} · {money(budget!.estimated_total ?? 0)} estimated</strong> : null}
+        {lines.length ? <strong>{lines.length} item{lines.length === 1 ? "" : "s"}{ok ? ` · ${money(budget.estimated_total ?? 0)} estimated` : ""}</strong> : null}
         <AddToKrogerCart order={order} />
       </div>
       {fromDraft ? <p className="budget-muted">The cart order also includes {fromDraft} item{fromDraft === 1 ? "" : "s"} from your draft plan.</p> : null}
@@ -130,7 +130,7 @@ export function ShoppingListCard({ budget, events, expanded, week, draft }: {
         )}
       {grocery.length > SHOWN_ITEMS ? (
         <button type="button" className="budget-link" aria-expanded={all} onClick={() => setAll(!all)}>
-          {all ? "Show fewer" : `See all ${grocery.length} items`}
+          {all ? "Show fewer" : `See all ${grocery.length} priced items`}
         </button>
       ) : null}
       {ok && budget.in_pantry.length ? (

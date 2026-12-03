@@ -60,7 +60,7 @@ def cal(client, monkeypatch):
     c = Cal()
     c.busy, c.hits, c.created = {}, [], []
 
-    def busy_windows(token, *, start, end, inactive_calendar_ids=None, include_primary=False):
+    def busy_windows(token, *, start, end, inactive_calendar_ids=None, include_primary=False, ignore_thyme=False):
         return [TimeWindow(at(d, a), at(d, b)) for d, spans in c.busy.items() for a, b in spans]
 
     monkeypatch.setattr(google_client, "list_busy_windows", busy_windows)

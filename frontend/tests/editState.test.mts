@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { asPlan, changes, editState, fromPlan, hasChanges, move, nameDays } from "../src/modules/plan/editState.ts";
+import { asPlan, changes, editState, fromPlan, hasChanges, isEditReply, move, nameDays } from "../src/modules/plan/editState.ts";
 import type { WeekDay } from "../src/modules/plan/planView.ts";
 
 const ev = (date: string, id: string, name: string) => ({ event_id: id, title: `Cook: ${name}`, meal_name: name, recipe_id: `r-${id}`, event_type: "cooking" as const, start: `${date}T17:00:00-07:00`, end: `${date}T18:00:00-07:00` });
@@ -36,4 +36,25 @@ test("'move the lasagna to Thursday' is turned into days the planner understands
   const next = fromPlan(original, answer);
   assert.equal(next["2030-03-04"], null);
   assert.equal(next["2030-03-07"]!.key, original["2030-03-04"]!.key);
+});
+
+test("a fresh plan is not an edit, and never removes what is on the calendar", () => {
+  assert.equal(isEditReply({ decision: { action: "generate_plan" } }), false);
+  assert.equal(isEditReply({ decision: { action: "edit_plan" } }), true);
+  // nights it calls "already scheduled" (or anything but "removed") stay as they are
+  const answer = { ...asPlan(original, "America/Boise") };
+  answer.meals = answer.meals.map((m) => ({ ...m, status: "already_scheduled" }));
+  assert.equal(hasChanges(changes(original, fromPlan(original, answer))), false);
+});
+
+test("Done can't delete a dinner that wasn't loaded", () => {
+  const unloaded = editState("2030-03-03", [], "2030-03-04");
+  assert.equal(hasChanges(changes(unloaded, unloaded)), false);
+  assert.deepEqual(changes(unloaded, { ...unloaded, "2030-03-04": original["2030-03-04"] }).remove, []);
+});
+
+test("nights the draft holds are left out of the edit", () => {
+  const state = editState("2030-03-03", days, "2030-03-04", new Set(["2030-03-06"]));
+  assert.equal("2030-03-06" in state, false);
+  assert.equal(state["2030-03-04"]!.title, "Veggie Lasagna");
 });

@@ -84,3 +84,58 @@ def test_dinners_already_on_the_calendar_are_listed_by_the_night_they_serve(clie
     monkeypatch.setattr(google_client, "list_thyme_cooking_events", events)
     days = {d["date"]: d["dinner"] for d in week(client)["days"]}
     assert days[day_of(2).isoformat()] == "Tacos" and days[day_of(4).isoformat()] == "Chili" and days[day_of(3).isoformat()] is None
+
+
+def test_thyme_events_do_not_make_an_evening_busy(monkeypatch):
+    def item(start, end, **more):
+        return {"start": {"dateTime": f"2030-03-04T{start}:00-07:00"}, "end": {"dateTime": f"2030-03-04T{end}:00-07:00"}, **more}
+
+    items = [item("17:30", "17:45", extendedProperties={"private": {"source": "thyme", "event_type": "cooking"}}),
+             item("16:00", "16:30", extendedProperties={"private": {"source": "thyme", "event_type": "prep"}}),
+             item("18:00", "23:00"), item("16:00", "18:00", transparency="transparent")]
+    asked = []
+
+    class Response:
+        status_code = 200
+
+        def __init__(self, body):
+            self.body = body
+
+        def json(self):
+            return self.body
+
+    class Client:
+        def __init__(self, **_):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def get(self, url, **_):
+            return Response({"timeZone": "America/Boise", "items": items})
+
+        def post(self, url, **kw):
+            asked.extend(c["id"] for c in kw["json"]["items"])
+            return Response({"calendars": {c["id"]: {"busy": []} for c in kw["json"]["items"]}})
+
+    monkeypatch.setattr(google_client.httpx, "Client", Client)
+    monkeypatch.setattr(google_client, "refresh_access_token", lambda t: "at")
+    monkeypatch.setattr(google_client, "fetch_user_email", lambda t: "me@x.test")
+    monkeypatch.setattr(google_client, "_list_calendars", lambda *a: [{"id": "me@x.test"}, {"id": "work"}])
+    start = datetime.fromisoformat("2030-03-04T15:45:00-07:00")
+    busy = google_client.list_busy_windows("rt", start=start, end=start + timedelta(hours=3), include_primary=True, ignore_thyme=True)
+    assert [(w.start.hour, w.end.hour) for w in busy] == [(18, 23)]  # only the real, busy event
+    assert asked == ["work"]  # the primary calendar isn't asked for free/busy
+
+
+def test_meals_that_cannot_be_read_are_not_reported_as_none(client, cal, monkeypatch):
+    assert week(client)["events_loaded"] is True
+
+    def down(*_, **__):
+        raise RuntimeError("Google is down")
+
+    monkeypatch.setattr(google_client, "list_thyme_cooking_events", down)
+    assert week(client)["events_loaded"] is False

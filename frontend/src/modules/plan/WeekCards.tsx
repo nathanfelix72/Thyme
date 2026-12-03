@@ -6,7 +6,7 @@ import { useWeekOrder } from "../budget/useWeekOrder.ts";
 import { orderLines } from "../budget/krogerOrder.ts";
 import type { PlanBudget } from "../budget/budgetView";
 import { labelWord } from "./planView.ts";
-import { busySummary, countsLine, dateRange, itemCount, savedLine, spentLine, weekTitle } from "./weekView.ts";
+import { busySummary, countsLine, dateRange, savedLine, spentLine, weekTitle } from "./weekView.ts";
 import type { BudgetWeek, CardMeal, DayCard } from "./weekView.ts";
 import type { PlanRecipe } from "./planApi";
 import type { WeekDay } from "./planView.ts";
@@ -40,8 +40,9 @@ export function SummaryBar({ cards, budget, week, draft, showFull, onToggleFull,
 }) {
   const spent = spentLine(budget);
   const saved = savedLine(budget);
-  const items = itemCount(budget);
-  const order = useWeekOrder(orderLines(budget?.budget, draft), week);
+  const lines = orderLines(budget?.budget, draft);
+  const items = lines.length; // the same lines "Add to Kroger cart" sends
+  const order = useWeekOrder(lines, week);
   return (
     <section className="week-summary" aria-label="Week summary">
       <div className="week-summary__row">

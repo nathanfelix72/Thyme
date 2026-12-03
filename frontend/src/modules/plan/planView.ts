@@ -30,6 +30,8 @@ export type PlannedLunch = { date: string; meal_name: string; recipe_id?: string
 
 export type WeekOverview = {
   calendar_connected: boolean;
+  /** false: the meals on the calendar couldn't be read. */
+  events_loaded?: boolean;
   dinner_time: string;
   days: WeekDay[];
   defaults: { household: number; weekly_budget: number | null; shopping_preference: string | null; allergies: string[] };

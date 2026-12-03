@@ -53,3 +53,9 @@ test("kept no-cook dinners and drafts past Saturday show on cards", () => {
   assert.equal(all.length, 8);
   assert.deepEqual([all[7].date, all[7].dinner!.title, all[7].dinner!.tags], ["2030-03-10", "Salad", ["No-cook"]]);
 });
+
+test("open nights are the coming ones with no dinner that aren't skipped or eaten out", () => {
+  const card = (over: object) => ({ date: "", weekday: "", day: "", today: false, past: false, label: "open" as const, dinner: null, lunch: null, ...over });
+  const dinner = { title: "Soup", recipeId: null, note: "", cost: null, tags: [], draft: false };
+  assert.equal(countsLine([card({ past: true }), card({ dinner }), card({ skipped: true }), card({ label: "eating_out" }), card({})]), "1 dinner planned, 1 open");
+});
