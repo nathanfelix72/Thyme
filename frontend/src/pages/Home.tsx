@@ -1,10 +1,24 @@
-import { Link, Navigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
+import { YouMightLike } from "../modules/home/YouMightLike";
 
 export function Home() {
   const { signedIn } = useAuth();
 
-  if (signedIn) return <Navigate to="/find" replace />;
+  if (signedIn) {
+    return (
+      <section className="page-panel signed-in-home">
+        <p className="eyebrow">Home</p>
+        <h1>What sounds good today?</h1>
+        <p className="lede">Picks from the Thyme library, based on what you've enjoyed.</p>
+        <div className="home-quick-links">
+          <Link className="text-btn" to="/find">Find recipes →</Link>
+          <Link className="text-btn" to="/plan">Plan my week →</Link>
+        </div>
+        <YouMightLike />
+      </section>
+    );
+  }
 
   return (
       <section className="public-home">

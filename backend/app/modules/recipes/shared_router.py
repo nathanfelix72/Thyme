@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from app.modules.recipes import shared_library
+from app.modules.recipes import recommendations, shared_library
 from app.modules.recipes.schemas import Recipe
 from app.modules.recipes.shared_library import SharedRecipeSummary, StarterCopyReport
 from app.modules.shared.auth import get_current_user_id
@@ -34,6 +34,12 @@ class RemoveCopiesResponse(BaseModel):
 @router.get("/shared", response_model=SharedListResponse)
 def list_shared(_user_id: str = Depends(get_current_user_id)) -> SharedListResponse:
     return SharedListResponse(recipes=shared_library.list_shared_summaries())
+
+
+@router.get("/shared/recommendations", response_model=recommendations.Recommendations)
+def shared_recommendations(user_id: str = Depends(get_current_user_id)) -> recommendations.Recommendations:
+    """Home's "You might like" (or "Popular in the Thyme library" with nothing rated 4-5 stars yet)."""
+    return recommendations.recommend(user_id)
 
 
 @router.get("/shared/{recipe_id}", response_model=Recipe)
