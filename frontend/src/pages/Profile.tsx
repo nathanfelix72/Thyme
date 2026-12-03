@@ -7,10 +7,6 @@ import { DEFAULT_DINNER_TIME, dinnerTimeOptions } from "../lib/dinnerTime";
 import { AllergenChecklist } from "../components/AllergenChecklist";
 import { StarterCopyCleanup } from "../components/StarterCopyCleanup";
 import { SettingsTabs } from "../components/SettingsTabs";
-import {
-  applyTheme,
-  type ThemePreference,
-} from "../lib/theme";
 
 type Units = "us" | "metric";
 type ShoppingPreference =
@@ -21,7 +17,6 @@ type ShoppingPreference =
 
 type ProfileState = {
   display_name: string;
-  theme: ThemePreference;
   units: Units;
   default_servings: number;
   allergies: string[];
@@ -32,7 +27,6 @@ type ProfileState = {
 
 const empty: ProfileState = {
   display_name: "",
-  theme: "system",
   units: "us",
   default_servings: 4,
   allergies: [],
@@ -81,7 +75,6 @@ function ProfileSettings() {
     const data = await res.json();
     const next: ProfileState = {
       display_name: data.display_name || "",
-      theme: data.theme || "system",
       units: data.units || "us",
       default_servings: data.default_servings || 4,
       allergies: data.allergies || [],
@@ -91,7 +84,6 @@ function ProfileSettings() {
     };
     setProfile(next);
     setAlwaysExclude(next.always_exclude_ingredients.join(", "));
-    applyTheme(next.theme);
   }
 
   useEffect(() => {
@@ -107,7 +99,6 @@ function ProfileSettings() {
         method: "PUT",
         body: JSON.stringify({
           display_name: profile.display_name.trim(),
-          theme: profile.theme,
           units: profile.units,
           default_servings: profile.default_servings,
           allergies: profile.allergies,
@@ -123,7 +114,6 @@ function ProfileSettings() {
       const data = await res.json();
       const next: ProfileState = {
         display_name: data.display_name || "",
-        theme: data.theme || "system",
         units: data.units || "us",
         default_servings: data.default_servings || 4,
         allergies: data.allergies || [],
@@ -133,7 +123,6 @@ function ProfileSettings() {
       };
       setProfile(next);
       setAlwaysExclude(next.always_exclude_ingredients.join(", "));
-      applyTheme(next.theme);
       window.dispatchEvent(
         new CustomEvent(PROFILE_UPDATED_EVENT, {
           detail: { displayName: next.display_name || null },
@@ -154,7 +143,7 @@ function ProfileSettings() {
       <h1>{activeTab === "system" ? "System" : "Preferences"}</h1>
       <p className="lede">
         {activeTab === "system"
-          ? "Set your account display name and how Thyme looks on your device."
+          ? "Set your account display name."
           : "Choose the cooking defaults Thyme should use for recipes and meal searches."}
       </p>
 
@@ -174,22 +163,6 @@ function ProfileSettings() {
               <span className="field-hint">
                 Shown in the sidebar when set. Sign-in email stays separate.
               </span>
-            </label>
-
-            <label>
-              Theme
-              <select
-                value={profile.theme}
-                onChange={(e) => {
-                  const theme = e.target.value as ThemePreference;
-                  setProfile({ ...profile, theme });
-                  applyTheme(theme);
-                }}
-              >
-                <option value="system">System</option>
-                <option value="light">Light</option>
-                <option value="dark">Dark</option>
-              </select>
             </label>
           </>
         ) : (

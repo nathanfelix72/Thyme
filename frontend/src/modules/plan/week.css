@@ -1,4 +1,4 @@
-/* The Plan page's week view. Colors come from plan.css (.plan-page), so light and dark both work. */
+/* The Plan page's week view. Colors come from plan.css (.plan-page). */
 .week-head { display: grid; gap: .3rem; }
 .week-head__row { display: flex; justify-content: space-between; align-items: center; gap: .6rem 1rem; flex-wrap: wrap; }
 .week-head .eyebrow { margin: 0; }
