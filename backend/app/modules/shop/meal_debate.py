@@ -192,6 +192,8 @@ def _candidate_line(c: MealCandidate) -> str:
         parts.append("matches the person's request")
     if c.sale_savings:
         parts.append(f"sale saves ${c.sale_savings:.2f}")
+    if c.sale_items:
+        parts.append("on sale: " + ", ".join(dict.fromkeys(i for i, *_ in c.sale_items)))
     if c.pantry:
         parts.append("pantry: " + ", ".join(c.pantry))
     if c.perishables:
@@ -416,7 +418,13 @@ class recipe_details(BaseModel):
 class finish(BaseModel):
     """Finish: submit the working plan. Refused while it breaks a rule."""
 
-    summary: str = Field(description="2-3 sentences on how the plan balances the priorities.")
+    summary: str = Field(description=(
+        "2-4 sentences for the person on why these meals: how they answer "
+        "what the person asked, then the facts from the last plan's "
+        "what_it_uses, by name: the pantry perishables and staples they use, "
+        "and the sales they take at the store (name the store, the items and "
+        "the total saved). Use only those facts; never invent an item, a "
+        "price or a saving."))
     trade_offs: list[str] = Field(
         default_factory=list, description="The main trade-offs, one line each."
     )
@@ -494,7 +502,8 @@ class _Bench:
         if self.draft is None:
             self.draft = card
         self.total = card.total
-        return {"problems": [], "total_change": change, "score": self._card()}
+        return {"problems": [], "total_change": change, "score": self._card(),
+                "what_it_uses": _what_it_uses(self.plan, self.facts)}
 
     def _plan_with(self, call: plan_with) -> dict[str, Any]:
         facts = self.facts
@@ -559,6 +568,7 @@ class _Bench:
         out: dict[str, Any] = {"plan": _plan_text(self.plan, facts), "problems": self.problems}
         if not self.problems:
             out["score"] = self._card()
+            out["what_it_uses"] = _what_it_uses(self.plan, facts)
             left = [f"{b.item}: {b.left} left of {b.buy or b.have}"
                     for b in meal_plan.shopping(self.plan, facts.short)
                     if b.perishable and b.left_share >= 0.1]
@@ -839,6 +849,41 @@ def _plan_text(meals: list[PlannedMeal], facts: _Facts) -> str:
         + (f" (leftovers from day {p.leftovers_from_day})" if p.leftovers_from_day else "")
         for p in meals
     )
+
+
+def _what_it_uses(plan: list[PlannedMeal], facts: _Facts) -> dict[str, Any]:
+    """Facts about a plan for the agent's summary: pantry items it uses
+    (perishables first) and the sales it takes, each with its recipes."""
+    by_id = {c.recipe_id: c for c in facts.ids.values()}
+    cooked = list(dict.fromkeys(p.recipe_id for p in plan if p.leftovers_from_day is None))
+    pantry: dict[str, list[str]] = {}
+    sales: dict[tuple[str, str, float | None], list[str]] = {}
+    for rid in cooked:
+        c = by_id.get(rid)
+        if c is None:
+            continue
+        for item in c.pantry:
+            pantry.setdefault(item, []).append(c.title)
+        for sale in c.sale_items:
+            sales.setdefault(tuple(sale), []).append(c.title)
+    perishable = [k for k in pantry if k in facts.short.fridge]
+    out: dict[str, Any] = {
+        "pantry_perishables": [f"{k} ({', '.join(pantry[k])})" for k in perishable],
+        "pantry_staples": [f"{k} ({', '.join(pantry[k])})" for k in pantry
+                           if k not in perishable],
+    }
+    if sales:
+        out["store"] = facts.short.store or "the store"
+        out["on_sale"] = [
+            f"{ing}: {item or 'on sale'}"
+            + (f", saves ${saved:.2f}" if saved else "")
+            + f" ({', '.join(titles)})"
+            for (ing, item, saved), titles in sales.items()
+        ]
+        total = sum(by_id[r].sale_savings or 0 for r in cooked if r in by_id)
+        if total:
+            out["sale_savings_total"] = f"${total:.2f}"
+    return out
 
 
 def _situation(bench: _Bench) -> str:

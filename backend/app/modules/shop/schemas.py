@@ -309,6 +309,8 @@ class MealCandidate(BaseModel):
     pantry: list[str] = Field(default_factory=list)  # pantry items it uses
     fridge: list[str] = Field(default_factory=list)  # of those, the perishable ones
     sale_savings: float | None = None  # None: the ad isn't matched yet
+    # Its ingredients on sale: (ingredient, the ad item, dollars saved or None).
+    sale_items: list[tuple[str, str, float | None]] = Field(default_factory=list)
     perishables: list[str] = Field(default_factory=list)
     # Ingredient -> amount the recipe uses ("2 lb"), when the recipe says.
     amounts: dict[str, str] = Field(default_factory=dict)
@@ -333,6 +335,7 @@ class MealShortlist(BaseModel):
     # pantry gives an amount; and the pantry's perishables by name.
     on_hand: dict[str, float] = Field(default_factory=dict)
     fridge: list[str] = Field(default_factory=list)
+    store: str = ""  # whose weekly ad the sales are from ("Smith's")
     candidates: dict[str, list[MealCandidate]] = Field(default_factory=dict)
     notes: list[str] = Field(default_factory=list)
     # Every recipe that fits each meal (the candidates are picked from

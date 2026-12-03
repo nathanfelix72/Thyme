@@ -703,3 +703,27 @@ def test_any_candidate_can_fill_any_meal():
 def meal_debate_rules():
     from app.modules.shop.meal_debate import _rules
     return _rules(0)
+
+
+def test_plans_come_with_the_facts_for_the_summary():
+    """What the plan uses from the pantry and the sales, by recipe, so the
+    agent's summary can name them without inventing any."""
+    bench = _bench(meals={"dinner": 1})
+    short = bench.facts.short
+    short.store = "Smith's"
+    short.fridge = ["ground beef"]
+    for found in short.candidates.values():
+        for i, c in enumerate(found):
+            found[i] = c.model_copy(update={
+                "pantry": ["ground beef", "salt"], "sale_savings": 2.5,
+                "sale_items": [("ground beef", "Kroger Ground Beef", 2.5)]})
+    bench.facts.ids = {k: next(c for f in short.candidates.values() for c in f
+                               if c.recipe_id == v.recipe_id)
+                       for k, v in bench.facts.ids.items()}
+    out = bench.run("plan_with", {"only": [{"meal": "dinner", "recipes": ["r1"]}]})
+    uses = out["what_it_uses"]
+    assert uses["store"] == "Smith's"
+    assert uses["pantry_perishables"] == ["ground beef (Taco Soup)"]
+    assert uses["pantry_staples"] == ["salt (Taco Soup)"]
+    assert uses["on_sale"] == ["ground beef: Kroger Ground Beef, saves $2.50 (Taco Soup)"]
+    assert uses["sale_savings_total"] == "$2.50"

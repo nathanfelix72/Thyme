@@ -323,6 +323,8 @@ def shortlist(
     *,
     savings: dict[str, float] | None,
     rng: random.Random | None = None,
+    sale_items: dict[str, list[tuple[str, str, float | None]]] | None = None,
+    store: str = "",
 ) -> MealShortlist:
     """The recipes that fit each planned meal, with their facts. `savings`
     (recipe id -> dollars) is None while the ad is still being matched."""
@@ -361,13 +363,14 @@ def shortlist(
             pantry=have,
             fridge=[x for x in have if x in fridge],
             sale_savings=None if savings is None else savings.get(recipe.recipe_id, 0.0),
+            sale_items=(sale_items or {}).get(recipe.recipe_id, []),
             perishables=_perishables(keys),
             amounts=_amounts(recipe),
             packages=_package_uses(recipe),
             copies=copies,
         )
 
-    out = MealShortlist(slots={m: n for m, n in req.meals.items() if n > 0},
+    out = MealShortlist(store=store, slots={m: n for m, n in req.meals.items() if n > 0},
                         servings=req.servings, fridge=fridge, on_hand=_on_hand(pantry_items),
                         days=max((d for d, _ in plan_slots(req)), default=0))
     notes: list[str] = []

@@ -137,29 +137,40 @@ def _shortlist(user_id: str, body: MealPlanRequest) -> tuple[MealShortlist, list
             status_code=400,
             detail="A meal you're already making isn't in your recipes anymore. Remove it and try again.",
         )
-    savings = _plan_savings(user_id) if "sale" in body.priorities else {}
-    return meal_plan.shortlist(user_id, body, recipes, savings=savings), recipes
+    savings, items, store = (_plan_savings(user_id) if "sale" in body.priorities
+                             else ({}, {}, ""))
+    return meal_plan.shortlist(user_id, body, recipes, savings=savings,
+                               sale_items=items, store=store), recipes
 
 
-def _plan_savings(user_id: str) -> dict[str, float] | None:
-    """Recipe id -> dollars saved this week; None while still matching.
+def _plan_savings(
+    user_id: str,
+) -> tuple[dict[str, float] | None, dict[str, list[tuple[str, str, float | None]]], str]:
+    """Recipe id -> dollars saved this week (None while still matching);
+    recipe id -> its (ingredient, ad item, saving) on sale; and the store.
     No store or no ad means no savings, not an error."""
     try:
         ad = _weekly_ad(user_id)
     except HTTPException:
-        return {}
+        return {}, {}, ""
     result = sale_match.sale_matches(user_id, ad)
     if result.status in ("waiting_for_ad", "matching"):
-        return None
+        return None, {}, ""
     if ad.store is None:
-        return {}
+        return {}, {}, ""
     products, loading = sale_products.products_for(ad.store.location_id, ad, result.matches)
     if loading:
-        return None
+        return None, {}, ""
     ranked = sale_match.rank_by_savings(
         result.recipes, sale_products.deal_savings(result.matches, products)
     )
-    return {r.recipe_id: r.savings for r in ranked}
+    names = {i.id: " ".join(x for x in (i.brand, i.name) if x).strip() for i in ad.items}
+    items = {
+        r.recipe_id: [(line.ingredient, names.get(line.item_ids[0], ""), line.savings)
+                      for line in r.on_sale if line.item_ids]
+        for r in ranked
+    }
+    return {r.recipe_id: r.savings for r in ranked}, items, ad.merchant
 
 
 @router.get("/deals/{item_id}/products", response_model=DealProducts)
