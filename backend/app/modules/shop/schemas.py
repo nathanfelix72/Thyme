@@ -368,6 +368,19 @@ class PackageBuy(BaseModel):
     perishable: bool
 
 
+class GroceryItem(BaseModel):
+    """One line of the plan's shopping list."""
+
+    name: str
+    recipes: list[str] = Field(default_factory=list)  # titles that use it
+    need: str = ""  # "3.5 lb", or the recipes' own amounts
+    have: str = ""  # "1 lb", or "some" when the pantry has it without an amount
+    buy: str = ""  # "2 lb + 1.5 lb", or the amount; "" when the pantry covers it
+    left: str = ""  # left over after buying whole packages
+    on_sale: str = ""  # the ad item, when it's on sale
+    perishable: bool = False
+
+
 class PlanScore(BaseModel):
     total: float | None = None  # weighted 0-100 over the scored priorities
     priorities: list[PriorityScore] = Field(default_factory=list)
@@ -438,5 +451,6 @@ class MealDebate(BaseModel):
     chat: list[ChatTurn] = Field(default_factory=list)
     # Whole packages to buy for the plan, and what's left of each.
     packages: list[PackageBuy] = Field(default_factory=list)
+    groceries: list[GroceryItem] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
     cost: float = 0.0  # dollars, estimated from the tokens used

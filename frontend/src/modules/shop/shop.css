@@ -1647,3 +1647,85 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+/* The plan's shopping list. */
+.choose-buy {
+  margin-top: 1.5rem;
+  padding: 1rem 1.15rem;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+}
+
+.choose-buy__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.choose-buy__head h3 {
+  margin: 0;
+}
+
+.choose-buy__table {
+  width: 100%;
+  margin-top: 0.75rem;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.choose-buy__table th,
+.choose-buy__table td {
+  padding: 0.5rem 0.6rem;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.choose-buy__table thead th {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.choose-buy__table tbody th {
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.choose-buy__table tbody tr:last-child > * {
+  border-bottom: none;
+}
+
+.choose-buy__table small {
+  display: block;
+  color: var(--muted);
+}
+
+.choose-buy__table .choose-chip--sale {
+  margin-left: 0.4rem;
+  font-size: 0.7rem;
+  text-transform: none;
+}
+
+.choose-buy__for {
+  color: var(--muted);
+}
+
+.choose-buy__have {
+  margin-top: 0.75rem;
+  font-size: 0.9rem;
+}
+
+.choose-buy__have summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.choose-buy__have p {
+  margin: 0.4rem 0 0;
+}

@@ -21,6 +21,7 @@ from typing import Callable
 
 from app.modules.recipes.schemas import Recipe
 from app.modules.shop.schemas import (
+    GroceryItem,
     PackageBuy,
     MealCandidate,
     MealPlanRequest,
@@ -833,6 +834,49 @@ def shopping(meals: list[PlannedMeal], short: MealShortlist) -> list[PackageBuy]
             perishable=item.perishable,
         ))
     return sorted(out, key=lambda p: (not p.perishable, -p.left_share, p.item))
+
+
+def groceries(meals: list[PlannedMeal], short: MealShortlist) -> list[GroceryItem]:
+    """Every ingredient the plan's cooked recipes need: whole packages for
+    the ones the package table knows, the recipes' amounts for the rest.
+    Things to buy first (perishables first), then what the pantry covers."""
+    from app.modules.shop import packages
+    from app.modules.shop.sale_match import group_key
+
+    s = _Scoring(meals, short)
+    packs = {p.item: p for p in shopping(meals, short)}
+    rows: dict[str, GroceryItem] = {}
+    amounts: dict[str, list[str]] = {}
+    pantry: set[str] = set()
+    for (_day, rid), times in sorted(s.batches().items()):
+        c = s.by_id[rid]
+        sales = {group_key(i): ad for i, ad, _ in c.sale_items}
+        for key in c.ingredients:
+            item = packages.find(key)
+            name = item.name if item is not None and item.name in packs else key
+            row = rows.setdefault(name, GroceryItem(
+                name=name, perishable=is_perishable(key)))
+            if c.title not in row.recipes:
+                row.recipes.append(c.title)
+            if key in sales and not row.on_sale:
+                row.on_sale = sales[key] or "on sale"
+            if key in c.pantry:
+                pantry.add(name)
+            if name not in packs and key in c.amounts:
+                amounts.setdefault(name, []).append(
+                    c.amounts[key] + (f" ×{times:g}" if times != 1 else ""))
+    for name, row in rows.items():
+        if name in packs:
+            p = packs[name]
+            row.need, row.have, row.buy = p.need, p.have, p.buy
+            row.left = p.left if p.left_share > 0 else ""
+            continue
+        row.need = " + ".join(amounts.get(name, []))
+        if name in pantry:
+            row.have = "some"
+        else:
+            row.buy = row.need or "some"
+    return sorted(rows.values(), key=lambda r: (not r.buy, not r.perishable, r.name))
 
 
 def best_swaps(

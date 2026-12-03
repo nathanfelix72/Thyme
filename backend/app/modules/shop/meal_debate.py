@@ -1235,5 +1235,6 @@ def _agent(job: _Job, bench: _Bench, steps: list[AgentStep], task: str, *,
         draft_score=draft or bench.draft,
         score=meal_plan.score_plan(plan, facts.short, facts.req.priorities),
         packages=meal_plan.shopping(plan, facts.short),
+        groceries=meal_plan.groceries(plan, facts.short),
         notes=notes, chat=chat, cost=job.cost(),
     )

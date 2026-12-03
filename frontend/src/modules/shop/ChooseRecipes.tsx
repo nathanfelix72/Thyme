@@ -1,6 +1,8 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { useAuth } from "../../auth/AuthContext";
 import { apiFetch } from "../../lib/api";
+import type { Recipe } from "../rag/types";
+import { OrderDialog } from "./OrderDialog";
 import { money } from "./saleItem";
 
 type Meal = "breakfast" | "lunch" | "dinner";
@@ -52,6 +54,17 @@ type PlanScore = {
     detail: string;
   }[];
 };
+type Grocery = {
+  name: string;
+  recipes: string[];
+  need: string;
+  have: string;
+  buy: string;
+  left: string;
+  on_sale: string;
+  perishable: boolean;
+};
+
 type Debate = {
   debate_id: string;
   status: "running" | "done" | "failed";
@@ -73,6 +86,8 @@ type Debate = {
     left_share: number;
     perishable: boolean;
   }[];
+  // Every ingredient: to buy first, then what the pantry covers.
+  groceries: Grocery[];
   plan: PlannedMeal[];
   summary: string;
   trade_offs: string[];
@@ -126,6 +141,29 @@ function dayLabel(day: number, start: string): string {
   });
 }
 const STAGES = ["Read your week", "Plan", "Check and finish"];
+
+/** What the planner is doing now, in a few plain words. */
+function doing(debate: Debate, steps: AgentStep[]): string {
+  const last = steps[steps.length - 1];
+  if (!last) return debate.stage || "Getting started…";
+  if (last.text.includes("Problems to fix") || last.text.includes("problem")) {
+    return "Fixing a few things…";
+  }
+  switch (last.tool) {
+    case "search_recipes":
+      return "Looking through your recipes…";
+    case "recipe_details":
+      return "Checking a recipe…";
+    case "plan_with":
+      return "Checking the plan…";
+    case "set_plan":
+      return "Adjusting the plan…";
+    case "finish":
+      return "Writing it up…";
+    default:
+      return "Planning your week…";
+  }
+}
 
 function mealName(meal: string): string {
   return meal[0].toUpperCase() + meal.slice(1);
@@ -854,6 +892,108 @@ function RecipePicker({
   );
 }
 
+/** The plan's shopping list, with a way to order it. */
+function ShoppingList({ debate, start }: { debate: Debate; start: string }) {
+  const [ordering, setOrdering] = useState(false);
+  const toBuy = debate.groceries.filter((g) => g.buy);
+  const covered = debate.groceries.filter((g) => !g.buy);
+  // The order flow takes a recipe: the list as one.
+  const list: Recipe = {
+    recipe_id: `plan-${debate.debate_id}`,
+    title: `Meal plan, week of ${dayLabel(1, start)}`,
+    source: "upload",
+    raw_text: debate.plan.map((p) => `${p.meal}: ${p.title}`).join("\n"),
+    ingredient_keywords: toBuy.map((g) => g.name),
+    ingredients: toBuy.map((g) => ({
+      name: g.name,
+      quantity: g.buy,
+      unit: null,
+      ingredient_id: null,
+      category: null,
+    })),
+    ingredient_ids: [],
+    allergens: [],
+    needs_check: [],
+    steps: [],
+    difficulty: null,
+    total_time_minutes: null,
+    servings: null,
+    cuisine: null,
+    tags: [],
+    source_url: null,
+    source_doc: null,
+  };
+  return (
+    <section className="choose-buy">
+      <div className="choose-buy__head">
+        <div>
+          <h3>Shopping list</h3>
+          <p className="choose-hint">
+            {toBuy.length} item{toBuy.length === 1 ? "" : "s"} to buy. Package
+            sizes are typical, not your store's.
+          </p>
+        </div>
+        {toBuy.length ? (
+          <button
+            type="button"
+            className="choose-btn"
+            onClick={() => setOrdering(true)}
+          >
+            Shop this list
+          </button>
+        ) : null}
+      </div>
+      {toBuy.length ? (
+        <table className="choose-buy__table">
+          <thead>
+            <tr>
+              <th scope="col">Item</th>
+              <th scope="col">Buy</th>
+              <th scope="col">For</th>
+            </tr>
+          </thead>
+          <tbody>
+            {toBuy.map((g) => (
+              <tr key={g.name}>
+                <th scope="row">
+                  {g.name}
+                  {g.on_sale ? (
+                    <span className="choose-chip--sale" title={g.on_sale}>
+                      on sale
+                    </span>
+                  ) : null}
+                </th>
+                <td>
+                  {g.buy}
+                  {g.have ? <small>you have {g.have}</small> : null}
+                  {g.left ? <small>{g.left} left over</small> : null}
+                </td>
+                <td className="choose-buy__for">{g.recipes.join(", ")}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+      {covered.length ? (
+        <details className="choose-buy__have">
+          <summary>
+            Already in your pantry ({covered.length})
+          </summary>
+          <p>{covered.map((g) => g.name).join(", ")}</p>
+        </details>
+      ) : null}
+      {ordering ? (
+        <OrderDialog
+          recipe={list}
+          ingredients={list.ingredients}
+          servings={null}
+          onClose={() => setOrdering(false)}
+        />
+      ) : null}
+    </section>
+  );
+}
+
 function DebateView({
   debate,
   start,
@@ -888,16 +1028,7 @@ function DebateView({
             </li>
           ))}
         </ol>
-        <p>
-          {debate.stage || "Starting…"}
-        </p>
-        {debate.steps.length ? (
-          <ol className="choose-steps">
-            {debate.steps.slice(-4).map((s, n) => (
-              <li key={`${debate.steps.length}-${n}`}>{s.text}</li>
-            ))}
-          </ol>
-        ) : null}
+        <p>{doing(debate, recent)}</p>
       </div>
     );
   }
@@ -1002,38 +1133,8 @@ function DebateView({
         </ul>
       ) : null}
 
-      {debate.packages.length ? (
-        <section className="choose-buy">
-          <h3>What to buy</h3>
-          <p className="choose-hint">
-            Package sizes are typical, not your store's.
-          </p>
-          <table>
-            <thead>
-              <tr>
-                <th>Ingredient</th>
-                <th>The plan uses</th>
-                <th>You have</th>
-                <th>Buy</th>
-                <th>Left over</th>
-              </tr>
-            </thead>
-            <tbody>
-              {debate.packages.map((b) => (
-                <tr key={b.item}>
-                  <td>
-                    {b.item}
-                    {b.perishable ? "" : " (keeps)"}
-                  </td>
-                  <td>{b.need}</td>
-                  <td>{b.have || "none"}</td>
-                  <td>{b.buy || "nothing"}</td>
-                  <td>{b.left_share > 0 ? b.left : "none"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
+      {debate.groceries.length ? (
+        <ShoppingList debate={debate} start={start} />
       ) : null}
 
       <section className="choose-chat">

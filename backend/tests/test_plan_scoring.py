@@ -270,3 +270,24 @@ def test_the_pantry_is_used_before_buying():
 
     _, s = _scores([_p(1, "tacos")], _short(_c("tacos")), ["fridge"])
     assert s["fridge"].score is None
+
+
+def test_groceries_list_every_ingredient_to_buy_first():
+    from app.modules.shop.meal_plan import groceries
+
+    short = _short(
+        _c("picatta", servings=2, ingredients=["chicken breast", "capers", "salt"],
+           packages={"chicken breast": 24.0}, amounts={"capers": "2 tbsp", "salt": "1 tsp"},
+           pantry=["salt"], sale_items=[("chicken breast", "Kroger Chicken Breast", 2.0)]),
+        _c("stir fry", servings=2, ingredients=["chicken breast", "capers"],
+           packages={"chicken breast": 16.0}, amounts={"capers": "1 tbsp"}),
+        dinners=2)
+    short.servings = 2
+    rows = {r.name: r for r in groceries([_p(1, "picatta"), _p(2, "stir fry")], short)}
+    chicken = rows["chicken breast"]
+    assert chicken.recipes == ["Picatta", "Stir Fry"] and chicken.perishable
+    assert chicken.need == "2.5 lb" and chicken.buy and chicken.on_sale == "Kroger Chicken Breast"
+    assert rows["capers"].buy == "2 tbsp + 1 tbsp"
+    # The pantry covers salt: listed last, nothing to buy.
+    assert rows["salt"].have == "some" and rows["salt"].buy == ""
+    assert list(rows)[-1] == "salt"
