@@ -103,7 +103,7 @@ function formatMadeDate(iso: string | null): string {
 }
 
 /** "I made this" with a running count and undo. */
-type MadeRecipe = { recipe_id: string; title: string; servings: number | null; servings_are_people?: boolean };
+export type MadeRecipe = { recipe_id: string; title: string; servings: number | null; servings_are_people?: boolean };
 
 export function MadeItButton({ recipeId, owner = "me", recipe }: { recipeId: string; owner?: Owner; recipe?: MadeRecipe }) {
   const marks = useRecipeMarks();

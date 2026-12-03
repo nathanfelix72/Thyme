@@ -1,6 +1,13 @@
+import { MadeItModal } from "./MadeItModal";
+import { createPortal } from "react-dom";
+import { ShoppingModal } from "./ShoppingModal";
+import { AddToPantryModal } from "./AddToPantryModal";
+import { AllergenTags } from "./AllergenTags";
 import { RecipeMarksPanel } from "./RecipeMarks";
 import { BookmarkButton } from "./BookmarkButton";
+import { useRecipeMarks } from "./useRecipeMarks";
 import { RecipeHero } from "./RecipePhoto";
+import { IllustrationPicker } from "./IllustrationPicker";
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../../lib/api";
 import { OrderDialog } from "../shop/OrderDialog";
@@ -22,7 +29,7 @@ import { scaleFactor, scaleIngredient } from "./scaling";
 import { ServingsScaler } from "./ServingsScaler";
 import { useHousehold } from "./useHousehold";
 import { RecipeCostLine } from "../budget/RecipeCostLine";
-import type { Recipe, RecipeIngredientAlternative } from "./types";
+import type { Recipe, RecipeIngredient, RecipeIngredientAlternative } from "./types";
 
 type PriceMatch = {
   product_id: string | null;
@@ -57,6 +64,94 @@ type EditDraft = {
   prep: PrepDraft;
 };
 
+const RECIPE_UNITS: Record<string, string> = {
+  cup: "cup", cups: "cup", c: "cup",
+  tbsp: "tbsp", tablespoon: "tbsp", tablespoons: "tbsp", tbsps: "tbsp",
+  tsp: "tsp", teaspoon: "tsp", teaspoons: "tsp", tsps: "tsp",
+  oz: "oz", ounce: "oz", ounces: "oz",
+  lb: "lb", lbs: "lb", pound: "lb", pounds: "lb",
+  g: "g", gram: "g", grams: "g", kg: "kg", ml: "ml", liter: "liter", liters: "liter",
+  clove: "clove", cloves: "clove", pinch: "pinch", pinches: "pinch",
+  packet: "packet", packets: "packet", can: "can", cans: "can", bag: "bag", bags: "bag",
+  box: "box", boxes: "box", jar: "jar", jars: "jar", stick: "stick", sticks: "stick",
+  bunch: "bunch", bunches: "bunch", head: "head", heads: "head", package: "package",
+  packages: "package", container: "container", containers: "container", slice: "slice", slices: "slice",
+};
+
+function normalizeAlternative(alt: RecipeIngredientAlternative): RecipeIngredientAlternative {
+  const raw = alt.name.trim().replace(/^\s*[-*•]\s+/, "");
+  const amountMatch = raw.match(/^(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:\.\d+)?|[¼½¾⅓⅔⅛⅜⅝⅞])(?:\s*(?:-|–|to)\s*(?:\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:\.\d+)?|[¼½¾⅓⅔⅛⅜⅝⅞]))?/i);
+  if (!amountMatch) return { ...alt, name: raw };
+
+  const quantity = amountMatch[0].trim();
+  let name = raw.slice(amountMatch[0].length).trim();
+  const unitMatch = name.match(/^([a-z]+)\.?\s*/i);
+  const canonicalUnit = unitMatch ? RECIPE_UNITS[unitMatch[1].toLowerCase()] : undefined;
+  if (unitMatch && canonicalUnit) name = name.slice(unitMatch[0].length).trim();
+
+  return {
+    ...alt,
+    name: name || raw,
+    quantity: alt.quantity || quantity,
+    unit: alt.unit || canonicalUnit || null,
+  };
+}
+
+function sourceIngredientLines(rawText: string): string[] {
+  const lines = rawText.split(/\r?\n/);
+  const heading = lines.findIndex((line) => /^\s*ingredients\s*:?\s*$/i.test(line));
+  if (heading < 0) return [];
+  const result: string[] = [];
+  for (const line of lines.slice(heading + 1)) {
+    if (/^\s*(instructions?|directions?|steps?|method|preparation)\s*:?\s*$/i.test(line)) break;
+    const cleaned = line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim();
+    if (cleaned) result.push(cleaned);
+  }
+  return result;
+}
+
+function ingredientIdentity(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
+}
+
+function recipeIngredientsForEdit(recipe: Recipe): RecipeIngredient[] {
+  const sourceByIdentity = new Map<string, RecipeIngredientAlternative>();
+  for (const line of sourceIngredientLines(recipe.raw_text || "")) {
+    const parsed = normalizeAlternative({ name: line, quantity: null, unit: null, ingredient_id: null });
+    const identity = ingredientIdentity(parsed.name);
+    if (identity) sourceByIdentity.set(identity, parsed);
+  }
+
+  const mainIdentities = new Set(recipe.ingredients.map((ingredient) => ingredientIdentity(ingredient.name)));
+  const promoted: RecipeIngredient[] = [];
+  const ingredients = recipe.ingredients.map((ingredient) => {
+    const alternatives: RecipeIngredientAlternative[] = [];
+    for (const rawAlternative of ingredient.alternatives || []) {
+      const alternative = normalizeAlternative(rawAlternative);
+      const identity = ingredientIdentity(alternative.name);
+      const sourceLine = sourceByIdentity.get(identity);
+      if (sourceLine && !mainIdentities.has(identity)) {
+        promoted.push({
+          name: alternative.name,
+          quantity: alternative.quantity || sourceLine.quantity,
+          unit: alternative.unit || sourceLine.unit,
+          alternate_quantity: null,
+          alternate_unit: null,
+          preparation: alternative.preparation || null,
+          alternatives: [],
+          ingredient_id: alternative.ingredient_id,
+          category: null,
+        });
+        mainIdentities.add(identity);
+      } else {
+        alternatives.push(alternative);
+      }
+    }
+    return { ...ingredient, alternatives };
+  });
+  return [...ingredients, ...promoted];
+}
+
 type Props = {
   recipe: Recipe | null;
   onClose: () => void;
@@ -78,6 +173,10 @@ type Props = {
   makingMine?: boolean;
   /** Open straight into the editor (e.g. right after "Make it my own"). */
   startInEdit?: boolean;
+  /** Allow unsaved import drafts to keep ingredients that still need catalog matching. */
+  allowUnresolvedDraft?: boolean;
+  /** Explain that edits are staged for import, not saved to the library yet. */
+  draftOnly?: boolean;
 };
 
 function EditIcon() {
@@ -141,7 +240,7 @@ function toDraft(recipe: Recipe): EditDraft {
     tags: (recipe.tags || []).join(", "),
     ingredients:
       recipe.ingredients.length > 0
-        ? recipe.ingredients.map((ing) => ({
+        ? recipeIngredientsForEdit(recipe).map((ing) => ({
             name: ing.name || "",
             ingredient_id: ing.ingredient_id || null,
             quantity: ing.quantity || "",
@@ -149,7 +248,7 @@ function toDraft(recipe: Recipe): EditDraft {
             alternate_quantity: ing.alternate_quantity || "",
             alternate_unit: ing.alternate_unit || "",
             preparation: ing.preparation || "",
-            alternatives: ing.alternatives || [],
+            alternatives: (ing.alternatives || []).map(normalizeAlternative),
           }))
         : (recipe.ingredient_keywords || []).map((name) => ({
             name,
@@ -201,6 +300,8 @@ export function RecipeDrawer({
   onMakeMine,
   makingMine = false,
   startInEdit = false,
+  allowUnresolvedDraft = false,
+  draftOnly = false,
 }: Props) {
   const canPersist = persistEdits ?? Boolean(onDelete);
   const ingredientOptions = useIngredientOptions();
@@ -217,6 +318,13 @@ export function RecipeDrawer({
     Record<number, { busy: boolean; error: string | null; matches: PriceMatch[] | null }>
   >({});
   const [ordering, setOrdering] = useState(false);
+  const [madeItModalOpen, setMadeItModalOpen] = useState(false);
+  const [madeItBusy, setMadeItBusy] = useState(false);
+  const [shoppingModalIdx, setShoppingModalIdx] = useState<number | null>(null);
+  const [pantryItems, setPantryItems] = useState<{ id: string; name: string; kind?: string | null }[]>([]);
+  const [addingToPantry, setAddingToPantry] = useState<Record<number, boolean>>({});
+  const [pantryModalIdx, setPantryModalIdx] = useState<number | null>(null);
+  const marks = useRecipeMarks();
 
   useEffect(() => {
     setChecked({});
@@ -230,6 +338,8 @@ export function RecipeDrawer({
     setEditError(null);
     setPriceLookup({});
     setOrdering(false);
+    setMadeItModalOpen(false);
+    setShoppingModalIdx(null);
   }, [recipe?.recipe_id, recipe?.servings, recipe?.updated_at]);
 
   useEffect(() => {
@@ -250,6 +360,18 @@ export function RecipeDrawer({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [recipe, onClose, editing, ordering]);
+
+  useEffect(() => {
+    apiFetch("/api/pantry")
+      .then(async (response) => {
+        if (!response.ok) return;
+        const data = await response.json();
+        setPantryItems(((data.items || []) as { id: string; name: string; kind?: string | null }[]).filter((item) => item.kind !== "leftover"));
+      })
+      .catch(() => {
+        // Pantry loading is optional
+      });
+  }, []);
 
   const lines = useMemo(
     () => (recipe ? ingredientLines(recipe) : []),
@@ -308,6 +430,33 @@ export function RecipeDrawer({
     }
   }
 
+  function isInPantry(ingredientName?: string): boolean {
+    if (!ingredientName) return false;
+    return pantryItems.some((item) => item.name.toLowerCase() === ingredientName.toLowerCase());
+  }
+
+  function openAddToPantryModal(idx: number) {
+    setPantryModalIdx(idx);
+  }
+
+  async function confirmAddToPantry(ingredientName: string, quantity: string | null) {
+    setAddingToPantry((prev) => ({ ...prev, [pantryModalIdx!]: true }));
+    try {
+      const response = await apiFetch("/api/pantry", {
+        method: "POST",
+        body: JSON.stringify({ name: ingredientName.trim(), quantity, category: null }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || "Could not add ingredient");
+      setPantryItems((prev) => [...prev, { id: data.id, name: data.name }]);
+    } catch (err) {
+      // Show error silently or handle it
+      console.error(err);
+    } finally {
+      setAddingToPantry((prev) => ({ ...prev, [pantryModalIdx!]: false }));
+    }
+  }
+
   function startEdit() {
     setDraft(toDraft(active));
     setEditError(null);
@@ -327,21 +476,23 @@ export function RecipeDrawer({
     }
     setEditBusy(true);
     setEditError(null);
-    const unresolved = editDraft.ingredients.find(
-      (ingredient) => ingredient.name.trim() && !ingredient.ingredient_id,
-    );
-    if (unresolved) {
-      setEditBusy(false);
-      setEditError(`Choose or resolve “${unresolved.name.trim()}” from the ingredient database before saving.`);
-      return;
-    }
-    const unresolvedAlt = editDraft.ingredients
-      .flatMap((ingredient) => ingredient.alternatives)
-      .find((alt) => alt.name.trim() && !alt.ingredient_id);
-    if (unresolvedAlt) {
-      setEditBusy(false);
-      setEditError(`Choose or resolve alternative “${unresolvedAlt.name.trim()}” from the ingredient database before saving.`);
-      return;
+    if (!allowUnresolvedDraft) {
+      const unresolved = editDraft.ingredients.find(
+        (ingredient) => ingredient.name.trim() && !ingredient.ingredient_id,
+      );
+      if (unresolved) {
+        setEditBusy(false);
+        setEditError(`Choose or resolve “${unresolved.name.trim()}” from the ingredient database before saving.`);
+        return;
+      }
+      const unresolvedAlt = editDraft.ingredients
+        .flatMap((ingredient) => ingredient.alternatives)
+        .find((alt) => alt.name.trim() && !alt.ingredient_id);
+      if (unresolvedAlt) {
+        setEditBusy(false);
+        setEditError(`Choose or resolve alternative “${unresolvedAlt.name.trim()}” from the ingredient database before saving.`);
+        return;
+      }
     }
     const ingredients = editDraft.ingredients
       .map((ing) => ({
@@ -352,7 +503,9 @@ export function RecipeDrawer({
         alternate_quantity: ing.alternate_quantity.trim() || null,
         alternate_unit: ing.alternate_unit.trim() || null,
         preparation: ing.preparation.trim() || null,
-        alternatives: ing.alternatives.filter((alt) => alt.name.trim()),
+        alternatives: ing.alternatives
+          .filter((alt) => alt.name.trim())
+          .map((alt) => ({ ...alt, preparation: alt.preparation?.trim() || null })),
         category: null,
       }))
       .filter((ing) => ing.name);
@@ -413,7 +566,7 @@ export function RecipeDrawer({
     .filter(Boolean)
     .join(" · ");
 
-  return (
+  return createPortal(
     <div className="drawer-root" role="presentation">
       <button
         type="button"
@@ -429,25 +582,61 @@ export function RecipeDrawer({
       >
         <header className="recipe-drawer-header">
           <div className="recipe-drawer-header-top">
-            <p className="eyebrow">{editing ? "Edit" : "Cook"}</p>
-            <button type="button" className="text-btn" onClick={onClose}>
-              Close
-            </button>
+            <p className="eyebrow">{draftOnly ? "Recipe preview" : editing ? "Edit" : "Cook"}</p>
+            <div className="recipe-drawer-header-buttons">
+              {editing ? (
+                <button
+                  type="button"
+                  className="drawer-action-btn"
+                  disabled={editBusy}
+                  onClick={() => void saveEdit()}
+                >
+                  {editBusy ? "Saving…" : draftOnly ? "Keep changes" : "Save"}
+                </button>
+              ) : null}
+              {editing ? (
+                <button
+                  type="button"
+                  className="drawer-action-btn"
+                  disabled={editBusy}
+                  onClick={cancelEdit}
+                >
+                  Cancel
+                </button>
+              ) : null}
+              {!editing ? (
+                <button type="button" className="drawer-action-btn" onClick={onClose}>
+                  Close
+                </button>
+              ) : null}
+            </div>
           </div>
 
           {editing ? (
-            <label className="recipe-edit-field">
-              Title
-              <input
-                value={draft.title}
-                onChange={(e) =>
-                  setDraft({ ...draft, title: e.target.value })
-                }
-                autoFocus
-              />
-            </label>
+            <div className="recipe-edit-header-content">
+              {draftOnly ? (
+                <p className="field-hint">Preview only. Changes are saved to your library when you import this recipe.</p>
+              ) : null}
+              <div className="recipe-edit-title-artwork-row">
+                {canPersist && !readOnly && onUpdated ? (
+                  <IllustrationPicker recipe={active} onChanged={onUpdated} />
+                ) : null}
+                <label className="recipe-edit-field">
+                  Title
+                  <input
+                    id="recipe-drawer-title"
+                    value={draft.title}
+                    onChange={(e) =>
+                      setDraft({ ...draft, title: e.target.value })
+                    }
+                    autoFocus
+                  />
+                </label>
+              </div>
+            </div>
           ) : (
             <div className="recipe-drawer-title-row">
+              <RecipeHero recipe={active} editable={false} onChanged={(next) => onUpdated?.(next)} />
               <h2 id="recipe-drawer-title">{active.title}</h2>
               <div className="recipe-drawer-icon-actions">
                 {marksEnabled ? <BookmarkButton recipeId={active.recipe_id} owner={marksOwner} /> : null}
@@ -490,71 +679,55 @@ export function RecipeDrawer({
               {meta ? ` · ${meta}` : ""}
             </p>
           ) : null}
+          <AllergenTags allergens={active.allergens} />
 
-          <div className="recipe-drawer-actions">
-            {editing ? (
-              <>
+          {!editing ? (
+            <div className="recipe-drawer-actions">
+              {readOnly && onMakeMine ? (
                 <button
                   type="button"
                   className="drawer-action-btn"
-                  disabled={editBusy}
-                  onClick={() => void saveEdit()}
+                  disabled={makingMine}
+                  onClick={() => onMakeMine(active)}
                 >
-                  {editBusy
-                    ? "Saving…"
-                    : canPersist
-                      ? "Save & reindex"
-                      : "Save draft"}
+                  {makingMine ? "Copying…" : "Make it my own"}
                 </button>
+              ) : null}
+              {lines.length > 0 ? (
+                <button
+                  type="button"
+                  className="drawer-action-btn order-open-btn"
+                  onClick={() => setOrdering(true)}
+                >
+                  Add ingredients to order
+                </button>
+              ) : null}
+              {marksEnabled ? (
                 <button
                   type="button"
                   className="drawer-action-btn"
-                  disabled={editBusy}
-                  onClick={cancelEdit}
+                  disabled={madeItBusy}
+                  onClick={() => setMadeItModalOpen(true)}
                 >
-                  Cancel
+                  I made this
                 </button>
-              </>
-            ) : (
-              <>
-                {readOnly && onMakeMine ? (
-                  <button
-                    type="button"
-                    className="drawer-action-btn"
-                    disabled={makingMine}
-                    onClick={() => onMakeMine(active)}
-                  >
-                    {makingMine ? "Copying…" : "Make it my own"}
-                  </button>
-                ) : null}
-                {lines.length > 0 ? (
-                  <button
-                    type="button"
-                    className="drawer-action-btn order-open-btn"
-                    onClick={() => setOrdering(true)}
-                  >
-                    Add ingredients to order
-                  </button>
-                ) : null}
-                {onSave ? (
-                  <button
-                    type="button"
-                    className="drawer-action-btn"
-                    disabled={saving || saved}
-                    onClick={() => onSave(active)}
-                  >
-                    {saved ? "In library" : saving ? "Saving…" : "Add to library"}
-                  </button>
-                ) : null}
-              </>
-            )}
-          </div>
+              ) : null}
+              {onSave ? (
+                <button
+                  type="button"
+                  className="drawer-action-btn"
+                  disabled={saving || saved}
+                  onClick={() => onSave(active)}
+                >
+                  {saved ? "In library" : saving ? "Saving…" : "Add to library"}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
           {editError ? <p className="assist-error">{editError}</p> : null}
         </header>
 
         <div className="recipe-drawer-body">
-          {!editing ? <RecipeHero recipe={active} editable={canPersist && !readOnly && Boolean(onUpdated)} onChanged={(next) => onUpdated?.(next)} /> : null}
-          {marksEnabled && !editing ? <RecipeMarksPanel recipeId={active.recipe_id} owner={marksOwner} recipe={active} /> : null}
           {!editing ? <RecipeCostLine recipeId={active.recipe_id} /> : null}
           {editing ? (
             <>
@@ -725,8 +898,9 @@ export function RecipeDrawer({
                       />
                       <button
                         type="button"
-                        className="text-btn danger"
+                        className="recipe-edit-remove"
                         aria-label="Remove ingredient"
+                        disabled={editBusy}
                         onClick={() =>
                           setDraft({
                             ...draft,
@@ -736,7 +910,7 @@ export function RecipeDrawer({
                           })
                         }
                       >
-                        ×
+                        <span aria-hidden="true">×</span>
                       </button>
                       <div className="recipe-edit-note">
                         <input
@@ -764,7 +938,7 @@ export function RecipeDrawer({
                                 ...ing,
                                 alternatives: [
                                   ...ing.alternatives,
-                                  { name: "", ingredient_id: null, quantity: null, unit: null },
+                                  { name: "", ingredient_id: null, quantity: null, unit: null, preparation: null },
                                 ],
                               };
                               setDraft({ ...draft, ingredients });
@@ -816,6 +990,7 @@ export function RecipeDrawer({
                                       ingredient_id: value.ingredient_id,
                                       quantity: (alt.quantity || "").trim() ? alt.quantity : value.quantity || alt.quantity,
                                       unit: (alt.unit || "").trim() ? alt.unit : value.unit || alt.unit,
+                                      preparation: (alt.preparation || "").trim() ? alt.preparation : value.preparation || alt.preparation,
                                     };
                                     ingredients[idx] = { ...ing, alternatives };
                                     setDraft({ ...draft, ingredients });
@@ -823,7 +998,7 @@ export function RecipeDrawer({
                                 />
                                 <button
                                   type="button"
-                                  className="text-btn danger"
+                                  className="recipe-edit-remove"
                                   aria-label={`Remove alternative ${alt.name || ""}`.trim()}
                                   disabled={editBusy}
                                   onClick={() => {
@@ -835,8 +1010,23 @@ export function RecipeDrawer({
                                     setDraft({ ...draft, ingredients });
                                   }}
                                 >
-                                  ×
+                                  <span aria-hidden="true">×</span>
                                 </button>
+                                <div className="recipe-edit-note">
+                                  <input
+                                    placeholder="Notes for this swap (e.g. unsalted, melted)"
+                                    aria-label={`Notes for ${alt.name || "alternative ingredient"}`}
+                                    value={alt.preparation || ""}
+                                    disabled={editBusy}
+                                    onChange={(e) => {
+                                      const ingredients = [...draft.ingredients];
+                                      const alternatives = [...ing.alternatives];
+                                      alternatives[altIdx] = { ...alt, preparation: e.target.value || null };
+                                      ingredients[idx] = { ...ing, alternatives };
+                                      setDraft({ ...draft, ingredients });
+                                    }}
+                                  />
+                                </div>
                               </li>
                             ))}
                           </ul>
@@ -863,28 +1053,31 @@ export function RecipeDrawer({
                 <ol className="recipe-edit-steps">
                   {draft.steps.map((step, idx) => (
                     <li key={`step-${idx}`}>
-                      <textarea
-                        rows={2}
-                        value={step}
-                        onChange={(e) => {
-                          const steps = [...draft.steps];
-                          steps[idx] = e.target.value;
-                          setDraft({ ...draft, steps });
-                        }}
-                      />
-                      <button
-                        type="button"
-                        className="text-btn danger"
-                        aria-label="Remove step"
-                        onClick={() =>
-                          setDraft({
-                            ...draft,
-                            steps: draft.steps.filter((_, i) => i !== idx),
-                          })
-                        }
-                      >
-                        Remove
-                      </button>
+                      <div className="recipe-edit-step-field">
+                        <textarea
+                          rows={2}
+                          value={step}
+                          onChange={(e) => {
+                            const steps = [...draft.steps];
+                            steps[idx] = e.target.value;
+                            setDraft({ ...draft, steps });
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="recipe-edit-remove recipe-edit-step-remove"
+                          aria-label={`Remove step ${idx + 1}`}
+                          disabled={editBusy}
+                          onClick={() =>
+                            setDraft({
+                              ...draft,
+                              steps: draft.steps.filter((_, i) => i !== idx),
+                            })
+                          }
+                        >
+                          <span aria-hidden="true">×</span>
+                        </button>
+                      </div>
                     </li>
                   ))}
                 </ol>
@@ -978,6 +1171,9 @@ export function RecipeDrawer({
                             >
                               {displayedLine}
                             </span>
+                            {isInPantry(ingredient?.name) && (
+                              <span className="pantry-badge">In pantry</span>
+                            )}
                           </label>
                           {alternatives.length ? (
                             <button
@@ -1008,49 +1204,36 @@ export function RecipeDrawer({
                               <span aria-hidden="true">↔</span>
                             </button>
                           ) : null}
+                          {ingredient?.name && !isInPantry(ingredient.name) ? (
+                            <button
+                              type="button"
+                              className="text-btn ingredient-add-pantry-btn"
+                              disabled={addingToPantry[idx]}
+                              onClick={() => openAddToPantryModal(idx)}
+                              title="Add to pantry"
+                            >
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                <path d="M12 5v14m7-7H5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                              </svg>
+                            </button>
+                          ) : null}
                           {ingredient?.ingredient_id ? (
                             <button
                               type="button"
                               className="text-btn ingredient-price-btn"
                               disabled={priceLookup[idx]?.busy}
-                              onClick={() => void checkPrice(idx, ingredient.ingredient_id!)}
+                              onClick={() => {
+                                setShoppingModalIdx(idx);
+                                void checkPrice(idx, ingredient.ingredient_id!);
+                              }}
+                              title="Shop for this ingredient"
                             >
-                              {priceLookup[idx]?.busy ? "Checking…" : "Check price"}
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                <circle cx="10" cy="20" r="1.5" stroke="currentColor" strokeWidth="1.8" />
+                                <circle cx="20" cy="20" r="1.5" stroke="currentColor" strokeWidth="1.8" />
+                                <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                              </svg>
                             </button>
-                          ) : null}
-                          {priceLookup[idx]?.error ? (
-                            <p className="assist-error ingredient-price-error">
-                              {priceLookup[idx]?.error}
-                            </p>
-                          ) : null}
-                          {priceLookup[idx]?.matches ? (
-                            <ul className="ingredient-price-results">
-                              {priceLookup[idx]!.matches!.length ? (
-                                priceLookup[idx]!.matches!.map((match) => (
-                                  <li key={match.product_id || match.description}>
-                                    <a href={match.store_link} target="_blank" rel="noreferrer">
-                                      {match.description || "Kroger product"}
-                                    </a>
-                                    {match.size ? ` (${match.size})` : ""}
-                                    {" — "}
-                                    {match.promo_price != null ? (
-                                      <>
-                                        <strong>${match.promo_price.toFixed(2)}</strong>{" "}
-                                        <span className="ingredient-price-was">
-                                          ${match.regular_price?.toFixed(2)}
-                                        </span>
-                                      </>
-                                    ) : match.regular_price != null ? (
-                                      <strong>${match.regular_price.toFixed(2)}</strong>
-                                    ) : (
-                                      "price unavailable"
-                                    )}
-                                  </li>
-                                ))
-                              ) : (
-                                <li>No Kroger match found for this item.</li>
-                              )}
-                            </ul>
                           ) : null}
                         </li>
                       );
@@ -1083,7 +1266,7 @@ export function RecipeDrawer({
                     aria-expanded={sourceOpen}
                     onClick={() => setSourceOpen((o) => !o)}
                   >
-                    View original source
+                    {active.source_url ? "Original website and source text" : "View original source"}
                     <span aria-hidden="true">{sourceOpen ? "▾" : "▸"}</span>
                   </button>
                   {sourceOpen ? (
@@ -1116,6 +1299,7 @@ export function RecipeDrawer({
                 <p className="lede">This recipe has no cookable content yet.</p>
               ) : null}
 
+              {marksEnabled && !editing ? <RecipeMarksPanel recipeId={active.recipe_id} owner={marksOwner} recipe={active} /> : null}
               {hasComments(active.recipe_id) ? <RecipeComments recipeId={active.recipe_id} /> : null}
             </>
           )}
@@ -1129,7 +1313,54 @@ export function RecipeDrawer({
             onClose={() => setOrdering(false)}
           />
         ) : null}
+        {madeItModalOpen && active ? (
+          <MadeItModal
+            recipe={{
+              recipe_id: active.recipe_id,
+              title: active.title,
+              servings: active.servings,
+              servings_are_people: active.servings_are_people,
+            }}
+            onSubmit={async () => {
+              setMadeItBusy(true);
+              try {
+                await marks.madeIt(active.recipe_id, marksOwner ?? "me");
+              } finally {
+                setMadeItBusy(false);
+              }
+            }}
+            onClose={() => setMadeItModalOpen(false)}
+            busy={madeItBusy}
+          />
+        ) : null}
+        {shoppingModalIdx !== null && active ? (
+          <ShoppingModal
+            ingredientName={active.ingredients[shoppingModalIdx]?.name || "ingredient"}
+            matches={
+              priceLookup[shoppingModalIdx]?.matches?.map((match) => ({
+                product_id: match.product_id ?? undefined,
+                description: match.description ?? undefined,
+                store_link: match.store_link,
+                size: match.size ?? undefined,
+                promo_price: match.promo_price ?? undefined,
+                regular_price: match.regular_price ?? undefined,
+              })) ?? null
+            }
+            onClose={() => setShoppingModalIdx(null)}
+            busy={priceLookup[shoppingModalIdx]?.busy ?? false}
+            error={priceLookup[shoppingModalIdx]?.error ?? null}
+          />
+        ) : null}
+        {pantryModalIdx !== null && active ? (
+          <AddToPantryModal
+            ingredientName={active.ingredients[pantryModalIdx]?.name || "ingredient"}
+            onConfirm={(quantity) => confirmAddToPantry(active.ingredients[pantryModalIdx]?.name || "", quantity)}
+            onCancel={() => setPantryModalIdx(null)}
+            busy={addingToPantry[pantryModalIdx] ?? false}
+          />
+        ) : null}
       </aside>
-    </div>
+    </div>,
+    document.body,
   );
 }

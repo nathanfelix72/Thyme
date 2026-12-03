@@ -17,10 +17,12 @@ const OK_EXT = /\.(jpe?g|png|webp|heic|heif)$/i;
 export function RecipeHero({
   recipe,
   editable,
+  illustrationEditable = editable,
   onChanged,
 }: {
   recipe: Recipe;
   editable: boolean;
+  illustrationEditable?: boolean;
   onChanged: (next: Recipe) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -109,7 +111,7 @@ export function RecipeHero({
         </div>
       ) : null}
       {/* The illustration only shows while there is no photo, so offer the choice then. */}
-      {editable && !hasPhoto ? <IllustrationPicker recipe={recipe} onChanged={onChanged} /> : null}
+      {illustrationEditable && !hasPhoto ? <IllustrationPicker recipe={recipe} onChanged={onChanged} /> : null}
       {error ? (
         <p className="assist-error" role="alert">
           {error}

@@ -46,6 +46,7 @@ export type RecipeIngredientAlternative = {
   name: string;
   quantity: string | null;
   unit: string | null;
+  preparation?: string | null;
   ingredient_id: string | null;
 };
 
