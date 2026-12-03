@@ -1077,13 +1077,16 @@ function DebateView({
         </form>
       </section>
 
-      <details className="choose-details">
-        <summary>How the plan was made</summary>
+      <details className="choose-details" open>
+        <summary>What the AI planner did</summary>
         <ol className="choose-steps">
           {debate.steps.map((s, n) => (
             <li key={n}>
               {s.thought ? (
-                <p className="choose-steps__thought">{s.thought}</p>
+                <p className="choose-steps__thought">
+                  <span className="choose-steps__who">AI planner</span>
+                  {s.thought}
+                </p>
               ) : null}
               <p>{s.text}</p>
             </li>

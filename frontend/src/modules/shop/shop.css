@@ -1159,8 +1159,21 @@
 }
 
 .choose-steps__thought {
-  color: var(--muted);
+  color: var(--ink);
   font-style: italic;
+}
+
+.choose-steps__who {
+  display: inline-block;
+  margin-right: 0.4rem;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  background: var(--panel-soft);
+  border: 1px solid var(--line);
+  color: var(--leaf-deep);
+  font-size: 0.75rem;
+  font-style: normal;
+  font-weight: 600;
 }
 
 /* Code's scores for the plan. */

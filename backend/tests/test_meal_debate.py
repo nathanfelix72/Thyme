@@ -201,18 +201,22 @@ def test_the_agent_plans_with_its_tools(app, monkeypatch):
     fake = FakeAgent([
         [("plan_with", {})],
         [("recipe_details", {"recipe": "r2"})],
-        [("plan_with", {"leftovers": [link], "avoid": ["r4"]})],
+        [("plan_with", {"leftovers": [link], "avoid": ["r4"],
+                        "why": "Cook once for two dinners, and skip the soup."})],
         [("finish", {"summary": "A good week.", "trade_offs": ["Less variety."]})],
     ])
     debate = _run(app, fake, monkeypatch)
     assert debate["status"] == "done", debate
     assert [s["tool"] for s in debate["steps"]] == [
         "plan_with", "recipe_details", "plan_with", "finish"]
-    assert debate["steps"][0]["text"] == "Had the app plan the week."
+    assert debate["steps"][0]["text"] == "Planned the week with the app's best picks."
     assert debate["steps"][0]["thought"] == "Let me see."
     assert debate["steps"][1]["text"] == "Looked at Chicken Picatta"
-    assert debate["steps"][2]["text"] == (
-        "Had the app plan the week: 1 meal as leftovers; avoiding Taco Soup.")
+    assert debate["steps"][2]["text"].startswith(
+        "Planned the week with leftovers for day 3 dinner from day 1 dinner (")
+    assert debate["steps"][2]["text"].endswith("; avoiding Taco Soup.")
+    # Its stated reason is shown as its thinking.
+    assert debate["steps"][2]["thought"] == "Cook once for two dinners, and skip the soup."
     assert "score" not in " ".join(s["text"] for s in debate["steps"])
     assert debate["steps"][3]["text"] == "Finished: A good week."
     plan = {(p["day"], p["meal"]): p for p in debate["plan"]}

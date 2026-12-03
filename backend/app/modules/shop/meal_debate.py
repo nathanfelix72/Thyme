@@ -374,12 +374,22 @@ class plan_with(BaseModel):
         default_factory=list,
         description="Limit a meal (one day, or every day) to these recipe ids.")
 
+    why: str = Field(default="", description=(
+        "One short sentence for the person, in plain words: why you're making "
+        "this call (what you're trying, or what you're fixing from the last "
+        "plan). Shown to them as your reasoning."))
+
 
 class set_plan(BaseModel):
     """Write the whole plan by hand, for a small change plan_with can't
     express. Returns the rule problems, if any."""
 
     meals: list[_Meal]
+
+    why: str = Field(default="", description=(
+        "One short sentence for the person, in plain words: why you're making "
+        "this call (what you're trying, or what you're fixing from the last "
+        "plan). Shown to them as your reasoning."))
 
 
 class search_recipes(BaseModel):
@@ -391,6 +401,11 @@ class search_recipes(BaseModel):
     query: str = Field(description="What to look for, in a few words.")
     meal: Literal["breakfast", "lunch", "dinner"] | None = Field(
         default=None, description="Only recipes for this meal; leave out for any.")
+
+    why: str = Field(default="", description=(
+        "One short sentence for the person, in plain words: why you're making "
+        "this call (what you're trying, or what you're fixing from the last "
+        "plan). Shown to them as your reasoning."))
 
 
 class recipe_details(BaseModel):
@@ -540,7 +555,7 @@ class _Bench:
             facts.slots, facts.short, facts.req.priorities, fixed=fixed, links=links,
             avoid=avoid, prefer=prefer, choose_from=choose_from,
         )
-        self.instructions = call.model_dump()
+        self.instructions = call.model_dump(exclude={"why"})
         self.start(plan)
         out: dict[str, Any] = {"plan": _plan_text(self.plan, facts), "problems": self.problems}
         if not self.problems:
@@ -878,7 +893,9 @@ _HOW = (
     "recipe suits its meal; the same main ingredient or cuisine isn't served "
     "too often in a row; leftovers reheat or pack well). If something is "
     "off, change the instructions and call plan_with again. Use set_plan "
-    "only for a small change the instructions can't express."
+    "only for a small change the instructions can't express. Fill in why on "
+    "every plan_with, search_recipes and set_plan call: the person reads it "
+    "as your reasoning."
 )
 
 
@@ -974,7 +991,19 @@ def _titles(ids: list[str], facts: _Facts) -> list[str]:
             for x in ids][:4]
 
 
-def _step_text(name: str, args: dict[str, Any], result: dict[str, Any], facts: _Facts) -> str:
+def _when(facts: _Facts, day: Any, meal: Any) -> str:
+    """"Tue lunch" (or "day 2 lunch" without dates)."""
+    try:
+        day = int(day)
+    except (TypeError, ValueError):
+        return f"day {day} {meal}"
+    if facts.req.start_date is None:
+        return f"day {day} {meal}"
+    return f"{facts.req.start_date + timedelta(days=day - 1):%a} {meal}"
+
+
+def _step_text(name: str, args: dict[str, Any], result: dict[str, Any], facts: _Facts,
+               plan: list[PlannedMeal] | None = None) -> str:
     """What one tool call did, for the page."""
     if "error" in result:
         return f"{name}: {result['error']}"
@@ -988,9 +1017,15 @@ def _step_text(name: str, args: dict[str, Any], result: dict[str, Any], facts: _
         if result.get("problems") and "plan" not in result:
             return "Tried instructions the app couldn't use: " + " ".join(result["problems"])
         said = []
+        titles = {(p.day, p.meal): p.title for p in plan or []}
         if args.get("leftovers"):
-            n = len(args["leftovers"])
-            said.append(f"{n} meal{'s' if n != 1 else ''} as leftovers")
+            packed = []
+            for link in args["leftovers"]:
+                dish = titles.get((link.get("day"), link.get("meal")))
+                packed.append(f"{_when(facts, link.get('day'), link.get('meal'))} from "
+                              f"{_when(facts, link.get('from_day'), link.get('from_meal'))}"
+                              + (f" ({dish})" if dish else ""))
+            said.append("leftovers for " + ", ".join(packed))
         if args.get("keep"):
             said.append(f"{len(args['keep'])} kept as chosen")
         if args.get("avoid"):
@@ -999,9 +1034,10 @@ def _step_text(name: str, args: dict[str, Any], result: dict[str, Any], facts: _
             said.append("favoring " + ", ".join(_titles(args["prefer"], facts)))
         if args.get("only"):
             said.append("some meals limited to chosen recipes")
-        text = "Had the app plan the week" + (": " + "; ".join(said) if said else "") + "."
+        text = ("Planned the week with " + "; ".join(said) if said
+                else "Planned the week with the app's best picks") + "."
         if result.get("problems"):
-            text += " It still has problems: " + " ".join(result["problems"])
+            text += " Problems to fix: " + " ".join(result["problems"])
         return text
     if name == "search_recipes":
         titles = [r["facts"].split(" | ")[0] for r in result.get("recipes", [])]
@@ -1116,6 +1152,7 @@ def _agent(job: _Job, bench: _Bench, steps: list[AgentStep], task: str, *,
             messages.append(HumanMessage(content=_NUDGE))
             continue
         for call in calls:
+            why = str((call.get("args") or {}).get("why", "")).strip()
             try:
                 result = bench.run(call["name"], call.get("args") or {})
             except ValidationError as exc:
@@ -1123,8 +1160,9 @@ def _agent(job: _Job, bench: _Bench, steps: list[AgentStep], task: str, *,
                           + "; ".join(e["msg"] for e in exc.errors()[:3])}
             messages.append(ToolMessage(json.dumps(result), tool_call_id=call["id"]))
             steps.append(AgentStep(
-                tool=call["name"], thought=thought,
-                text=_step_text(call["name"], call.get("args") or {}, result, facts),
+                tool=call["name"], thought=why or thought,
+                text=_step_text(call["name"], call.get("args") or {}, result, facts,
+                                bench.plan),
             ))
             thought = ""  # shown once, with the first call it led to
         _update(job, steps=list(steps), cost=job.cost(), score=bench.valid_score())
