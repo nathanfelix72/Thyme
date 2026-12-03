@@ -7,6 +7,7 @@ import type { WeekData } from "./exploreView";
 /** "3 dinners planned, 2 open · $86 of $120" with a thin bar, from the Budget page's week endpoint (no new API). */
 export function ThisWeekCard() {
   const [week, setWeek] = useState<WeekData | null | undefined>(undefined);
+  const [today] = useState(() => isoDate(new Date()));
 
   useEffect(() => {
     let cancelled = false;
@@ -27,7 +28,7 @@ export function ThisWeekCard() {
         <Link className="budget-link explore-week__link" to="/plan">Start this week's plan →</Link>
       ) : (
         <>
-          <strong>{summary.dinners} {summary.dinners === 1 ? "dinner" : "dinners"} planned, {openNights(week?.events ?? [], isoDate(new Date()))} open</strong>
+          <strong>{summary.dinners} {summary.dinners === 1 ? "dinner" : "dinners"} planned, {openNights(week?.events ?? [], today)} open</strong>
           {summary.spent != null && summary.budget != null ? <span>{money(summary.spent)} of {money(summary.budget)}</span> : null}
           {summary.percent != null ? (
             <div className="explore-week__bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={summary.percent} aria-label="Share of this week's budget">
