@@ -8,6 +8,9 @@ import { localDate } from "../budget/timeSaved";
 import type { TimeSavedStat } from "../budget/timeSaved";
 import { addedCost, mealOnSale, overBudgetNotice } from "../budget/budgetView";
 import type { PlanBudget } from "../budget/budgetView";
+import { BusyDayChoices } from "./BusyDayChoices";
+import { eventKey, eventRequest, eventsFor, forChat, isPlanned, isPostable, weekdayName } from "./busyDays";
+import type { BusyKind, BusyOption, PlanEvent } from "./busyDays";
 
 type ChatMessage = { role: "user" | "assistant"; content: string };
 type PlannedMeal = {
@@ -15,11 +18,14 @@ type PlannedMeal = {
   recipe_id?: string; meal_name?: string; duration_minutes?: number;
   start?: string; end?: string; servings?: number | null;
   source_url?: string | null; reason?: string;
+  // Busy days (no time to cook): the chosen way to cope, the other ways, and the calendar events the choice creates.
+  plan_mode?: BusyKind; busy_options?: BusyOption[]; busy_selected?: string; busy_note?: string;
+  events?: PlanEvent[]; batch?: "double"; leftovers_for?: string;
 };
 export type MealPlan = {
   timezone: string; buffer_minutes: number; planned_meals: number;
   total_cooking_minutes: number; meals: PlannedMeal[];
-  budget?: PlanBudget; budget_cap?: number;
+  budget?: PlanBudget; budget_cap?: number; busy_days?: number;
 };
 // startedAt: when the request that produced this plan was sent (edits keep the original time), for the time-saved stat.
 type DisplayMessage = ChatMessage & { plan?: MealPlan; lockedPlan?: boolean; startedAt?: number };
@@ -49,8 +55,11 @@ function MealPlanPreview({ plan, active, startedAt, onAsk, onScheduled, onMealSc
   const [overGuard, setOverGuard] = useState(false);
   const [timeSaved, setTimeSaved] = useState<TimeSavedStat | null>(null);
   const planId = useRef<string>(crypto.randomUUID());  // one id per plan, so a retry never double-counts
+  const posted = useRef<Set<string>>(new Set());  // events already created, so a retry never repeats them
   const existingCount = plan.meals.filter(m => m.status === "already_scheduled").length;
-  const proposed = plan.meals.filter(m => m.status === "proposed");
+  // Meals with something to put on the calendar: normal meals, double batches, and busy-day choices that cook or prep.
+  const proposed = plan.meals.filter(isPostable);
+  const plannedCount = plan.meals.filter(isPlanned).length;
   const pending = proposed.filter(m => !scheduledDates.includes(m.date));
   const allScheduled = proposed.length > 0 && pending.length === 0;
 
@@ -70,16 +79,23 @@ function MealPlanPreview({ plan, active, startedAt, onAsk, onScheduled, onMealSc
     try {
       for (const meal of pending) {
         try {
-          if (!meal.meal_name || !meal.start || !meal.end) throw new Error("Missing meal scheduling information.");
+          const events = eventsFor(meal);
+          if (!events.length) throw new Error("Missing meal scheduling information.");
           attempted = true;
-          const response = await apiFetch(`/api/calendar/cooking-events?timezone_name=${encodeURIComponent(plan.timezone)}`, {
-            method: "POST",
-            body: JSON.stringify({ meal_name: meal.meal_name, start: meal.start, end: meal.end,
-              description: meal.source_url ? `Recipe: ${meal.source_url}` : `Prepare ${meal.meal_name}.`,
-              buffer_minutes: plan.buffer_minutes, confirmed: true, ...(meal.recipe_id ? { recipe_id: meal.recipe_id } : {}) }),
-          });
-          const data = await response.json().catch(() => null);
-          if (!response.ok || !data?.success) throw new Error(typeof data?.detail === "string" ? data.detail : "Could not confirm scheduling. Check your calendar before retrying.");
+          for (const event of events) {  // a busy-day choice can be several steps (prep, then reheat)
+            const key = eventKey(event);
+            if (posted.current.has(key)) continue;
+            const response = await apiFetch(`/api/calendar/cooking-events?timezone_name=${encodeURIComponent(plan.timezone)}`, {
+              method: "POST",
+              body: JSON.stringify(eventRequest(event, {
+                description: meal.source_url ? `Recipe: ${meal.source_url}` : `Prepare ${event.meal_name}.`,
+                buffer_minutes: plan.buffer_minutes,
+              })),
+            });
+            const data = await response.json().catch(() => null);
+            if (!response.ok || !data?.success) throw new Error(typeof data?.detail === "string" ? data.detail : "Could not confirm scheduling. Check your calendar before retrying.");
+            posted.current.add(key);
+          }
           setScheduledDates(previous => [...previous, meal.date]);
           added.push(meal.date);
           onMealScheduled?.(meal.date);
@@ -103,9 +119,9 @@ function MealPlanPreview({ plan, active, startedAt, onAsk, onScheduled, onMealSc
         method: "POST",
         body: JSON.stringify({
           client_id: planId.current,
-          meals_planned: proposed.length,
+          meals_planned: Math.max(1, plannedCount),
           seconds_taken: Math.max(0, (Date.now() - startedAt) / 1000),
-          first_meal_date: proposed.map(m => m.date).sort()[0],
+          first_meal_date: plan.meals.filter(isPlanned).map(m => m.date).sort()[0] ?? proposed.map(m => m.date).sort()[0],
           approved_on: localDate(),
           priced: plan.budget?.status === "ok",
         }),
@@ -120,7 +136,7 @@ function MealPlanPreview({ plan, active, startedAt, onAsk, onScheduled, onMealSc
         <h3>Proposed meal plan</h3>
         <span>{allScheduled || (existingCount > 0 && proposed.length === 0) ? "Scheduled" : scheduling ? "Scheduling" : scheduledDates.length ? "Partially scheduled" : "Not scheduled"}</span>
       </div>
-      <p className="thyme-chat-plan-summary">{plan.planned_meals} {plan.planned_meals === 1 ? "meal" : "meals"} · {plan.total_cooking_minutes} minutes of new cooking{existingCount > 0 && ` · ${existingCount} already scheduled ${existingCount === 1 ? "day" : "days"}`}</p>
+      <p className="thyme-chat-plan-summary">{plan.planned_meals} {plan.planned_meals === 1 ? "meal" : "meals"} · {plan.total_cooking_minutes} minutes of new cooking{(plan.busy_days ?? 0) > 0 && ` · ${plan.busy_days} busy ${plan.busy_days === 1 ? "day" : "days"}`}{existingCount > 0 && ` · ${existingCount} already scheduled ${existingCount === 1 ? "day" : "days"}`}</p>
       <BudgetMeter budget={plan.budget} compact />
       {active && proposed.length > 0 && !allScheduled && plan.budget?.status === "ok" && <button type="button" className="thyme-chat-cheaper-btn" disabled={scheduling} onClick={() => onAsk("Make it cheaper")}>Make it cheaper</button>}
       {plan.meals.map(meal => {
@@ -130,13 +146,18 @@ function MealPlanPreview({ plan, active, startedAt, onAsk, onScheduled, onMealSc
         return (
           <div className="thyme-chat-meal" key={meal.date}>
             <div className="thyme-chat-meal-date">{formatDate(meal.date)}</div>
-            {meal.status === "proposed" ? <>
+            {meal.status === "busy_day" ? <>
+              <BusyDayChoices meal={meal} timezone={plan.timezone} disabled={!active || scheduling || allScheduled} onChoose={onAsk} />
+              {scheduledDates.includes(meal.date) && <div className="thyme-chat-schedule-success">✓ Added to calendar</div>}
+              {failedDates[meal.date] && <div className="thyme-chat-error" role="alert">{failedDates[meal.date]}</div>}
+            </> : meal.status === "proposed" ? <>
               <strong>{meal.meal_name}</strong>
               {added && <span className="budget-badge added" title="What this meal adds to the grocery bill">{added}</span>}
               {sales.length > 0 && <span className="budget-badge sale" title={`On sale: ${sales.join(", ")}`}>On sale</span>}
               <div className="thyme-chat-meal-time">
                 {meal.start && formatTime(meal.start, plan.timezone)}{" – "}{meal.end && formatTime(meal.end, plan.timezone)}{" · "}{meal.duration_minutes} min
               </div>
+              {meal.batch === "double" && <p className="busy-double-note">Double batch: this covers {meal.leftovers_for ? `${weekdayName(meal.leftovers_for)}'s` : "the next day's"} leftovers</p>}
               {url && <a href={url} target="_blank" rel="noopener noreferrer">View recipe</a>}
               {scheduledDates.includes(meal.date) && <div className="thyme-chat-schedule-success">✓ Added to calendar</div>}
               {failedDates[meal.date] && <div className="thyme-chat-error" role="alert">{failedDates[meal.date]}</div>}
@@ -195,7 +216,7 @@ export function MealPlannerChat({ onScheduled, onPlanChanged, onMealScheduled }:
     const draft = latestPlanIndex >= 0 ? messages[latestPlanIndex] : undefined;
     const history = messages.slice(-12).map(({ role, content }) => ({ role, content: content.slice(0, 12000) }));
     if (draft?.plan && !draft.lockedPlan) {
-      const marker = "Current editable plan: " + JSON.stringify(draft.plan);
+      const marker = "Current editable plan: " + JSON.stringify(forChat(draft.plan));
       if (marker.length <= 11990) {
         // Keep the structured draft separate from normal conversational text.
         history.push({ role: "assistant", content: "\n" + marker });

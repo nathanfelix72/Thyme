@@ -1,0 +1,151 @@
+// Busy-day choices on the plan card (backend: calendar/busy_days.py). Pure helpers, so `npm test` covers
+// the wording, the chat commands the choices send, and which calendar events approval creates.
+
+export type BusyKind = "slow_cooker" | "pressure_cooker" | "leftovers" | "make_ahead" | "quick" | "skip";
+
+export type BusyOption = {
+  id: string;
+  kind: BusyKind;
+  recipe_id: string | null;
+  meal_name: string | null;
+  minutes: number | null;
+  start: string | null;
+  when_date?: string | null;
+  finish_start?: string;
+};
+
+export type PlanEvent = {
+  role: string;
+  title?: string | null;
+  meal_name: string;
+  recipe_id?: string | null;
+  date?: string;
+  serves_date?: string | null;
+  start: string;
+  end: string;
+  event_type: "cooking" | "prep";
+  batch?: "double" | null;
+};
+
+export type PlanMealLike = {
+  date: string;
+  day?: string;
+  status: string;
+  recipe_id?: string;
+  meal_name?: string;
+  start?: string;
+  end?: string;
+  events?: PlanEvent[];
+  plan_mode?: BusyKind;
+  busy_options?: BusyOption[];
+  busy_selected?: string;
+  busy_note?: string;
+  batch?: "double";
+  leftovers_for?: string;
+  leftovers_of?: string;
+};
+
+export const BUSY_ICONS: Record<BusyKind, string> = {
+  slow_cooker: "🍲",
+  pressure_cooker: "⚡",
+  leftovers: "♻️",
+  make_ahead: "📅",
+  quick: "⏱️",
+  skip: "🚫",
+};
+
+export const BUSY_LABELS: Record<BusyKind, string> = {
+  slow_cooker: "Slow cooker",
+  pressure_cooker: "Pressure cooker",
+  leftovers: "Leftovers",
+  make_ahead: "Make ahead",
+  quick: "Quick meal",
+  skip: "Skip",
+};
+
+/** "2030-03-05" -> "Tuesday" (local, no time zone surprises). */
+export function weekdayName(date: string): string {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("en-US", { weekday: "long" });
+}
+
+/** The chat command a choice sends; the server handles it exactly like the typed phrase. */
+export function busyIntent(kind: BusyKind, date: string): string {
+  const day = weekdayName(date);
+  switch (kind) {
+    case "leftovers": return `make ${day} leftovers`;
+    case "slow_cooker": return `slow cooker for ${day}`;
+    case "pressure_cooker": return `instant pot for ${day}`;
+    case "make_ahead": return `make-ahead for ${day}`;
+    case "quick": return `quick meal for ${day}`;
+    case "skip": return `skip ${day}`;
+  }
+}
+
+function clock(value: string, timezone: string): string {
+  return new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: timezone }).format(new Date(value));
+}
+
+export function optionTitle(option: BusyOption): string {
+  if (option.kind === "skip") return "Skip: no meal planned";
+  if (option.kind === "leftovers") return `Leftovers of ${option.meal_name ?? "the day before"}`;
+  return option.meal_name ?? BUSY_LABELS[option.kind];
+}
+
+/** When the hands-on time happens, e.g. "Prep 20 min · 9:30 AM". */
+export function optionWhen(option: BusyOption, timezone: string): string {
+  if (option.kind === "skip" || !option.start) return option.kind === "skip" ? "Eating out or other plans" : "";
+  const at = clock(option.start, timezone);
+  const minutes = option.minutes != null ? `${option.minutes} min` : "";
+  const before = option.when_date ? weekdayName(option.when_date) : "";
+  switch (option.kind) {
+    case "slow_cooker":
+    case "pressure_cooker": return `Prep ${minutes} · ${at}`;
+    case "quick": return `Cook ${minutes} · ${at}`;
+    case "leftovers": return `Double batch ${before ? `on ${before}` : "the day before"} · ${at}`;
+    case "make_ahead":
+      return `Prep ${minutes} ${before ? `${before} ` : ""}· ${at}${option.finish_start ? `, then reheat ${clock(option.finish_start, timezone)}` : ""}`;
+  }
+}
+
+/** The calendar events approving this meal creates (nothing for skip or leftovers: the double batch is the earlier day's event). */
+export function eventsFor(meal: PlanMealLike): PlanEvent[] {
+  if (meal.events && meal.events.length > 0) return meal.events;
+  if (meal.status === "proposed" && meal.meal_name && meal.start && meal.end) {
+    return [{ role: "cook", title: null, meal_name: meal.meal_name, recipe_id: meal.recipe_id ?? null, start: meal.start, end: meal.end, event_type: "cooking" }];
+  }
+  return [];
+}
+
+/** Has something to put on the calendar. */
+export function isPostable(meal: PlanMealLike): boolean {
+  return (meal.status === "proposed" || meal.status === "busy_day") && eventsFor(meal).length > 0;
+}
+
+/** Counts as a planned meal (leftovers do; skip and unfilled days don't). */
+export function isPlanned(meal: PlanMealLike): boolean {
+  return meal.status === "proposed" || (meal.status === "busy_day" && !!meal.plan_mode && meal.plan_mode !== "skip");
+}
+
+export function eventKey(event: PlanEvent): string {
+  return `${event.event_type}|${event.start}|${event.title ?? event.meal_name}`;
+}
+
+/** The POST body for one event (the fields the confirm endpoint accepts). */
+export function eventRequest(event: PlanEvent, extra: { description: string; buffer_minutes: number }): Record<string, unknown> {
+  return {
+    meal_name: event.meal_name, start: event.start, end: event.end, ...extra, confirmed: true,
+    ...(event.recipe_id ? { recipe_id: event.recipe_id } : {}),
+    ...(event.title ? { title: event.title } : {}),
+    ...(event.event_type !== "cooking" ? { event_type: event.event_type } : {}),
+    ...(event.serves_date && (event.event_type === "prep" || event.role === "finish") ? { serves_date: event.serves_date } : {}),
+    ...(event.batch ? { batch: event.batch } : {}),
+  };
+}
+
+/** The plan as it travels with each chat message: without the budget summary (the server recomputes it),
+ *  which would otherwise push the history past its per-message limit. */
+export function forChat<T extends object>(plan: T): Omit<T, "budget"> {
+  const { budget: _budget, ...rest } = plan as T & { budget?: unknown };
+  return rest;
+}

@@ -15,7 +15,7 @@ import "./budget.css";
 type Settings = { amount: number | null; period: "weekly" | "monthly" };
 type WeekEvent = {
   date: string; meal_name: string; recipe_id: string | null; matched_by: "event" | "title" | null;
-  cost: number | null; marginal_cost: number | null; on_sale: boolean;
+  cost: number | null; marginal_cost: number | null; on_sale: boolean; batch?: "double" | null;
 };
 type Week = { week_start: string; week_end: string; calendar_connected: boolean; events: WeekEvent[]; budget: PlanBudget; time_saved: TimeSavedStat | null };
 
@@ -187,6 +187,7 @@ export function BudgetPage() {
                       <span className="budget-meal-date">{dayLabel(event.date)}</span>
                       {event.meal_name}
                       {event.on_sale ? <span className="budget-badge sale">On sale</span> : null}
+                      {event.batch === "double" ? <span className="budget-sub">Double batch: covers a second dinner</span> : null}
                       {event.matched_by === "title" ? <span className="budget-sub">Matched to your recipe by name</span> : null}
                       {!event.recipe_id ? <span className="budget-sub">Not matched to a recipe, so it isn't priced</span> : null}
                     </span>
@@ -207,6 +208,7 @@ export function BudgetPage() {
                   <span>
                     {line.name}
                     {line.on_sale ? <span className="budget-badge sale">Sale</span> : null}
+                    {line.multiplier && line.multiplier > 1 ? <span className="budget-badge added" title="A double batch buys a second package">×{line.multiplier}</span> : null}
                     <span className="budget-sub">{[line.product, line.size].filter(Boolean).join(" · ")}{line.meals.length ? ` — for ${line.meals.join(", ")}` : ""}</span>
                   </span>
                   <span className="budget-price">

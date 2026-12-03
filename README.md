@@ -82,6 +82,24 @@ After you approve a plan, its card says "Thyme planned your week in X min (about
 
 So a priced 5-dinner plan approved after 4 minutes is about 5 × 10 + 15 + 5 − 4 = 66 minutes saved. These are round-number guesses, not measurements; change the constants if your own experience differs.
 
+## Busy days
+
+When no normal meal fits a day (no free time, or too little), the planner offers ways to still eat well instead of skipping it. Only options that really fit your calendar are shown, the best one is pre-selected (style preference, your ratings, budget cost, variety) and the card shows the rest as choices with when the hands-on time happens.
+
+| Choice | What it needs | Calendar |
+| --- | --- | --- |
+| **Slow cooker / pressure cooker** | a free window of at least the recipe's hands-on minutes that morning or earlier, early enough that it's done by your usual dinner time | `Prep <meal> (N min)` |
+| **Leftovers** | the previous day has a planned meal and a window for a 25% longer double batch | `Cook <meal> (double batch)` on the earlier day; nothing on the busy day |
+| **Make ahead** | a prep window the day before, plus a reheat/bake window before dinner when the recipe still needs cooking | `Prep <meal> (N min)` the day before, `Reheat or bake <meal> (N min)` on the day |
+| **Quick** | a gap of at least 15 minutes in the hour before dinner | `Cook: <meal>` |
+| **Skip** | always | nothing |
+
+Switch in chat: "make Tuesday leftovers", "slow cooker for Friday" (ask again for the next recipe), "instant pot for Monday", "make-ahead for Thursday", "quick meal for Wednesday", "skip Friday". Prep steps are calendar events of a separate type: they never count as the day's meal, and Budget counts a busy-day dinner once.
+
+**Recipe planning info.** Each recipe can have `prep_styles` (slow cooker, pressure cooker, make ahead, quick, freezer) and `hands_on_minutes`. They are derived from the title, tags, times and instructions (all the keywords and defaults are in `backend/app/modules/recipes/prep_style.py`), suggested by the existing AI metadata call (validated; no extra call), filled in when the Thyme library seeds, and editable on your own recipes in the recipe editor ("Busy-day planning"). Recipes without stored values are derived on the fly.
+
+**Budget.** A double batch buys a second package of the **bulk** ingredients only (meat and other proteins, fresh produce, dairy, canned goods, pasta/rice/grains, bread and tortillas), shown as ×2 on the grocery list. Spices, dried herbs, seasoning packets, oils, vinegars, condiments and sauces, baking staples and other pantry staples are never doubled (`NON_DOUBLED_CATEGORIES` in `backend/app/modules/budget/planning.py`).
+
 ## LLM / BYOK
 
 | Mode | Who pays | Setup |

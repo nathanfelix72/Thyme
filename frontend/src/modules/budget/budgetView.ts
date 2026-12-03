@@ -10,6 +10,8 @@ export type GroceryLine = {
   regular_price: number | null;
   on_sale: boolean;
   meals: string[];
+  /** 2 when a double batch buys a second package (shown as ×2); the price is already for all of them. */
+  multiplier?: number;
 };
 
 export type BudgetMeal = {
