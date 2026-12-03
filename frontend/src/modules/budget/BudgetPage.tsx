@@ -3,11 +3,10 @@ import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../auth/AuthContext";
 import { apiFetch } from "../../lib/api";
 import { AuthGate } from "../rag/AuthGate";
-import { BudgetMeter } from "./BudgetMeter";
-import { MonthTimeSaved, TimeSavedNote } from "./TimeSavedNote";
+import { BudgetHero, BudgetTiles } from "./BudgetHero";
 import { localMonth } from "./timeSaved";
 import type { MonthTotals, TimeSavedStat } from "./timeSaved";
-import { money } from "./budgetView";
+import { heroSummary, money, plannedLine, salesSaved } from "./budgetView";
 import type { BudgetPeriod, PlanBudget } from "./budgetView";
 import { BudgetHeader } from "./BudgetHeader";
 import type { BudgetSettings as Settings } from "./BudgetHeader";
@@ -15,7 +14,7 @@ import "./budget.css";
 
 type WeekEvent = {
   date: string; meal_name: string; recipe_id: string | null; matched_by: "event" | "title" | null;
-  cost: number | null; marginal_cost: number | null; on_sale: boolean; batch?: "double" | null;
+  cost: number | null; marginal_cost: number | null; on_sale: boolean; batch?: "double" | null; extra?: "lunch" | "dinner";
 };
 type Spent = {
   week_start: string; spent: number; in_cart: number; in_cart_items: number; budget: number | null; left: number | null;
@@ -54,6 +53,15 @@ export function BudgetPage() {
   const [month, setMonth] = useState<MonthTotals | null>(null);
   const [spentData, setSpent] = useState<Spent | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const [people, setPeople] = useState<number | null>(null);
+  useEffect(() => {
+    if (!ready || !signedIn) return;
+    apiFetch("/api/settings")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => setPeople(data?.default_servings ?? null))
+      .catch(() => undefined);
+  }, [ready, signedIn]);
 
   const loadSettings = useCallback(async () => {
     const res = await apiFetch("/api/budget/settings");
@@ -117,12 +125,15 @@ export function BudgetPage() {
   }
 
   const thisWeek = isoDate(sundayOf(new Date()));
-  const budget = week?.budget;
   // Until the shown week's numbers arrive, show nothing rather than the last week's.
+  const shown = week?.week_start === weekStart ? week : null;
   const spent = spentData?.week_start === weekStart ? spentData : null;
-  const committed = spent ? spent.spent + spent.in_cart : 0;
-  const spentState = !spent?.budget ? "none" : committed > spent.budget ? "red" : committed > spent.budget * 0.9 ? "amber" : "green";
-  const percent = (value: number) => (spent?.budget ? Math.min(100, (value / spent.budget) * 100) : 0);
+  const budget = shown?.budget ?? null;
+  const planned = budget?.status === "ok" ? budget.estimated_total : null;
+  const weekly = spent?.budget ?? budget?.budget ?? null;
+  const hero = shown && spent ? heroSummary({ budget: weekly, planned, spent: spent.spent, inCart: spent.in_cart }) : null;
+  const lunches = shown?.events.filter((e) => e.extra === "lunch").length ?? 0;
+  const dinners = (shown?.events.length ?? 0) - lunches;
 
   return (
     <AuthGate eyebrow="Budget" title="This week">
@@ -131,13 +142,15 @@ export function BudgetPage() {
           onThisWeek={() => setWeekStart(thisWeek)} settings={settings} onSave={saveBudget} />
         {error ? <p className="assist-error" role="alert">{error}</p> : null}
 
-        <div className="budget-card">
-          {budget ? <BudgetMeter budget={budget} /> : null}
-          <TimeSavedNote approved={Boolean(week?.time_saved)} stat={week?.time_saved} />
-          {week && !week.calendar_connected ? (
-            <p className="budget-unpriced">{budget?.message} <Link to="/plan">Open Plan</Link></p>
-          ) : null}
-        </div>
+        {hero && shown ? (
+          <>
+            <BudgetHero hero={hero} budget={budget} calendarConnected={shown.calendar_connected} />
+            <BudgetTiles planned={planned} plannedNote={plannedLine(dinners, lunches, people)} sales={budget?.status === "ok" ? salesSaved(budget.grocery) : null}
+              weekSaved={shown.time_saved} month={month} />
+          </>
+        ) : (
+          <p className="budget-muted" role="status">Loading…</p>
+        )}
 
         <div className="budget-card">
           <div className="budget-head-row">
@@ -146,38 +159,6 @@ export function BudgetPage() {
           </div>
           {spent ? (
             <>
-              <div className="budget-meter">
-                <p className={`budget-meter-headline state-${spentState}`}>
-                  {money(spent.spent)} spent
-                  {spent.in_cart > 0 ? ` + ${money(spent.in_cart)} in cart` : ""}
-                  {spent.budget != null && spent.left != null
-                    ? spent.left >= 0
-                      ? ` · ${money(spent.left)} left of ${money(spent.budget)}`
-                      : ` · ${money(-spent.left)} over your ${money(spent.budget)} budget`
-                    : ""}
-                </p>
-                {spent.budget ? (
-                  <div
-                    className={`budget-meter-bar state-${spentState}`}
-                    role="meter"
-                    aria-valuemin={0}
-                    aria-valuemax={spent.budget}
-                    aria-valuenow={Math.min(committed, spent.budget)}
-                    aria-label="Spent and in your cart this week, against budget"
-                  >
-                    <span style={{ width: `${percent(spent.spent)}%` }} />
-                    {spent.in_cart > 0 ? (
-                      <span className="budget-meter-pending" style={{ width: `${percent(committed) - percent(spent.spent)}%` }} />
-                    ) : null}
-                  </div>
-                ) : null}
-                <p className="budget-meter-note">
-                  From carts you marked as ordered, using the total you paid.
-                  {spent.in_cart > 0
-                    ? ` The lighter part is the estimate for the ${spent.in_cart_items} item${spent.in_cart_items === 1 ? "" : "s"} in your cart, until you mark it ordered or clear it.`
-                    : ""}
-                </p>
-              </div>
               {spent.orders.length === 0 ? (
                 <p className="budget-unpriced">
                   No orders this week. After you check out on Kroger, <Link to="/cart">mark your cart as ordered</Link>.
@@ -274,10 +255,6 @@ export function BudgetPage() {
           </div>
         ) : null}
 
-        <div className="budget-card">
-          <h2>Time saved</h2>
-          <MonthTimeSaved totals={month} />
-        </div>
 
         <p className="budget-later">Bank syncing is coming later.</p>
       </section>

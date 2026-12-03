@@ -1,9 +1,9 @@
-import { assumptionLines, monthLine, showTimeSaved, timeSavedLine } from "./timeSaved";
-import type { Assumption, MonthTotals, TimeSavedStat } from "./timeSaved";
+import { assumptionLines, showTimeSaved, timeSavedLine } from "./timeSaved";
+import type { Assumption, TimeSavedStat } from "./timeSaved";
 import "./budget.css";
 
 /** "How is this estimated?" — a tooltip (hover or keyboard focus) listing the baseline assumptions. */
-function HowEstimated({ assumptions }: { assumptions: Assumption[] }) {
+export function HowEstimated({ assumptions }: { assumptions: Assumption[] }) {
   return (
     <span className="time-saved-tip" tabIndex={0}>
       How is this estimated?
@@ -22,17 +22,6 @@ export function TimeSavedNote({ approved, stat }: { approved: boolean; stat: Tim
   return (
     <div className="time-saved-note">
       {timeSavedLine(stat)} <HowEstimated assumptions={stat.assumptions} />
-    </div>
-  );
-}
-
-/** "Time saved this month: about N min across M plans" for the Budget page. */
-export function MonthTimeSaved({ totals }: { totals: MonthTotals | null | undefined }) {
-  const line = monthLine(totals);
-  if (!totals) return null;
-  return (
-    <div className="time-saved-note">
-      {line ?? "Time saved this month: no plans approved yet"} <HowEstimated assumptions={totals.assumptions} />
     </div>
   );
 }

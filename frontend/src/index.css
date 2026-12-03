@@ -7,6 +7,17 @@
   --leaf: #3f6b45;
   --leaf-deep: #2a4a30;
   --citrus: #c6d96a;
+  --success: #25562b;
+  --success-bg: #dcebd3;
+  --warning: #754a00;
+  --warning-bg: #fbedbe;
+  --danger: #9b2a1f;
+  --danger-bg: #f8dbd5;
+  /* The budget bar: spent, in cart, the stripe under citrus, and the empty track. */
+  --bar-spent: #2a4a30;
+  --bar-cart: #6c9a6c;
+  --bar-stripe: #a8bb48;
+  --bar-track: #e3e9de;
   --wash-a: #dfead8;
   --wash-b: #b7cfc0;
   --wash-c: #e8f0e2;
@@ -37,6 +48,16 @@
   --leaf: #7faf7f;
   --leaf-deep: #a5c89a;
   --citrus: #c6d96a;
+  --success: #bfe0b4;
+  --success-bg: #22381f;
+  --warning: #f2c966;
+  --warning-bg: #3d3212;
+  --danger: #f6ada2;
+  --danger-bg: #48201a;
+  --bar-spent: #b9dcae;
+  --bar-cart: #5f8f62;
+  --bar-stripe: #7f8f34;
+  --bar-track: #2b362c;
   --wash-a: #1a241c;
   --wash-b: #243028;
   --wash-c: #1e2a22;
