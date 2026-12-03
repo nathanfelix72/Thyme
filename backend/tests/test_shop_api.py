@@ -37,6 +37,12 @@ class Model:
     def __init__(self):
         self.prompts = []
 
+    def bind_tools(self, tools):
+        # The need node gets no need back, so the agent runs as before.
+        if tools == [agent.state_need]:
+            return type("NoNeed", (), {"invoke": lambda _s, _m: AIMessage("")})()
+        return self
+
     def invoke(self, messages):
         self.prompts.append(messages)
         text = " ".join(str(m.content) for m in messages[1:])

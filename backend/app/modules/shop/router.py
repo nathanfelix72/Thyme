@@ -54,10 +54,10 @@ def sale_matches(user_id: str = Depends(get_current_user_id)) -> SaleMatches:
         result.products, result.products_loading = sale_products.products_for(
             ad.store.location_id, ad, result.matches
         )
-        result.recipes = sale_match.rank_by_savings(
-            result.recipes,
-            sale_products.deal_savings(result.matches, result.products),
+        lines, savings = sale_products.price_lines(
+            ad.store.location_id, ad, result.recipes
         )
+        result.recipes = sale_match.rank_by_savings(lines, savings)
     return result
 
 
@@ -158,15 +158,22 @@ def _plan_savings(
         return None, {}, ""
     if ad.store is None:
         return {}, {}, ""
-    products, loading = sale_products.products_for(ad.store.location_id, ad, result.matches)
+    _products, loading = sale_products.products_for(ad.store.location_id, ad, result.matches)
     if loading:
         return None, {}, ""
-    ranked = sale_match.rank_by_savings(
-        result.recipes, sale_products.deal_savings(result.matches, products)
-    )
+    lines, savings = sale_products.price_lines(ad.store.location_id, ad, result.recipes)
+    ranked = sale_match.rank_by_savings(lines, savings)
     names = {i.id: " ".join(x for x in (i.brand, i.name) if x).strip() for i in ad.items}
+
+    def named(line) -> str:
+        item = next((i for i in ad.items if i.id == line.item_ids[0]), None)
+        # The line's own product when the tile names another brand's first.
+        if item is not None and line.deal_name and line.deal_name != item.name:
+            return line.deal_name
+        return names.get(line.item_ids[0], "")
+
     items = {
-        r.recipe_id: [(line.ingredient, names.get(line.item_ids[0], ""), line.savings)
+        r.recipe_id: [(line.ingredient, named(line), line.savings)
                       for line in r.on_sale if line.item_ids]
         for r in ranked
     }

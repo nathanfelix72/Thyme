@@ -438,6 +438,12 @@ class Scripted:
     def __init__(self, *replies):
         self.replies, self.prompts = list(replies), []
 
+    def bind_tools(self, tools):
+        # The need node gets no need back, so the agent runs as before.
+        if tools == [shop.state_need]:
+            return type("NoNeed", (), {"invoke": lambda _s, _m: AIMessage("")})()
+        return self
+
     def invoke(self, messages):
         self.prompts.append(messages)
         return self.replies.pop(0)

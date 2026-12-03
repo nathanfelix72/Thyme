@@ -185,9 +185,15 @@ export function WeeklyAd() {
       {[...bundles.entries()].map(([finePrint, members]) => {
         const offer = offerOf.get(members[0].id);
         return (
-          <section className="ad-bundle" key={finePrint}>
-            <header className="ad-bundle__header">
-              <h2>{offer ? offerTitle(offer) : bundleTitle(finePrint)}</h2>
+          <details className="ad-bundle" key={finePrint} open>
+            <summary className="ad-bundle__header">
+              <h2>
+                {offer ? offerTitle(offer) : bundleTitle(finePrint)}
+                <span className="ad-bundle__count">
+                  {" "}
+                  · {members.length} {members.length === 1 ? "deal" : "deals"}
+                </span>
+              </h2>
               <p>
                 {offer
                   ? `${includesText(finePrint) ?? offer.applies_to}. Mix and match; the discount comes off at checkout when you buy them in one transaction.`
@@ -195,13 +201,13 @@ export function WeeklyAd() {
                     ? "Extra discount at checkout when you buy these together. Reading the amount from the printed ad…"
                     : "Extra discount at checkout when you buy these together in one transaction. The printed ad shows the amount."}
               </p>
-            </header>
+            </summary>
             <div className="ad-grid">{members.map(card)}</div>
             <details className="ad-card__fine">
               <summary>Fine print</summary>
               <p>{finePrint}</p>
             </details>
-          </section>
+          </details>
         );
       })}
 
