@@ -9,7 +9,11 @@ export const MEALS: Meal[] = ["breakfast", "lunch", "dinner"];
 
 export type DayLabel = "open" | "some" | "busy" | "eating_out" | "unknown" | "past";
 
-export type WeekDay = { date: string; label: DayLabel; free_minutes: number | null; longest_minutes?: number | null };
+export type WeekDay = {
+  date: string; label: DayLabel; free_minutes: number | null; longest_minutes?: number | null;
+  /** The Thyme dinner already on the calendar that night. */
+  dinner?: string | null;
+};
 
 export type WeekOverview = {
   calendar_connected: boolean;
@@ -459,15 +463,19 @@ export function whyBullets(plan: MealPlan): string[] {
   return [...new Set(out)].slice(0, 4);
 }
 
-/** date -> the meal shown on the week strip; solid once it's on the calendar. */
-export function stripMeals(plan: MealPlan | null, added: Set<string>): Map<string, { title: string; solid: boolean }> {
+/** date -> the meal shown on the week strip: dashed while a draft, solid once it's on the calendar. */
+export function stripMeals(plan: MealPlan | null, added: Set<string>, days: WeekDay[] = []): Map<string, { title: string; solid: boolean }> {
   const map = new Map<string, { title: string; solid: boolean }>();
-  if (!plan) return map;
+  const confirm = () => {
+    for (const d of days) if (d.dinner) map.set(d.date, { title: d.dinner, solid: true });
+    return map;
+  };
+  if (!plan) return confirm();
   for (const row of buildRows(plan)) {
     if (row.kind === "scheduled") map.set(row.date, { title: row.title, solid: true });
     else if (row.kind !== "empty" && isPlanned(row.meal)) map.set(row.date, { title: row.title, solid: added.has(row.date) });
   }
-  return map;
+  return confirm();
 }
 
 // ---------------------------------------------------------------------------------------- failures

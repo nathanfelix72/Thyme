@@ -74,3 +74,13 @@ def test_the_prompt_boxes_defaults_come_from_saved_settings(client, cal):
 
 def test_a_bad_time_zone_is_refused(client):
     assert client.get(f"/api/plan/week?start={SUN.isoformat()}&timezone_name=Mars/Base").status_code == 400
+
+
+def test_dinners_already_on_the_calendar_are_listed_by_the_night_they_serve(client, cal, monkeypatch):
+    def events(token, *, start, end, include_prep=False):
+        return [{"meal_name": "Tacos", "start": f"{day_of(2).isoformat()}T17:30:00-07:00", "serves_date": None},
+                {"meal_name": "Chili", "start": f"{day_of(3).isoformat()}T12:00:00-07:00", "serves_date": day_of(4).isoformat()}]
+
+    monkeypatch.setattr(google_client, "list_thyme_cooking_events", events)
+    days = {d["date"]: d["dinner"] for d in week(client)["days"]}
+    assert days[day_of(2).isoformat()] == "Tacos" and days[day_of(4).isoformat()] == "Chili" and days[day_of(3).isoformat()] is None

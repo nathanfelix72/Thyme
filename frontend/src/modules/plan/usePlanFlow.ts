@@ -1,6 +1,7 @@
 // The Plan page's flow: prompt (or Customize) -> the conversational planner (/api/calendar/chat) -> changes sent
 // back with the conversation -> "Add to calendar" (cooking and prep events, pantry leftovers, time saved).
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useAuth } from "../../auth/AuthContext";
 import { apiFetch } from "../../lib/api";
 import { overBudgetNotice } from "../budget/budgetView";
 import { localDate } from "../budget/timeSaved";
@@ -8,25 +9,47 @@ import type { TimeSavedStat } from "../budget/timeSaved";
 import { eventKey, eventRequest, eventsFor, isPlanned, isPostable, leftoverActions } from "../calendar/busyDays";
 import { getWeek, listRecipes, sendChat, warmUp } from "./planApi";
 import type { PlanRecipe } from "./planApi";
+import { draftKey, draftWeeks, parseDraft, writeDraft } from "./planDraft.ts";
+import type { Draft, Run } from "./planDraft.ts";
 import {
   addDays, addedLine, cellsFromPrompt, chatHistory, customSettings, defaultAims, defaultCells, dinnerDates, firstReminder, isoDate, joinNames,
-  parsePrompt, passedNights, planFrom, replyNote, stripMeals, sundayOf, swapMessage, unpickedCount, wantsNextWeek, PLAIN_REQUEST,
+  parseDate, parsePrompt, passedNights, planFrom, replyNote, stripMeals, sundayOf, swapMessage, unpickedCount, wantsNextWeek, PLAIN_REQUEST,
 } from "./planView.ts";
-import type { AimId, Cell, ChatTurn, MealPlan, PlanSettings, PlannedMeal, WeekOverview } from "./planView.ts";
+import type { AimId, Cell, MealPlan, PlanSettings, PlannedMeal, WeekOverview } from "./planView.ts";
 
-export type Run = {
-  /** The words shown in the person's bubble. */
-  said: string;
-  /** null until the first plan arrives. */
-  plan: MealPlan | null;
-  turns: ChatTurn[];
-  settings: PlanSettings;
-  /** Thyme's words about the last change. */
-  note: string | null;
-  startedAt: number;
-};
+export type { Run };
 
 export type Added = { line: string; stat: TimeSavedStat | null };
+
+// What's being worked on, outside the component: a request still running when you leave the page keeps going,
+// saves its answer to the draft, and shows as running if you come back before it finishes.
+const working = new Map<string, "planning" | "adding">();
+const CHANGED = "thyme:plan-draft";
+
+function subscribe(onChange: () => void): () => void {
+  window.addEventListener(CHANGED, onChange);
+  window.addEventListener("storage", onChange);
+  return () => {
+    window.removeEventListener(CHANGED, onChange);
+    window.removeEventListener("storage", onChange);
+  };
+}
+
+function setWorking(key: string, what: "planning" | "adding" | null) {
+  if (what) working.set(key, what);
+  else working.delete(key);
+  window.dispatchEvent(new Event(CHANGED));
+}
+
+function saveDraft(key: string, draft: Draft | null) {
+  writeDraft(window.localStorage, key, draft);
+  window.dispatchEvent(new Event(CHANGED));
+}
+
+const readDraft = (key: string): Draft | null => parseDraft(window.localStorage.getItem(key), isoDate(new Date()));
+
+/** Plans whose pantry leftovers have been settled, so it happens once. */
+const settledPlans = new Set<string>();
 
 export function usePlanFlow(weekStart: Date, showWeek: (start: Date) => void) {
   const timezone = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone, []);
@@ -41,19 +64,29 @@ export function usePlanFlow(weekStart: Date, showWeek: (start: Date) => void) {
   const [maxMinutes, setMaxMinutes] = useState("");
   const [leftovers, setLeftovers] = useState(true);
   const [aims, setAims] = useState<AimId[] | null>(null);
-  const [run, setRun] = useState<Run | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
-  const [planning, setPlanning] = useState(false);
-  const [adding, setAdding] = useState(false);
-  /** Dates whose events were created. Once adding starts the draft is locked: a lost reply may still mean an event exists. */
-  const [scheduled, setScheduled] = useState<Set<string>>(new Set());
-  const [locked, setLocked] = useState(false);
-  const [added, setAdded] = useState<Added | null>(null);
+  /** The plan just added, still on screen (its draft is gone: the calendar has it now). */
+  const [done, setDone] = useState<{ week: string; draft: Draft; added: Added } | null>(null);
   const [overGuard, setOverGuard] = useState(false);
-  const planId = useRef(crypto.randomUUID());
-  const posted = useRef<Set<string>>(new Set());
-  const settled = useRef(false);
-  const sending = useRef(false);
+  const [refresh, setRefresh] = useState(0);
+
+  const { userId } = useAuth();
+  const user = userId ?? "local";
+  const key = draftKey(user, start);
+  const raw = useSyncExternalStore(subscribe, () => window.localStorage.getItem(key));
+  const activity = useSyncExternalStore(subscribe, () => working.get(key) ?? "");
+  const [today] = useState(() => isoDate(new Date()));
+  const saved = useMemo(() => parseDraft(raw, today), [raw, today]);
+  // A first plan that never arrived (the app was reloaded meanwhile) isn't worth showing.
+  const draft = saved && (saved.run.plan || activity === "planning") ? saved : null;
+  const finished = done && done.week === start && !draft ? done : null;
+  const shown = draft ?? finished?.draft ?? null;
+  const run = shown?.run ?? null;
+  const scheduled = useMemo(() => new Set(shown?.scheduled ?? []), [shown]);
+  const locked = shown?.locked ?? false;
+  const added = finished?.added ?? null;
+  const planning = activity === "planning";
+  const adding = activity === "adding";
 
   // The week strip: each evening's free time and the saved defaults.
   useEffect(() => {
@@ -64,14 +97,23 @@ export function usePlanFlow(weekStart: Date, showWeek: (start: Date) => void) {
     return () => {
       live = false;
     };
-  }, [start, timezone]);
+  }, [start, timezone, refresh]);
   useEffect(() => {
     void listRecipes().then(setRecipes);
     warmUp();
   }, []);
 
+  // Coming back to the page: if the plan in progress is for another week, show that week.
+  const lookedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!userId || lookedFor.current === userId) return;
+    lookedFor.current = userId;
+    const weeks = draftWeeks(window.localStorage, userId, isoDate(new Date()), (k) => working.has(k));
+    if (weeks.length && !weeks.includes(start)) showWeek(parseDate(weeks[0]));
+  }, [userId, start, showWeek]);
+
   const week = loaded?.week ?? null;
-  const days = loaded?.start === start ? loaded.week.days : [];
+  const days = useMemo(() => (loaded?.start === start ? loaded.week.days : []), [loaded, start]);
   const weeklyBudget = week?.defaults.weekly_budget ?? null;
   const calendarOn = week?.calendar_connected ?? false;
   // What's shown in Customize: the person's edits, else the calendar-based defaults.
@@ -84,20 +126,15 @@ export function usePlanFlow(weekStart: Date, showWeek: (start: Date) => void) {
 
   function reset() {
     setFailure(null);
-    setScheduled(new Set());
-    setLocked(false);
-    setAdded(null);
+    setDone(null);
     setOverGuard(false);
-    posted.current = new Set();
-    settled.current = false;
-    planId.current = crypto.randomUUID();
   }
 
   /** Plan my week. */
   async function plan() {
-    if (sending.current || !days.length) return;
-    sending.current = true;
-    setPlanning(true);
+    if (working.has(key) || !days.length) return;
+    let busyKey = key;
+    setWorking(busyKey, "planning");
     reset();
     const startedAt = Date.now();
     try {
@@ -110,9 +147,10 @@ export function usePlanFlow(weekStart: Date, showWeek: (start: Date) => void) {
         const r = await getWeek(first, timezone);
         if (!r.ok) return setFailure(r.text);
         nights = r.body.days;
-        const d = new Date(weekStart);
-        d.setDate(d.getDate() + 7);
-        showWeek(d);
+        setWorking(busyKey, null);
+        busyKey = draftKey(user, first);
+        setWorking(busyKey, "planning");
+        showWeek(parseDate(first));
       }
       const chosen: PlanSettings | null = custom
         ? customSettings({ start: first, cells: shownCells, servings: shownServings, budget: shownBudget, maxMinutes, leftovers, aims: shownAims, recipeIds: titles })
@@ -128,45 +166,53 @@ export function usePlanFlow(weekStart: Date, showWeek: (start: Date) => void) {
         ?? { dates, ...(typed.servings ? { servings: typed.servings } : {}), ...(typed.budget ? { budget: typed.budget } : {}) };
       const message = prompt.trim() || PLAIN_REQUEST;
       const said = prompt.trim() || `Plan ${dates.length} dinner${dates.length === 1 ? "" : "s"}.`;
-      setRun({ said, plan: null, turns: [], settings, note: null, startedAt });
+      const fresh: Draft = {
+        run: { said, plan: null, turns: [], settings, note: null, startedAt },
+        planId: crypto.randomUUID(), scheduled: [], posted: [], locked: false,
+      };
+      saveDraft(busyKey, fresh);
       const r = await sendChat(message, timezone, [], settings);
       const found = r.ok ? planFrom(r.body) : null;
       if (!r.ok || !found) {
-        setRun(null);
+        saveDraft(busyKey, null);
         return setFailure(r.ok ? r.body.message : r.text);
       }
       const skipped = passed.length ? `${joinNames(passed)} ${passed.length === 1 ? "has" : "have"} passed, so I planned the rest.` : null;
-      setRun({
-        said, plan: found, settings, startedAt, note: [skipped, replyNote(r.body)].filter(Boolean).join(" ") || null,
-        turns: [{ role: "user", content: message }, { role: "assistant", content: r.body.message }],
+      saveDraft(busyKey, {
+        ...fresh,
+        run: {
+          ...fresh.run, plan: found, note: [skipped, replyNote(r.body)].filter(Boolean).join(" ") || null,
+          turns: [{ role: "user", content: message }, { role: "assistant", content: r.body.message }],
+        },
       });
     } finally {
-      sending.current = false;
-      setPlanning(false);
+      setWorking(busyKey, null);
     }
   }
 
   /** Send a change (Swap, Make it cheaper, a busy-night choice, "Change something") with the conversation so far. */
   async function revise(message: string): Promise<boolean> {
-    if (!run?.plan || sending.current || locked) return false;
-    sending.current = true;
-    setPlanning(true);
+    const current = readDraft(key);
+    if (!current?.run.plan || working.has(key) || current.locked) return false;
+    setWorking(key, "planning");
     setFailure(null);
     setOverGuard(false);
     try {
-      const r = await sendChat(message, timezone, chatHistory(run.turns, run.plan), run.settings);
+      const r = await sendChat(message, timezone, chatHistory(current.run.turns, current.run.plan), current.run.settings);
       if (!r.ok) {
         setFailure(r.text);
         return false;
       }
-      setRun({
-        ...run, plan: planFrom(r.body) ?? run.plan, note: replyNote(r.body),
-        turns: [...run.turns, { role: "user", content: message }, { role: "assistant", content: r.body.message }],
+      saveDraft(key, {
+        ...current,
+        run: {
+          ...current.run, plan: planFrom(r.body) ?? current.run.plan, note: replyNote(r.body),
+          turns: [...current.run.turns, { role: "user", content: message }, { role: "assistant", content: r.body.message }],
+        },
       });
       return true;
     } finally {
-      sending.current = false;
-      setPlanning(false);
+      setWorking(key, null);
     }
   }
 
@@ -175,14 +221,14 @@ export function usePlanFlow(weekStart: Date, showWeek: (start: Date) => void) {
 
   function startOver() {
     reset();
-    setRun(null);
+    saveDraft(key, null);
     setPrompt("");
   }
 
   /** The plan is on the calendar: leftovers nights use up their pantry item; recipes that make extra add leftovers. */
-  async function settleLeftovers(current: MealPlan) {
-    if (settled.current) return;
-    settled.current = true;
+  async function settleLeftovers(current: MealPlan, planId: string) {
+    if (settledPlans.has(planId)) return;
+    settledPlans.add(planId);
     const { use, expect } = leftoverActions(current);
     try {
       for (const id of use) await apiFetch(`/api/pantry/leftovers/${encodeURIComponent(id)}/use`, { method: "POST", body: JSON.stringify({}) });
@@ -192,14 +238,15 @@ export function usePlanFlow(weekStart: Date, showWeek: (start: Date) => void) {
     }
   }
 
-  async function logSession(current: MealPlan, startedAt: number): Promise<TimeSavedStat | null> {
+  async function logSession(current: MealPlan, planId: string, startedAt: number): Promise<TimeSavedStat | null> {
     try {
       const res = await apiFetch("/api/budget/planning-sessions", {
         method: "POST",
         body: JSON.stringify({
-          client_id: planId.current,
+          client_id: planId,
           meals_planned: Math.max(1, current.meals.filter(isPlanned).length),
-          seconds_taken: Math.max(0, (Date.now() - startedAt) / 1000),
+          // a draft can be picked up again days later; the log takes at most a day
+          seconds_taken: Math.min(86399, Math.max(0, (Date.now() - startedAt) / 1000)),
           first_meal_date: current.meals.filter(isPlanned).map((m) => m.date).sort()[0] ?? start,
           approved_on: localDate(),
           priced: current.budget?.status === "ok",
@@ -213,26 +260,29 @@ export function usePlanFlow(weekStart: Date, showWeek: (start: Date) => void) {
 
   /** Put the plan on the calendar. Over budget, ask first. A failed night can be retried without repeating events. */
   async function addToCalendar(skipGuard = false) {
-    const current = run?.plan;
-    if (!run || !current || adding || added || sending.current) return;
+    const held = readDraft(key);
+    const current = held?.run.plan;
+    if (!held || !current || working.has(key)) return;
     if (overBudgetNotice(current.budget) && !skipGuard) {
       setOverGuard(true);
       return;
     }
     setOverGuard(false);
-    setAdding(true);
-    setLocked(true);
     setFailure(null);
-    const done = new Set(scheduled);
+    setWorking(key, "adding");
+    const nights = new Set(held.scheduled);
+    const posted = new Set(held.posted);
+    const keep = () => saveDraft(key, { ...held, locked: true, scheduled: [...nights], posted: [...posted] });
+    keep();
     let problem: string | null = null;
     const pending = current.meals.filter(isPostable);
     try {
       for (const meal of pending) {
-        if (done.has(meal.date)) continue;
+        if (nights.has(meal.date)) continue;
         try {
           for (const event of eventsFor(meal)) {
-            const key = eventKey(event);
-            if (posted.current.has(key)) continue;
+            const id = eventKey(event);
+            if (posted.has(id)) continue;
             const res = await apiFetch(`/api/calendar/cooking-events?timezone_name=${encodeURIComponent(current.timezone)}`, {
               method: "POST",
               body: JSON.stringify(eventRequest(event, {
@@ -242,28 +292,32 @@ export function usePlanFlow(weekStart: Date, showWeek: (start: Date) => void) {
             });
             const data = await res.json().catch(() => null);
             if (!res.ok || !data?.success) throw new Error(typeof data?.detail === "string" ? data.detail : "Could not confirm scheduling. Check your calendar before retrying.");
-            posted.current.add(key);
+            posted.add(id);
+            keep();
           }
-          done.add(meal.date);
-          setScheduled(new Set(done));
+          nights.add(meal.date);
+          keep();
         } catch (err) {
           problem = err instanceof Error ? err.message : "Could not add everything to your calendar.";
         }
       }
+      if (problem) {
+        setFailure(`${nights.size} of ${pending.length} nights were added. ${problem}`);
+        return;
+      }
+      const stat = await logSession(current, held.planId, held.run.startedAt);
+      await settleLeftovers(current, held.planId);
+      const final: Draft = { ...held, locked: true, scheduled: [...nights], posted: [...posted] };
+      setDone({ week: start, draft: final, added: { line: addedLine(nights.size, firstReminder(pending.flatMap(eventsFor))), stat } });
+      saveDraft(key, null);
     } finally {
-      setAdding(false);
+      setWorking(key, null);
+      setRefresh((n) => n + 1); // the week strip reads the calendar again
     }
-    if (problem) {
-      setFailure(`${done.size} of ${pending.length} nights were added. ${problem}`);
-      return;
-    }
-    const stat = await logSession(current, run.startedAt);
-    await settleLeftovers(current);
-    setAdded({ line: addedLine(done.size, firstReminder(pending.flatMap(eventsFor))), stat });
   }
 
   /** Meals for the week strip: dashed while a draft, solid once on the calendar. */
-  const planned = useMemo(() => stripMeals(run?.plan ?? null, scheduled), [run, scheduled]);
+  const planned = useMemo(() => stripMeals(run?.plan ?? null, scheduled, days), [run, scheduled, days]);
 
   return {
     timezone, start, week, recipes, days,
