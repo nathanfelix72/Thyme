@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import type { FormEvent } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../auth/AuthContext";
 import { apiFetch } from "../../lib/api";
@@ -9,10 +8,11 @@ import { MonthTimeSaved, TimeSavedNote } from "./TimeSavedNote";
 import { localMonth } from "./timeSaved";
 import type { MonthTotals, TimeSavedStat } from "./timeSaved";
 import { money } from "./budgetView";
-import type { PlanBudget } from "./budgetView";
+import type { BudgetPeriod, PlanBudget } from "./budgetView";
+import { BudgetHeader } from "./BudgetHeader";
+import type { BudgetSettings as Settings } from "./BudgetHeader";
 import "./budget.css";
 
-type Settings = { amount: number | null; period: "weekly" | "monthly" };
 type WeekEvent = {
   date: string; meal_name: string; recipe_id: string | null; matched_by: "event" | "title" | null;
   cost: number | null; marginal_cost: number | null; on_sale: boolean; batch?: "double" | null;
@@ -22,8 +22,6 @@ type Spent = {
   orders: { id: string; ordered_on: string; item_count: number; estimated_total: number; actual_total: number }[];
 };
 type Week = { week_start: string; week_end: string; calendar_connected: boolean; events: WeekEvent[]; budget: PlanBudget; time_saved: TimeSavedStat | null };
-
-const WEEKS_PER_MONTH = 4.33;
 
 function isoDate(d: Date) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -56,10 +54,6 @@ export function BudgetPage() {
   const [month, setMonth] = useState<MonthTotals | null>(null);
   const [spentData, setSpent] = useState<Spent | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
-  const [amount, setAmount] = useState("");
-  const [period, setPeriod] = useState<"weekly" | "monthly">("weekly");
-  const [saving, setSaving] = useState(false);
 
   const loadSettings = useCallback(async () => {
     const res = await apiFetch("/api/budget/settings");
@@ -115,30 +109,13 @@ export function BudgetPage() {
     setWeekStart(isoDate(d));
   }
 
-  function startEditing() {
-    setAmount(settings?.amount != null ? String(settings.amount) : "");
-    setPeriod(settings?.period ?? "weekly");
-    setEditing(true);
+  async function saveBudget(amount: number, period: BudgetPeriod) {
+    const res = await apiFetch("/api/budget/settings", { method: "PUT", body: JSON.stringify({ amount, period }) });
+    if (!res.ok) throw new Error("Could not save your budget.");
+    setSettings((await res.json()) as Settings);
+    await Promise.all([loadWeek(weekStart), loadSpent(weekStart)]);
   }
 
-  async function saveBudget(event: FormEvent) {
-    event.preventDefault();
-    const value = Number(amount);
-    if (!Number.isFinite(value) || value < 0) { setError("Enter a budget of $0 or more."); return; }
-    setSaving(true); setError(null);
-    try {
-      const res = await apiFetch("/api/budget/settings", { method: "PUT", body: JSON.stringify({ amount: value, period }) });
-      if (!res.ok) throw new Error("Could not save your budget.");
-      setSettings((await res.json()) as Settings);
-      setEditing(false);
-      await Promise.all([loadWeek(weekStart), loadSpent(weekStart)]);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save your budget.");
-    } finally { setSaving(false); }
-  }
-
-  const weekly = settings?.amount ? (settings.period === "monthly" ? settings.amount / WEEKS_PER_MONTH : settings.amount) : null;
-  const label = week ? `${parseDate(week.week_start).toLocaleDateString([], { month: "short", day: "numeric" })} – ${parseDate(week.week_end).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })}` : "";
   const thisWeek = isoDate(sundayOf(new Date()));
   const budget = week?.budget;
   // Until the shown week's numbers arrive, show nothing rather than the last week's.
@@ -148,57 +125,13 @@ export function BudgetPage() {
   const percent = (value: number) => (spent?.budget ? Math.min(100, (value / spent.budget) * 100) : 0);
 
   return (
-    <AuthGate eyebrow="Budget" title="Your grocery budget">
+    <AuthGate eyebrow="Budget" title="This week">
       <section className="page-panel budget-page">
-        <div className="page-header-row">
-          <div>
-            <p className="eyebrow">Budget</p>
-            <h1>Your grocery budget</h1>
-            <p className="lede">See what this week's planned meals will cost at your Kroger store, what you've spent, and what's left in your grocery budget.</p>
-          </div>
-        </div>
+        <BudgetHeader weekStart={weekStart} today={isoDate(new Date())} thisWeek={thisWeek} onShift={shiftWeek}
+          onThisWeek={() => setWeekStart(thisWeek)} settings={settings} onSave={saveBudget} />
         {error ? <p className="assist-error" role="alert">{error}</p> : null}
 
         <div className="budget-card">
-          <div className="budget-head-row">
-            <div>
-              <h2>Your budget</h2>
-              {settings ? (
-                settings.amount ? (
-                  <p>
-                    <strong>{money(settings.amount)}</strong> {settings.period}
-                    {settings.period === "monthly" && weekly ? ` · about ${money(Math.round(weekly * 100) / 100)} a week` : ""}
-                  </p>
-                ) : <p className="budget-unpriced">No budget set yet.</p>
-              ) : null}
-            </div>
-            {!editing ? <button type="button" className="text-btn" onClick={startEditing}>{settings?.amount ? "Edit budget" : "Set a budget"}</button> : null}
-          </div>
-          {editing ? (
-            <form className="budget-edit-form" onSubmit={saveBudget}>
-              <label>Amount ($)<input type="number" min={0} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus /></label>
-              <label>Per
-                <select value={period} onChange={(e) => setPeriod(e.target.value as "weekly" | "monthly")}>
-                  <option value="weekly">week</option>
-                  <option value="monthly">month</option>
-                </select>
-              </label>
-              <button type="submit" disabled={saving}>{saving ? "Saving…" : "Save"}</button>
-              <button type="button" className="text-btn" onClick={() => setEditing(false)} disabled={saving}>Cancel</button>
-            </form>
-          ) : null}
-        </div>
-
-        <div className="budget-card">
-          <div className="budget-head-row">
-            <div className="budget-week-nav">
-              <button type="button" className="text-btn" onClick={() => shiftWeek(-7)} aria-label="Previous week">‹ Prev</button>
-              <strong>{label || "Loading…"}</strong>
-              <button type="button" className="text-btn" onClick={() => shiftWeek(7)} aria-label="Next week">Next ›</button>
-              {weekStart !== thisWeek ? <button type="button" className="text-btn" onClick={() => setWeekStart(thisWeek)}>This week</button> : null}
-            </div>
-            <Link to="/plan">Plan this week</Link>
-          </div>
           {budget ? <BudgetMeter budget={budget} /> : null}
           <TimeSavedNote approved={Boolean(week?.time_saved)} stat={week?.time_saved} />
           {week && !week.calendar_connected ? (

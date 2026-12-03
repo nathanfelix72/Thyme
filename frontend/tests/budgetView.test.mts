@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { meterHeadline, meterPercent, money, overBudgetNotice, unavailableNote } from "../src/modules/budget/budgetView.ts";
+import { budgetLines, meterHeadline, meterPercent, money, overBudgetNotice, unavailableNote } from "../src/modules/budget/budgetView.ts";
 import type { PlanBudget } from "../src/modules/budget/budgetView.ts";
 
 const base: PlanBudget = {
@@ -44,4 +44,9 @@ test("over-budget guard: only warns when over, and names the cap when one is set
   assert.equal(overBudgetNotice({ ...over, budget_source: "cap" }), "This plan is $12 over your $120 cap for this plan");
   assert.equal(overBudgetNotice(undefined), null);
   assert.equal(overBudgetNotice({ ...over, status: "unavailable" }), null);
+});
+
+test("the header box shows the weekly budget, or the monthly one with its weekly share", () => {
+  assert.deepEqual(budgetLines(120, "weekly"), { title: "Weekly budget", amount: "$120", weekly: null });
+  assert.deepEqual(budgetLines(200, "monthly"), { title: "Monthly budget", amount: "$200", weekly: "about $46.19 a week" });
 });

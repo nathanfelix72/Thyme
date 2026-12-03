@@ -80,3 +80,13 @@ export function overBudgetNotice(b: PlanBudget | undefined | null): string | nul
   const what = b.budget_source === "cap" ? "cap for this plan" : "weekly budget";
   return `This plan is ${money(b.over_by)} over your ${money(b.budget)} ${what}`;
 }
+
+export type BudgetPeriod = "weekly" | "monthly";
+export const WEEKS_PER_MONTH = 4.33;
+
+/** The header box: "Weekly budget $120", or the monthly amount plus "about $X a week". */
+export function budgetLines(amount: number, period: BudgetPeriod): { title: string; amount: string; weekly: string | null } {
+  return period === "monthly"
+    ? { title: "Monthly budget", amount: money(amount), weekly: `about ${money(Math.round((amount / WEEKS_PER_MONTH) * 100) / 100)} a week` }
+    : { title: "Weekly budget", amount: money(amount), weekly: null };
+}
