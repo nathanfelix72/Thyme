@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { useRecipeMarks } from "./useRecipeMarks";
-import { LeftoversPrompt } from "./LeftoversPrompt";
 
 type Owner = "me" | "shared";
 
@@ -105,13 +104,14 @@ function formatMadeDate(iso: string | null): string {
 /** "I made this" with a running count and undo. */
 export type MadeRecipe = { recipe_id: string; title: string; servings: number | null; servings_are_people?: boolean };
 
-export function MadeItButton({ recipeId, owner = "me", recipe }: { recipeId: string; owner?: Owner; recipe?: MadeRecipe }) {
+export function MadeItSummary({ recipeId, owner = "me" }: { recipeId: string; owner?: Owner }) {
   const marks = useRecipeMarks();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [askLeftovers, setAskLeftovers] = useState(false);
   const mark = marks.get(recipeId, owner);
   const count = mark?.made_count ?? 0;
+
+  if (count === 0) return null;
 
   async function run(action: () => Promise<unknown>) {
     setBusy(true);
@@ -127,26 +127,18 @@ export function MadeItButton({ recipeId, owner = "me", recipe }: { recipeId: str
 
   return (
     <div className="made-it">
-      <button type="button" disabled={busy} onClick={() => void run(async () => { await marks.madeIt(recipeId, owner); if (recipe) setAskLeftovers(true); })}>
-        I made this
+      <span className="made-it-summary">
+        Made {count}× · last on {formatMadeDate(mark?.last_made_at ?? null)}
+      </span>
+      <button
+        type="button"
+        className="text-btn"
+        disabled={busy}
+        onClick={() => void run(() => marks.undoMadeIt(recipeId, owner))}
+      >
+        Undo
       </button>
-      {count > 0 ? (
-        <span className="made-it-summary">
-          Made {count}× · last on {formatMadeDate(mark?.last_made_at ?? null)}
-        </span>
-      ) : null}
-      {count > 0 ? (
-        <button
-          type="button"
-          className="text-btn"
-          disabled={busy}
-          onClick={() => void run(() => marks.undoMadeIt(recipeId, owner))}
-        >
-          Undo
-        </button>
-      ) : null}
       {error ? <span className="assist-error">{error}</span> : null}
-      {askLeftovers && recipe ? <LeftoversPrompt recipe={recipe} onDone={() => setAskLeftovers(false)} /> : null}
     </div>
   );
 }
@@ -206,7 +198,7 @@ export function MyNotes({ recipeId, owner = "me" }: { recipeId: string; owner?: 
 }
 
 /** Everything the drawer needs, as one drop-in section. */
-export function RecipeMarksPanel({ recipeId, owner = "me", recipe }: { recipeId: string; owner?: Owner; recipe?: MadeRecipe }) {
+export function RecipeMarksPanel({ recipeId, owner = "me" }: { recipeId: string; owner?: Owner }) {
   const marks = useRecipeMarks();
   const [error, setError] = useState<string | null>(null);
   return (
@@ -220,7 +212,7 @@ export function RecipeMarksPanel({ recipeId, owner = "me", recipe }: { recipeId:
         }}
       />
       {error ? <p className="assist-error">{error}</p> : null}
-      <MadeItButton recipeId={recipeId} owner={owner} recipe={recipe} />
+      <MadeItSummary recipeId={recipeId} owner={owner} />
       <MyNotes recipeId={recipeId} owner={owner} />
     </section>
   );

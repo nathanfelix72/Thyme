@@ -4,8 +4,9 @@ import { ShoppingModal } from "./ShoppingModal";
 import { AddToPantryModal } from "./AddToPantryModal";
 import { ConfirmModal } from "./ConfirmModal";
 import { AllergenTags } from "./AllergenTags";
-import { AllergenIconRow } from "./AllergenIcons";
+import { AllergenIconRow, findTextAllergens } from "./AllergenIcons";
 import { RecipeMarksPanel } from "./RecipeMarks";
+import { LeftoversPrompt } from "./LeftoversPrompt";
 import { BookmarkButton } from "./BookmarkButton";
 import { useRecipeMarks } from "./useRecipeMarks";
 import { RecipeHero } from "./RecipePhoto";
@@ -330,6 +331,7 @@ export function RecipeDrawer({
   const [ordering, setOrdering] = useState(false);
   const [madeItModalOpen, setMadeItModalOpen] = useState(false);
   const [madeItBusy, setMadeItBusy] = useState(false);
+  const [askLeftovers, setAskLeftovers] = useState(false);
   const [shoppingModalIdx, setShoppingModalIdx] = useState<number | null>(null);
   const [pantryItems, setPantryItems] = useState<{ id: string; name: string; kind?: string | null }[]>([]);
   const [addingToPantry, setAddingToPantry] = useState<Record<number, boolean>>({});
@@ -360,6 +362,7 @@ export function RecipeDrawer({
     setShoppingModalIdx(null);
     setPantryModalIdx(null);
     setRemovePantryIdx(null);
+    setAskLeftovers(false);
     setRemoveConfirmOpen(false);
     setRemoving(false);
     setRemoveError(null);
@@ -1244,9 +1247,14 @@ export function RecipeDrawer({
                         ? [ingredient?.quantity, ingredient?.unit].filter(Boolean).join(" ")
                         : [ingredient?.alternate_quantity, ingredient?.alternate_unit].filter(Boolean).join(" ");
                       const displayedChoice = alternate || displayedIngredient || ingredient;
-                      const lineAllergens = displayedChoice?.ingredient_id
-                        ? allergensById.get(displayedChoice.ingredient_id)
-                        : undefined;
+                      const catalogAllergens = displayedChoice?.ingredient_id
+                        ? allergensById.get(displayedChoice.ingredient_id) || []
+                        : [];
+                      // Union with a keyword scan of the name — a catalog row can lag or
+                      // miss an allergen the ingredient's own name already spells out.
+                      const lineAllergens = [
+                        ...new Set([...catalogAllergens, ...findTextAllergens(displayedChoice?.name || line)]),
+                      ];
                       return (
                         <li key={key}>
                           <label className="cook-check">
@@ -1408,7 +1416,18 @@ export function RecipeDrawer({
                 <p className="lede">This recipe has no cookable content yet.</p>
               ) : null}
 
-              {marksEnabled && !editing ? <RecipeMarksPanel recipeId={active.recipe_id} owner={marksOwner} recipe={active} /> : null}
+              {marksEnabled && !editing ? <RecipeMarksPanel recipeId={active.recipe_id} owner={marksOwner} /> : null}
+              {askLeftovers && !editing ? (
+                <LeftoversPrompt
+                  recipe={{
+                    recipe_id: active.recipe_id,
+                    title: active.title,
+                    servings: active.servings,
+                    servings_are_people: active.servings_are_people,
+                  }}
+                  onDone={() => setAskLeftovers(false)}
+                />
+              ) : null}
               {hasComments(active.recipe_id) ? <RecipeComments recipeId={active.recipe_id} /> : null}
             </>
           )}
@@ -1430,10 +1449,28 @@ export function RecipeDrawer({
               servings: active.servings,
               servings_are_people: active.servings_are_people,
             }}
-            onSubmit={async () => {
+            showDifficulty={canPersist && !readOnly && !active.difficulty}
+            showTime={canPersist && !readOnly && active.total_time_minutes == null}
+            showRating={marksEnabled && marks.ratingOf(active.recipe_id, marksOwner ?? "me") === null}
+            onSubmit={async (data) => {
               setMadeItBusy(true);
               try {
                 await marks.madeIt(active.recipe_id, marksOwner ?? "me");
+                if (data.rating != null) {
+                  await marks.setRating(active.recipe_id, data.rating, marksOwner ?? "me");
+                }
+                if (data.difficulty || data.total_time_minutes != null) {
+                  const res = await apiFetch(`/api/recipes/${encodeURIComponent(active.recipe_id)}`, {
+                    method: "PUT",
+                    body: JSON.stringify({
+                      ...(data.difficulty ? { difficulty: data.difficulty } : {}),
+                      ...(data.total_time_minutes != null ? { total_time_minutes: data.total_time_minutes } : {}),
+                    }),
+                  });
+                  const updated = await res.json().catch(() => null);
+                  if (res.ok && updated) onUpdated?.(updated as Recipe);
+                }
+                setAskLeftovers(true);
               } finally {
                 setMadeItBusy(false);
               }
