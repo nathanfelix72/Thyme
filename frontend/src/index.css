@@ -3829,6 +3829,14 @@ h1 {
   background: var(--leaf);
 }
 
+.modal-actions .primary-btn.danger {
+  background: #8a3a30;
+}
+
+.modal-actions .primary-btn.danger:hover:not(:disabled) {
+  background: #a3473b;
+}
+
 .modal-actions .primary-btn:disabled {
   opacity: 0.6;
   cursor: not-allowed;
@@ -4328,7 +4336,6 @@ h1 {
 .add-chip.is-dup { background: rgba(201, 154, 27, 0.25); }
 .add-chip.is-structured { background: rgba(63, 107, 69, 0.18); color: var(--leaf-deep); font-weight: 600; }
 [data-theme="dark"] .add-chip.is-structured { background: rgba(165, 200, 154, 0.2); }
-.add-preview { margin: 0.6rem 0 0; padding: 0.7rem; max-height: 16rem; overflow: auto; white-space: pre-wrap; border-radius: var(--radius-sm); background: var(--input-bg); font-size: 0.82rem; }
 
 .add-problems summary { cursor: pointer; color: var(--muted); font-weight: 600; }
 .add-problems ul, .add-problems-list { margin: 0.5rem 0 0; padding-left: 1.2rem; font-size: 0.9rem; display: grid; gap: 0.25rem; }
