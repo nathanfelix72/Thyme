@@ -6,7 +6,8 @@ import { AuthGate } from "../rag/AuthGate";
 import { useIngredientOptions } from "../rag/IngredientTypeahead";
 import { RecipeIngredientSelect } from "../rag/RecipeIngredientSelect";
 
-type PantryItem = { id: string; name: string; quantity: string | null; category: string | null };
+import { localToday, splitPantry, useByLabel } from "./leftovers";
+import type { PantryEntry as PantryItem } from "./leftovers";
 
 export function PantryPage() {
   const { ready, signedIn } = useAuth();
@@ -20,7 +21,7 @@ export function PantryPage() {
   const name = ingredient.name;
 
   const load = useCallback(async () => {
-    const response = await apiFetch("/api/pantry");
+    const response = await apiFetch(`/api/pantry?today=${localToday()}`);
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.detail || "Could not load your pantry.");
     setItems(data.items || []);
@@ -30,10 +31,12 @@ export function PantryPage() {
     if (ready && signedIn) load().catch((err: Error) => setError(err.message));
   }, [ready, signedIn, load]);
 
+  const { ingredients, leftovers } = useMemo(() => splitPantry(items), [items]);
+
   const filtered = useMemo(() => {
     const term = query.trim().toLowerCase();
-    return items.filter((item) => !term || `${item.name} ${item.quantity || ""}`.toLowerCase().includes(term));
-  }, [items, query]);
+    return ingredients.filter((item) => !term || `${item.name} ${item.quantity || ""}`.toLowerCase().includes(term));
+  }, [ingredients, query]);
 
   async function addItem(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -49,6 +52,17 @@ export function PantryPage() {
       setItems((current) => [...current.filter((item) => item.id !== data.id), data].sort((a, b) => a.name.localeCompare(b.name)));
       setIngredient({ name: "", ingredient_id: null }); setQuantity("");
     } catch (err) { setError(err instanceof Error ? err.message : "Could not add ingredient."); }
+    finally { setBusy(false); }
+  }
+
+  async function updateLeftover(item: PantryItem, patch: { servings?: number; use_by?: string }) {
+    setBusy(true); setError(null);
+    try {
+      const response = await apiFetch(`/api/pantry/${encodeURIComponent(item.id)}`, { method: "PATCH", body: JSON.stringify(patch) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Could not update leftovers.");
+      setItems((current) => current.map((entry) => (entry.id === item.id ? (data as PantryItem) : entry)));
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not update leftovers."); }
     finally { setBusy(false); }
   }
 
@@ -82,8 +96,35 @@ export function PantryPage() {
           <label>Amount<input value={quantity} onChange={(event) => setQuantity(event.target.value)} placeholder="e.g. 2 cans" maxLength={80} /></label>
           <button className="primary-link-btn" type="submit" disabled={!name.trim() || busy}>＋ Add ingredient</button>
         </form>
+        {leftovers.length > 0 && <section className="pantry-leftovers" aria-label="Leftovers">
+          <div className="pantry-list-header">
+            <div><h2>Leftovers <span>{leftovers.length}</span></h2><p>Eat these first: soonest use-by date on top. Thyme can plan a leftovers night with them.</p></div>
+          </div>
+          <ul className="pantry-list pantry-leftover-list">
+            {leftovers.map((item) => {
+              const today = localToday();
+              const stale = item.expired || (item.use_by ?? "9999") < today;
+              return <li key={item.id} className={stale ? "is-expired" : item.expected ? "is-expected" : ""}>
+                <div className="pantry-item-icon" aria-hidden="true">♻</div>
+                <div className="pantry-item-main">
+                  <strong>{item.name}</strong>
+                  <span className={stale ? "leftover-expired" : ""}>{item.servings} {item.servings === 1 ? "serving" : "servings"} · {useByLabel(item, today)}</span>
+                </div>
+                <label className="leftover-field">Servings
+                  <input type="number" min={1} max={99} defaultValue={item.servings ?? 1} disabled={busy} key={`s-${item.id}-${item.servings}`}
+                    onBlur={(e) => { const n = Math.round(Number(e.target.value)); if (n >= 1 && n <= 99 && n !== item.servings) void updateLeftover(item, { servings: n }); }} />
+                </label>
+                <label className="leftover-field">Use by
+                  <input type="date" defaultValue={item.use_by ?? ""} disabled={busy} key={`d-${item.id}-${item.use_by}`}
+                    onChange={(e) => { if (e.target.value && e.target.value !== item.use_by) void updateLeftover(item, { use_by: e.target.value }); }} />
+                </label>
+                <button type="button" className="text-btn pantry-remove" disabled={busy} onClick={() => void removeItem(item)} aria-label={`Used up ${item.name}`}>Used up</button>
+              </li>;
+            })}
+          </ul>
+        </section>}
         <div className="pantry-list-header">
-          <div><h2>On hand <span>{items.length}</span></h2><p>Items added here or mentioned to Thyme in chat.</p></div>
+          <div><h2>On hand <span>{ingredients.length}</span></h2><p>Items added here or mentioned to Thyme in chat.</p></div>
           <input aria-label="Filter pantry" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Filter ingredients" />
         </div>
         {filtered.length ? <ul className="pantry-list">
@@ -92,7 +133,7 @@ export function PantryPage() {
             <div className="pantry-item-main"><strong>{item.name}</strong><span>{item.quantity || "On hand"}</span></div>
             <button type="button" className="text-btn pantry-remove" disabled={busy} onClick={() => void removeItem(item)} aria-label={`Remove ${item.name}`}>Remove</button>
           </li>)}
-        </ul> : <div className="stub-box empty-results"><p className="stub-label">{items.length ? "No matches" : "A fresh start"}</p><p>{items.length ? "Try another search." : "Add ingredients above, or tell Thyme what you have in chat."}</p></div>}
+        </ul> : <div className="stub-box empty-results"><p className="stub-label">{ingredients.length ? "No matches" : "A fresh start"}</p><p>{ingredients.length ? "Try another search." : "Add ingredients above, or tell Thyme what you have in chat."}</p></div>}
       </section>
     </AuthGate>
   );

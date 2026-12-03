@@ -9,8 +9,8 @@ import type { TimeSavedStat } from "../budget/timeSaved";
 import { addedCost, mealOnSale, overBudgetNotice } from "../budget/budgetView";
 import type { PlanBudget } from "../budget/budgetView";
 import { BusyDayChoices } from "./BusyDayChoices";
-import { eventKey, eventRequest, eventsFor, forChat, isPlanned, isPostable, weekdayName } from "./busyDays";
-import type { BusyKind, BusyOption, PlanEvent } from "./busyDays";
+import { eventKey, eventRequest, eventsFor, forChat, isPlanned, isPostable, leftoverActions, weekdayName } from "./busyDays";
+import type { BusyKind, BusyOption, LeftoverOffer, PlanEvent } from "./busyDays";
 
 type ChatMessage = { role: "user" | "assistant"; content: string };
 type PlannedMeal = {
@@ -20,12 +20,12 @@ type PlannedMeal = {
   source_url?: string | null; reason?: string;
   // Busy days (no time to cook): the chosen way to cope, the other ways, and the calendar events the choice creates.
   plan_mode?: BusyKind; busy_options?: BusyOption[]; busy_selected?: string; busy_note?: string;
-  events?: PlanEvent[]; batch?: "double"; leftovers_for?: string; makes_dinners?: number; natural_leftovers?: boolean;
+  events?: PlanEvent[]; batch?: "double"; leftovers_for?: string; makes_dinners?: number; natural_leftovers?: boolean; pantry_item_id?: string;
 };
 export type MealPlan = {
   timezone: string; buffer_minutes: number; planned_meals: number;
   total_cooking_minutes: number; meals: PlannedMeal[];
-  budget?: PlanBudget; budget_cap?: number; busy_days?: number;
+  budget?: PlanBudget; budget_cap?: number; busy_days?: number; leftover_offers?: LeftoverOffer[];
 };
 // startedAt: when the request that produced this plan was sent (edits keep the original time), for the time-saved stat.
 type DisplayMessage = ChatMessage & { plan?: MealPlan; lockedPlan?: boolean; startedAt?: number };
@@ -56,6 +56,7 @@ function MealPlanPreview({ plan, active, startedAt, onAsk, onScheduled, onMealSc
   const [timeSaved, setTimeSaved] = useState<TimeSavedStat | null>(null);
   const planId = useRef<string>(crypto.randomUUID());  // one id per plan, so a retry never double-counts
   const posted = useRef<Set<string>>(new Set());  // events already created, so a retry never repeats them
+  const settled = useRef(false);  // the pantry was updated for this plan (leftovers eaten / expected), once
   const existingCount = plan.meals.filter(m => m.status === "already_scheduled").length;
   // Meals with something to put on the calendar: normal meals, double batches, and busy-day choices that cook or prep.
   const proposed = plan.meals.filter(isPostable);
@@ -109,7 +110,22 @@ function MealPlanPreview({ plan, active, startedAt, onAsk, onScheduled, onMealSc
       if (attempted) onScheduled?.();
     }
     // The whole plan is on the calendar: log how long planning took (request -> approval) for the time-saved stat.
-    if (added.length > 0 && scheduledDates.length + added.length >= proposed.length) void logPlanningSession();
+    if (added.length > 0 && scheduledDates.length + added.length >= proposed.length) {
+      void logPlanningSession();
+      void settleLeftovers();
+    }
+  }
+
+  // The plan is on the calendar: leftovers nights use up their pantry item, and recipes that make extra add leftovers
+  // (available on the meal's day).
+  async function settleLeftovers() {
+    if (settled.current) return;
+    settled.current = true;
+    const { use, expect } = leftoverActions(plan);
+    try {
+      for (const id of use) await apiFetch(`/api/pantry/leftovers/${encodeURIComponent(id)}/use`, { method: "POST", body: JSON.stringify({}) });
+      for (const item of expect) await apiFetch("/api/pantry/leftovers/expected", { method: "POST", body: JSON.stringify(item) });
+    } catch { /* the pantry is a nicety; the meals are already scheduled */ }
   }
 
   async function logPlanningSession() {
@@ -138,6 +154,10 @@ function MealPlanPreview({ plan, active, startedAt, onAsk, onScheduled, onMealSc
       </div>
       <p className="thyme-chat-plan-summary">{plan.planned_meals} {plan.planned_meals === 1 ? "meal" : "meals"} · {plan.total_cooking_minutes} minutes of new cooking{(plan.busy_days ?? 0) > 0 && ` · ${plan.busy_days} busy ${plan.busy_days === 1 ? "day" : "days"}`}{existingCount > 0 && ` · ${existingCount} already scheduled ${existingCount === 1 ? "day" : "days"}`}</p>
       <BudgetMeter budget={plan.budget} compact />
+      {active && !allScheduled && (plan.leftover_offers ?? []).map(offer => <div className="leftover-offer" key={offer.item_id}>
+        <span>You have <strong>{offer.name}</strong> ({offer.servings} servings, use by {formatDate(offer.use_by)}). Use it on {weekdayName(offer.date)}?</span>
+        <button type="button" className="thyme-chat-cheaper-btn" disabled={scheduling} onClick={() => onAsk(`use leftovers on ${weekdayName(offer.date)}`)}>Use leftovers on {weekdayName(offer.date)}</button>
+      </div>)}
       {active && proposed.length > 0 && !allScheduled && plan.budget?.status === "ok" && <button type="button" className="thyme-chat-cheaper-btn" disabled={scheduling} onClick={() => onAsk("Make it cheaper")}>Make it cheaper</button>}
       {plan.meals.map(meal => {
         const url = safeRecipeUrl(meal.source_url);

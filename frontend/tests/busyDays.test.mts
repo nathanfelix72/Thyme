@@ -71,3 +71,27 @@ test("the budget summary is not sent back with each chat message", () => {
   const sent = forChat({ meals: [1], budget: { grocery: ["lots"] }, busy_days: 1 });
   assert.deepEqual(sent, { meals: [1], busy_days: 1 });
 });
+
+import { leftoverActions } from "../src/modules/calendar/busyDays.ts";
+
+test("a leftovers night from the pantry is worded and sent as its own command", () => {
+  const pantryOption: BusyOption = { id: "pantry_leftovers:i1", kind: "pantry_leftovers", recipe_id: null, meal_name: "Leftover Zuppa Toscana", minutes: null, start: null, servings: 4, use_by: "2030-03-08" };
+  assert.equal(busyIntent("pantry_leftovers", "2030-03-05"), "use leftovers on Tuesday");
+  assert.equal(optionTitle(pantryOption), "Leftover Zuppa Toscana");
+  assert.equal(plain(optionWhen(pantryOption, TZ)), "4 servings · no cooking, no groceries · use by Fri, Mar 8");
+});
+
+test("approving a plan updates the pantry: leftovers nights eat their item, big recipes leave leftovers", () => {
+  const plan = {
+    meals: [
+      { date: "2030-03-04", status: "proposed", recipe_id: "chili", makes_dinners: 2 },  // makes extra, nothing planned for it
+      { date: "2030-03-05", status: "proposed", recipe_id: "stew", makes_dinners: 2, natural_leftovers: true, leftovers_for: "2030-03-06" },  // its leftovers night is planned
+      { date: "2030-03-06", status: "busy_day", plan_mode: "leftovers" as const, leftovers_of: "stew", events: [] },
+      { date: "2030-03-07", status: "proposed", recipe_id: "bake", batch: "double" as const, leftovers_for: "2030-03-08", events: [] },  // a double batch is eaten by its own night
+      { date: "2030-03-08", status: "busy_day", plan_mode: "pantry_leftovers" as const, pantry_item_id: "i1", events: [] },
+      { date: "2030-03-09", status: "proposed", recipe_id: "small" },
+    ],
+  };
+  assert.deepEqual(leftoverActions(plan), { use: ["i1"], expect: [{ recipe_id: "chili", meal_date: "2030-03-04" }] });
+  assert.deepEqual(leftoverActions({ meals: [] }), { use: [], expect: [] });
+});

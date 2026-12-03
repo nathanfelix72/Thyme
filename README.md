@@ -109,6 +109,14 @@ Your household size is the **default servings** setting (set it in the setup wiz
 - **Grocery packages:** scale factor = household ÷ recipe servings (×2 more for a double batch). From a factor of 1.5, bulk ingredients (the same rule as double batches) buy `ceil(factor)` packages, shown as ×2, ×3 and so on; everything else stays at one package, and any factor below 1.5 stays at one.
 - **Natural leftovers:** a recipe that serves at least twice your household is marked "Makes enough for 2 dinners". On a busy day the planner can use it as a leftovers night with no doubling, no extra cooking and no extra cost.
 
+## Leftovers
+
+- **After "I made this"** the recipe drawer asks "Any leftovers?" (servings, default = recipe servings minus your household when positive; use-by date, default 3 days, `LEFTOVER_USE_BY_DAYS` in `backend/app/modules/pantry.py`). Saving adds "Leftover <recipe>" to your pantry.
+- **Pantry page:** leftovers have their own "Leftovers" group, soonest use-by first, with expired ones flagged; edit servings or use-by, or mark them used up. Leftovers are not ingredients: Find, Budget and the planner's ingredient matching never see them.
+- **Planning:** a leftover with enough servings for your household and a use-by date still ahead is offered as a **leftovers night**. On a busy day it's one of the choices (it costs $0, needs no cooking and no groceries, and wins over a slow cooker when it is about to expire); on a normal day you get a one-click offer on the day before its use-by date, and nothing is replaced unless you accept. Chat: "use leftovers on Thursday". Approving the plan uses the item up.
+- **Planned leftovers:** approving a plan that includes a recipe serving more than your household (with no leftovers night planned for it) adds the extra servings to your pantry, available from that meal's day. A double batch or a natural-leftovers recipe whose leftovers night is already in the plan is not added twice.
+- **Perishables:** when drafting, recipes that use fresh produce, fresh herbs, dairy, or an opened can of coconut milk or carton of broth that the plan already bought get an extra weight (`PERISHABLE_INGREDIENT_BONUS` in `budget/planning.py`), on top of the shared-ingredient bonus, so partial packages get used up.
+
 ## LLM / BYOK
 
 | Mode | Who pays | Setup |

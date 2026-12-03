@@ -543,7 +543,7 @@ export function RecipeDrawer({
 
         <div className="recipe-drawer-body">
           {!editing ? <RecipeHero recipe={active} editable={canPersist && !readOnly && Boolean(onUpdated)} onChanged={(next) => onUpdated?.(next)} /> : null}
-          {marksEnabled && !editing ? <RecipeMarksPanel recipeId={active.recipe_id} owner={marksOwner} /> : null}
+          {marksEnabled && !editing ? <RecipeMarksPanel recipeId={active.recipe_id} owner={marksOwner} recipe={active} /> : null}
           {!editing ? <RecipeCostLine recipeId={active.recipe_id} /> : null}
           {editing ? (
             <>

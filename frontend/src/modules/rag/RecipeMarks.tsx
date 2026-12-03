@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useRecipeMarks } from "./useRecipeMarks";
+import { LeftoversPrompt } from "./LeftoversPrompt";
 
 type Owner = "me" | "shared";
 
@@ -102,10 +103,13 @@ function formatMadeDate(iso: string | null): string {
 }
 
 /** "I made this" with a running count and undo. */
-export function MadeItButton({ recipeId, owner = "me" }: { recipeId: string; owner?: Owner }) {
+type MadeRecipe = { recipe_id: string; title: string; servings: number | null; servings_are_people?: boolean };
+
+export function MadeItButton({ recipeId, owner = "me", recipe }: { recipeId: string; owner?: Owner; recipe?: MadeRecipe }) {
   const marks = useRecipeMarks();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [askLeftovers, setAskLeftovers] = useState(false);
   const mark = marks.get(recipeId, owner);
   const count = mark?.made_count ?? 0;
 
@@ -123,7 +127,7 @@ export function MadeItButton({ recipeId, owner = "me" }: { recipeId: string; own
 
   return (
     <div className="made-it">
-      <button type="button" disabled={busy} onClick={() => void run(() => marks.madeIt(recipeId, owner))}>
+      <button type="button" disabled={busy} onClick={() => void run(async () => { await marks.madeIt(recipeId, owner); if (recipe) setAskLeftovers(true); })}>
         I made this
       </button>
       {count > 0 ? (
@@ -142,6 +146,7 @@ export function MadeItButton({ recipeId, owner = "me" }: { recipeId: string; own
         </button>
       ) : null}
       {error ? <span className="assist-error">{error}</span> : null}
+      {askLeftovers && recipe ? <LeftoversPrompt recipe={recipe} onDone={() => setAskLeftovers(false)} /> : null}
     </div>
   );
 }
@@ -201,7 +206,7 @@ export function MyNotes({ recipeId, owner = "me" }: { recipeId: string; owner?: 
 }
 
 /** Everything the drawer needs, as one drop-in section. */
-export function RecipeMarksPanel({ recipeId, owner = "me" }: { recipeId: string; owner?: Owner }) {
+export function RecipeMarksPanel({ recipeId, owner = "me", recipe }: { recipeId: string; owner?: Owner; recipe?: MadeRecipe }) {
   const marks = useRecipeMarks();
   const [error, setError] = useState<string | null>(null);
   return (
@@ -215,7 +220,7 @@ export function RecipeMarksPanel({ recipeId, owner = "me" }: { recipeId: string;
         }}
       />
       {error ? <p className="assist-error">{error}</p> : null}
-      <MadeItButton recipeId={recipeId} owner={owner} />
+      <MadeItButton recipeId={recipeId} owner={owner} recipe={recipe} />
       <MyNotes recipeId={recipeId} owner={owner} />
     </section>
   );

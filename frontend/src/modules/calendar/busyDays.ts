@@ -1,7 +1,7 @@
 // Busy-day choices on the plan card (backend: calendar/busy_days.py). Pure helpers, so `npm test` covers
 // the wording, the chat commands the choices send, and which calendar events approval creates.
 
-export type BusyKind = "slow_cooker" | "pressure_cooker" | "leftovers" | "make_ahead" | "quick" | "skip";
+export type BusyKind = "slow_cooker" | "pressure_cooker" | "leftovers" | "pantry_leftovers" | "make_ahead" | "quick" | "skip";
 
 export type BusyOption = {
   id: string;
@@ -14,6 +14,9 @@ export type BusyOption = {
   finish_start?: string;
   /** Leftovers of a recipe that already makes enough for two dinners: no doubling, no extra cooking. */
   natural?: boolean;
+  /** A leftovers night from the pantry: how many servings, and the use-by date. */
+  servings?: number;
+  use_by?: string;
 };
 
 export type PlanEvent = {
@@ -48,12 +51,17 @@ export type PlanMealLike = {
   /** The recipe serves at least twice the household: it covers this many dinners. */
   makes_dinners?: number;
   natural_leftovers?: boolean;
+  /** A leftovers night eats this pantry item (it is used up when the plan is approved). */
+  pantry_item_id?: string;
 };
+
+export type LeftoverOffer = { item_id: string; name: string; servings: number | null; use_by: string; date: string };
 
 export const BUSY_ICONS: Record<BusyKind, string> = {
   slow_cooker: "🍲",
   pressure_cooker: "⚡",
   leftovers: "♻️",
+  pantry_leftovers: "🥣",
   make_ahead: "📅",
   quick: "⏱️",
   skip: "🚫",
@@ -63,6 +71,7 @@ export const BUSY_LABELS: Record<BusyKind, string> = {
   slow_cooker: "Slow cooker",
   pressure_cooker: "Pressure cooker",
   leftovers: "Leftovers",
+  pantry_leftovers: "Leftovers night",
   make_ahead: "Make ahead",
   quick: "Quick meal",
   skip: "Skip",
@@ -79,6 +88,7 @@ export function busyIntent(kind: BusyKind, date: string): string {
   const day = weekdayName(date);
   switch (kind) {
     case "leftovers": return `make ${day} leftovers`;
+    case "pantry_leftovers": return `use leftovers on ${day}`;
     case "slow_cooker": return `slow cooker for ${day}`;
     case "pressure_cooker": return `instant pot for ${day}`;
     case "make_ahead": return `make-ahead for ${day}`;
@@ -87,18 +97,28 @@ export function busyIntent(kind: BusyKind, date: string): string {
   }
 }
 
+function shortDate(date: string): string {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+}
+
 function clock(value: string, timezone: string): string {
   return new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: timezone }).format(new Date(value));
 }
 
 export function optionTitle(option: BusyOption): string {
   if (option.kind === "skip") return "Skip: no meal planned";
+  if (option.kind === "pantry_leftovers") return option.meal_name ?? "Leftovers from the pantry";
   if (option.kind === "leftovers") return `Leftovers of ${option.meal_name ?? "the day before"}`;
   return option.meal_name ?? BUSY_LABELS[option.kind];
 }
 
 /** When the hands-on time happens, e.g. "Prep 20 min · 9:30 AM". */
 export function optionWhen(option: BusyOption, timezone: string): string {
+  if (option.kind === "pantry_leftovers") {
+    const by = option.use_by ? shortDate(option.use_by) : "";
+    return `${option.servings ?? ""} servings · no cooking, no groceries${by ? ` · use by ${by}` : ""}`.trim();
+  }
   if (option.kind === "leftovers" && option.natural) return "No extra cooking: the day before already makes enough";
   if (option.kind === "skip" || !option.start) return option.kind === "skip" ? "Eating out or other plans" : "";
   const at = clock(option.start, timezone);
@@ -154,4 +174,14 @@ export function eventRequest(event: PlanEvent, extra: { description: string; buf
 export function forChat<T extends object>(plan: T): Omit<T, "budget"> {
   const { budget: _budget, ...rest } = plan as T & { budget?: unknown };
   return rest;
+}
+
+/** What approving a plan does to the pantry: leftovers nights eat their item; a recipe that makes more than the
+ *  household needs (and has no leftovers night planned) leaves leftovers that become available on its day. */
+export function leftoverActions(plan: { meals: PlanMealLike[] }): { use: string[]; expect: { recipe_id: string; meal_date: string }[] } {
+  const use = plan.meals.filter((m) => m.status === "busy_day" && m.plan_mode === "pantry_leftovers" && m.pantry_item_id).map((m) => m.pantry_item_id as string);
+  const expect = plan.meals
+    .filter((m) => m.status === "proposed" && m.recipe_id && m.makes_dinners && !m.leftovers_for && !m.batch)
+    .map((m) => ({ recipe_id: m.recipe_id as string, meal_date: m.date }));
+  return { use, expect };
 }

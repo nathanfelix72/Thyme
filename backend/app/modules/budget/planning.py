@@ -75,6 +75,28 @@ def doubles_in_double_batch(name: str, category: str | None, pantry_staple: bool
     return not NON_DOUBLED_NAME_PATTERN.search(name.strip().lower())
 
 
+# ---- perishables: use up partial packages ----------------------------------------------------------------
+# An ingredient the plan already buys is cheaper to reuse (SHARED_INGREDIENT_BONUS). If it is also PERISHABLE
+# (fresh produce, fresh herbs, dairy, an opened can of coconut milk or carton of broth) it will spoil before
+# the week is out, so recipes that use it up get an extra nudge, on top of the shared-ingredient one.
+PERISHABLE_INGREDIENT_BONUS = 1.0  # draw weight x(1 + this x share of the recipe's cost that is already-bought perishables)
+PERISHABLE_CATEGORIES = frozenset({"produce", "vegetable", "vegetables", "fruit", "herb", "dairy", "cheese", "egg", "salad"})
+PERISHABLE_NAME_PATTERN = re.compile(
+    r"\b(?:fresh|basil|cilantro|parsley|mint|dill|chives|rosemary|sage|tarragon|spinach|lettuce|kale|arugula|mushrooms?|avocados?"
+    r"|tomato(?:es)?|berries|strawberr\w+|milk|cream|yogurt|sour cream|ricotta|coconut (?:milk|cream)|(?:chicken |beef |vegetable )?broth|stock)\b",
+    re.I,
+)
+NOT_PERISHABLE_PATTERN = re.compile(r"\b(?:dried|dry|powder|ground|frozen|canned tomatoes?|diced tomatoes|crushed tomatoes|tomato paste|sun[- ]dried|sauce|dressing|vinegar|oil|jarred)\b", re.I)
+
+
+def is_perishable(name: str, category: str | None) -> bool:
+    """Spoils soon once bought: fresh produce and herbs, dairy, opened coconut milk / broth. Dried or jarred things don't."""
+    text = name.strip().lower()
+    if NOT_PERISHABLE_PATTERN.search(text):
+        return False
+    return (category or "").strip().lower() in PERISHABLE_CATEGORIES or bool(PERISHABLE_NAME_PATTERN.search(text))
+
+
 REASON_NOT_CONFIGURED = "not_configured"
 REASON_NO_STORE = "no_store"
 REASON_LOOKUP_FAILED = "lookup_failed"
@@ -104,6 +126,7 @@ class Need:
     name: str
     term: str
     doubles: bool = False  # a double batch buys a second package of it (see doubles_in_double_batch)
+    perishable: bool = False  # spoils soon once bought (see is_perishable)
 
 
 @dataclass
@@ -155,6 +178,7 @@ def recipe_needs(user_id: str, recipe_id: str, pantry_items: list[dict], pantry_
         result.needs.append(Need(
             ingredient.ingredient_id, name, kroger_search_term(entry.id, entry.aliases),
             doubles=doubles_in_double_batch(name, getattr(entry, "category", None), bool(getattr(entry, "pantry_staple", False))),
+            perishable=is_perishable(name, getattr(entry, "category", None)),
         ))
     return result
 
@@ -276,6 +300,20 @@ class Session:
             return 0.0
         return max(0.0, min(1.0, 1.0 - extra / alone))
 
+    def perishable_share_bought(self, candidate_id: str, plan_ids: list[str]) -> float:
+        """0..1: how much of the recipe's cost is perishable ingredients the plan has already bought, i.e. partial
+        packages that adding this recipe would use up."""
+        cand = self.needs(candidate_id)
+        if cand is None or not cand.needs:
+            return 0.0
+        bought = {n.ingredient_id for needs in self._plan_needs(plan_ids).values() for n in needs}
+        self.prefetch(cand.needs)
+        total = sum(self.price_of(n) or 0.0 for n in cand.needs)
+        used = sum(self.price_of(n) or 0.0 for n in cand.needs if n.perishable and n.ingredient_id in bought)
+        if total <= 0:  # nothing priced: count ingredients instead
+            return sum(1 for n in cand.needs if n.perishable and n.ingredient_id in bought) / len(cand.needs)
+        return min(1.0, used / total)
+
     def double_extra(self, recipe_id: str) -> float:
         """What a double batch of this recipe adds: a second package of each bulk ingredient."""
         needs = self.needs(recipe_id)
@@ -306,7 +344,11 @@ class Session:
             fits = [(i, p) for i, p in enumerate(top) if costs[p["recipe_id"]] is not None and costs[p["recipe_id"]] <= allowance]
             if fits:
                 weights = [
-                    (len(top) - i) * (1 + SHARED_INGREDIENT_BONUS * self.share_of_cost_bought(p["recipe_id"], plan_ids))
+                    (len(top) - i) * (
+                        1
+                        + SHARED_INGREDIENT_BONUS * self.share_of_cost_bought(p["recipe_id"], plan_ids)
+                        + PERISHABLE_INGREDIENT_BONUS * self.perishable_share_bought(p["recipe_id"], plan_ids)
+                    )
                     for i, p in fits
                 ]
                 chosen = rng.choices([p for _, p in fits], weights=weights, k=1)[0]
