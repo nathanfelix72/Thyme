@@ -58,6 +58,15 @@ It respects robots.txt, waits about 2 seconds between requests to a site, identi
 
 **Deploying:** the file is not in git, so copy `backend/data/catalog_instructions.json` to the server's data folder (`backend/data/` next to the API), then run **Admin → Reseed Thyme library**.
 
+## Budget-aware planning
+
+Needs a saved budget (**Budget** page or the setup wizard), a Kroger store (**Profile → Kroger Connection**) and Kroger credentials on the server; without any of these planning works exactly as before and the plan card just says prices are unavailable.
+
+- **Drafting:** each day's recipe is picked to keep the running grocery total under your weekly budget (monthly ÷ 4.33), preferring recipes that share ingredients with the rest of the plan. Pantry items aren't counted; each ingredient is priced once (full package, lowest price, as at checkout).
+- **Refining in the Plan chat:** "make it cheaper" (also "save money", "less expensive", "lower the cost", "fit my budget"…), "keep it under $N" (a cap for that plan only), and "swap Tuesday for something cheaper". Every edit recomputes the meter. If the plan is over budget when you approve it, you're asked first: **Make it cheaper** or **Add to calendar anyway**.
+- **Events:** approved meals are saved with the recipe id in the event's private properties (`thyme_recipe_id`) so the **Budget** page can price the week. Older events are matched to recipes by meal name.
+- **Budget page:** pick a week to see confirmed meals with costs, the meter, and the combined grocery list. The recipe drawer shows an estimated cost too. The logic lives in `backend/app/modules/budget/` (`planning.py`, `plan_edits.py`, `week.py`); the calendar module only has small hooks.
+
 ## LLM / BYOK
 
 | Mode | Who pays | Setup |

@@ -1,8 +1,11 @@
-"""Budget API: saved budget + per-recipe cost estimates (Plaid spend is still a stub)."""
+"""Budget API: saved budget, per-recipe cost estimates, and the weekly view of confirmed meals."""
+
+from datetime import date
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.modules.budget import service
+from app.modules.budget import service, week
 from app.modules.budget.schemas import (
     BudgetSettings,
     BudgetSettingsUpdate,
@@ -17,18 +20,7 @@ router = APIRouter(prefix="/api/budget", tags=["budget"])
 
 @router.get("", response_model=StubStatus)
 def budget_root() -> StubStatus:
-    return StubStatus(
-        module="budget",
-        detail="Budget-aware planning and Plaid adapters will live here.",
-    )
-
-
-@router.get("/summary", response_model=StubStatus)
-def budget_summary() -> StubStatus:
-    return StubStatus(
-        module="budget",
-        detail="TODO: return weekly food spend vs budget (Plaid).",
-    )
+    return StubStatus(module="budget", detail="Budget settings, recipe costs and weekly meal costs.")
 
 
 @router.get("/settings", response_model=BudgetSettings)
@@ -60,3 +52,19 @@ def recipe_cost(
         return service.estimate_recipe_cost(user_id, recipe_id)
     except service.RecipeNotFound as exc:
         raise HTTPException(status_code=404, detail="Recipe not found") from exc
+
+
+@router.get("/week")
+def budget_week(
+    start: date | None = None,
+    timezone_name: str = "America/Boise",
+    user_id: str = Depends(get_current_user_id),
+) -> dict:
+    """Confirmed Thyme meals for the week containing `start` (default: this week), with
+    costs, the meter numbers and the combined grocery list. Always 200; `budget.status`
+    is "unavailable" (with a message) when prices or the calendar can't be reached."""
+    try:
+        ZoneInfo(timezone_name)
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid time zone.") from exc
+    return week.week_summary(user_id, start, timezone_name)

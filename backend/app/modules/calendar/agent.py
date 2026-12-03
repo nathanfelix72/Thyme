@@ -790,6 +790,16 @@ def current_editable_plan(history, timezone_name):
     return None
 
 
+def _budgeted(user_id, response, refresh=True):
+    """Add/refresh the plan's budget summary on a response carrying a plan (budget/planning.py).
+    Fresh drafts already have one (refresh=False keeps it); edited drafts are recomputed."""
+    data = response.get("data") if isinstance(response, dict) else None
+    if isinstance(data, dict) and isinstance(data.get("meals"), list) and (refresh or "budget" not in data):
+        from app.modules.budget import planning as budget_planning
+        budget_planning.attach(data, user_id)
+    return response
+
+
 def edit_result(message, plan=None):
     return {"message": message, "action": "generate_plan" if plan is not None else "respond",
             "decision": {"action": "edit_plan"}, "data": plan,
@@ -1340,9 +1350,16 @@ def run_agent(
         if current_editable_plan(history, timezone_name):
             return edit_result("Start a new chat to plan this homemade meal without replacing your existing draft.")
         pending_decision = direct_custom
+    # Budget requests on an existing draft ("make it cheaper", "keep it under $N", "swap Tuesday for
+    # something cheaper"). Handled in budget/plan_edits.py; anything else falls through below.
+    if pending_decision is None:
+        from app.modules.budget import plan_edits as budget_edits
+        budget_edit = budget_edits.handle(user_id, message, timezone_name, current_editable_plan(history, timezone_name))
+        if budget_edit is not None:
+            return edit_result(budget_edit.message, budget_edit.plan)
     named = named_recipe_plan(user_id, message, timezone_name, history)
     if named is not None:
-        return named
+        return _budgeted(user_id, named, refresh=False)
 
     # A bare request to change a meal is not permission to remove it.
     ambiguous = re.fullmatch(
@@ -1356,11 +1373,11 @@ def run_agent(
 
     edited = None if pending_decision is not None else edit_existing_plan(user_id, message, timezone_name, history)
     if edited is not None:
-        return edited
+        return _budgeted(user_id, edited)
 
     fallback = None if pending_decision is not None else fallback_draft_edit(user_id, message, timezone_name, history)
     if fallback is not None:
-        return fallback
+        return _budgeted(user_id, fallback)
 
     # Load the user's configured AI model.
     model = None
@@ -1440,7 +1457,7 @@ def run_agent(
         reply = f"{reply} Pantry updated: {'; '.join(summary)}."
 
     # Return structured data alongside the AI response.
-    return {
+    return _budgeted(user_id, {
         "message": reply,
         "action": "generate_plan" if decision.action == "plan_specific_meal" and "meals" in result else decision.action,
         "decision": decision.model_dump(mode="json"),
@@ -1452,4 +1469,4 @@ def run_agent(
         ),
         "calendar_events_created": 0,
         "pantry_updates": pantry_updates,
-    }
+    }, refresh=False)

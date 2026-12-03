@@ -469,6 +469,7 @@ def create_cooking_event(
     end: datetime,
     event_id: str,
     description: str = "",
+    recipe_id: str | None = None,
 ) -> dict[str, Any]:
 
     # Validate the requested cooking session.
@@ -506,6 +507,8 @@ def create_cooking_event(
             "private": {
                 "source": "thyme",
                 "event_type": "cooking",
+                # Which recipe this meal is, so the Budget page can price it later.
+                **({"thyme_recipe_id": recipe_id} if recipe_id else {}),
             }
         },
     }
@@ -575,7 +578,8 @@ def list_thyme_cooking_events(refresh_token: str, *, start: datetime, end: datet
                 if not raw_start or not raw_end:
                     raise RuntimeError('A Thyme cooking event has no valid timed interval. Check Google Calendar.')
                 event_window = TimeWindow(datetime.fromisoformat(raw_start.replace('Z', '+00:00')), datetime.fromisoformat(raw_end.replace('Z', '+00:00')))
-                events.append({'meal_name': title.removeprefix('Cook: '), 'start': event_window.start.isoformat(), 'end': event_window.end.isoformat()})
+                events.append({'meal_name': title.removeprefix('Cook: '), 'start': event_window.start.isoformat(), 'end': event_window.end.isoformat(),
+                               'event_id': item.get('id'), 'recipe_id': private.get('thyme_recipe_id') or None})
             page = data.get('nextPageToken')
             if not page:
                 break

@@ -2,6 +2,9 @@ import { useState, useRef, useEffect } from "react";
 import type { FormEvent } from "react";
 import ReactMarkdown from "react-markdown";
 import { apiFetch } from "../../lib/api";
+import { BudgetMeter } from "../budget/BudgetMeter";
+import { addedCost, mealOnSale, overBudgetNotice } from "../budget/budgetView";
+import type { PlanBudget } from "../budget/budgetView";
 
 type ChatMessage = { role: "user" | "assistant"; content: string };
 type PlannedMeal = {
@@ -13,6 +16,7 @@ type PlannedMeal = {
 export type MealPlan = {
   timezone: string; buffer_minutes: number; planned_meals: number;
   total_cooking_minutes: number; meals: PlannedMeal[];
+  budget?: PlanBudget; budget_cap?: number;
 };
 type DisplayMessage = ChatMessage & { plan?: MealPlan; lockedPlan?: boolean };
 type AgentChatResponse = { message: string; action: string; data: unknown; decision?: { action?: string }; requires_confirmation: boolean };
@@ -30,22 +34,28 @@ function safeRecipeUrl(value?: string | null) {
 }
 
 // Plan preview and approval. The approval controls are outside the meal loop.
-function MealPlanPreview({ plan, active, onScheduled, onMealScheduled, beginScheduling, endScheduling }: {
-  plan: MealPlan; active: boolean; onScheduled?: () => void;
+function MealPlanPreview({ plan, active, onAsk, onScheduled, onMealScheduled, beginScheduling, endScheduling }: {
+  plan: MealPlan; active: boolean; onAsk: (text: string) => void; onScheduled?: () => void;
   onMealScheduled?: (day: string) => void;
   beginScheduling: () => boolean; endScheduling: () => void;
 }) {
   const [scheduling, setScheduling] = useState(false);
   const [scheduledDates, setScheduledDates] = useState<string[]>([]);
   const [failedDates, setFailedDates] = useState<Record<string, string>>({});
+  const [overGuard, setOverGuard] = useState(false);
   const existingCount = plan.meals.filter(m => m.status === "already_scheduled").length;
   const proposed = plan.meals.filter(m => m.status === "proposed");
   const pending = proposed.filter(m => !scheduledDates.includes(m.date));
   const allScheduled = proposed.length > 0 && pending.length === 0;
 
-  async function approvePlan() {
+  const overNotice = overBudgetNotice(plan.budget);
+
+  async function approvePlan(skipOverGuard = false) {
     if (!active || scheduling || !pending.length) return;
-    if (!window.confirm(`Add ${pending.length} cooking events to your Google Calendar?`)) return;
+    // Over budget: a clear choice first (the inline panel replaces the usual confirm).
+    if (overNotice && !skipOverGuard) { setOverGuard(true); return; }
+    setOverGuard(false);
+    if (!overNotice && !window.confirm(`Add ${pending.length} cooking events to your Google Calendar?`)) return;
     if (!beginScheduling()) return;
     setScheduling(true);
     setFailedDates({});
@@ -59,7 +69,7 @@ function MealPlanPreview({ plan, active, onScheduled, onMealScheduled, beginSche
             method: "POST",
             body: JSON.stringify({ meal_name: meal.meal_name, start: meal.start, end: meal.end,
               description: meal.source_url ? `Recipe: ${meal.source_url}` : `Prepare ${meal.meal_name}.`,
-              buffer_minutes: plan.buffer_minutes, confirmed: true }),
+              buffer_minutes: plan.buffer_minutes, confirmed: true, ...(meal.recipe_id ? { recipe_id: meal.recipe_id } : {}) }),
           });
           const data = await response.json().catch(() => null);
           if (!response.ok || !data?.success) throw new Error(typeof data?.detail === "string" ? data.detail : "Could not confirm scheduling. Check your calendar before retrying.");
@@ -83,13 +93,19 @@ function MealPlanPreview({ plan, active, onScheduled, onMealScheduled, beginSche
         <span>{allScheduled || (existingCount > 0 && proposed.length === 0) ? "Scheduled" : scheduling ? "Scheduling" : scheduledDates.length ? "Partially scheduled" : "Not scheduled"}</span>
       </div>
       <p className="thyme-chat-plan-summary">{plan.planned_meals} {plan.planned_meals === 1 ? "meal" : "meals"} · {plan.total_cooking_minutes} minutes of new cooking{existingCount > 0 && ` · ${existingCount} already scheduled ${existingCount === 1 ? "day" : "days"}`}</p>
+      <BudgetMeter budget={plan.budget} compact />
+      {active && proposed.length > 0 && !allScheduled && plan.budget?.status === "ok" && <button type="button" className="thyme-chat-cheaper-btn" disabled={scheduling} onClick={() => onAsk("Make it cheaper")}>Make it cheaper</button>}
       {plan.meals.map(meal => {
         const url = safeRecipeUrl(meal.source_url);
+        const added = addedCost(plan.budget, meal.date);
+        const sales = mealOnSale(plan.budget, meal.date);
         return (
           <div className="thyme-chat-meal" key={meal.date}>
             <div className="thyme-chat-meal-date">{formatDate(meal.date)}</div>
             {meal.status === "proposed" ? <>
               <strong>{meal.meal_name}</strong>
+              {added && <span className="budget-badge added" title="What this meal adds to the grocery bill">{added}</span>}
+              {sales.length > 0 && <span className="budget-badge sale" title={`On sale: ${sales.join(", ")}`}>On sale</span>}
               <div className="thyme-chat-meal-time">
                 {meal.start && formatTime(meal.start, plan.timezone)}{" – "}{meal.end && formatTime(meal.end, plan.timezone)}{" · "}{meal.duration_minutes} min
               </div>
@@ -101,6 +117,13 @@ function MealPlanPreview({ plan, active, onScheduled, onMealScheduled, beginSche
         );
       })}
       <div className="thyme-chat-approval">
+        {overGuard && overNotice && <div className="budget-over-guard" role="alert">
+          <p>{overNotice}</p>
+          <div className="budget-over-actions">
+            <button type="button" className="thyme-chat-cheaper-btn" onClick={() => { setOverGuard(false); onAsk("Make it cheaper"); }}>Make it cheaper</button>
+            <button type="button" className="thyme-chat-cheaper-btn" onClick={() => void approvePlan(true)}>Add to calendar anyway</button>
+          </div>
+        </div>}
         {proposed.length > 0 && <button type="button" className="thyme-chat-approve-btn" onClick={() => void approvePlan()} disabled={!active || scheduling || allScheduled}>
           {scheduling ? "Scheduling meals..." : allScheduled ? "All meals scheduled" : !active ? "Plan not currently active" : scheduledDates.length ? `Retry ${pending.length} remaining meals` : `Approve & Schedule ${pending.length} ${pending.length === 1 ? "Meal" : "Meals"}`}
         </button>}
@@ -188,7 +211,7 @@ export function MealPlannerChat({ onScheduled, onPlanChanged, onMealScheduled }:
           <div className="thyme-chat-message-content">
             {message.role === "assistant" ? <ReactMarkdown>{message.content}</ReactMarkdown> : message.content}
           </div>
-          {message.plan && <MealPlanPreview plan={message.plan} active={!loading && index === latestPlanIndex} onScheduled={onScheduled} onMealScheduled={onMealScheduled} beginScheduling={() => beginScheduling(index)} endScheduling={endScheduling} />}
+          {message.plan && <MealPlanPreview plan={message.plan} active={!loading && index === latestPlanIndex} onAsk={text => void sendMessage(text)} onScheduled={onScheduled} onMealScheduled={onMealScheduled} beginScheduling={() => beginScheduling(index)} endScheduling={endScheduling} />}
         </div>)}
         {loading && <div className="thyme-chat-message assistant" role="status"><div className="thyme-chat-message-label">Thyme</div><div className="thyme-chat-thinking">Working on your request...</div></div>}
         <div ref={bottomRef} />

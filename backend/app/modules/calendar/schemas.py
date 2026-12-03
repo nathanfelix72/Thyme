@@ -111,6 +111,8 @@ class CookingEventRequest(BaseModel):
     description: str = Field(default="", max_length=5000)
     buffer_minutes: int = Field(default=15, ge=0, le=120)
     confirmed: bool = False
+    # The recipe this meal is (stored on the event so Budget can price it); optional for older callers.
+    recipe_id: str | None = Field(default=None, max_length=200, pattern=r"^[\w.#:-]+$")
 
 
 # Represent a cooking event that has been

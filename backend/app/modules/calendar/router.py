@@ -585,6 +585,7 @@ def schedule_cooking_event(
             end=window.end,
             event_id=event_id,
             description=body.description,
+            **({"recipe_id": body.recipe_id} if body.recipe_id else {}),
         )
 
     except PermissionError as exc:

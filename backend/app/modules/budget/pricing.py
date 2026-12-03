@@ -82,6 +82,13 @@ def cheapest_match(matches: list[dict[str, Any]]) -> dict[str, Any] | None:
     return best
 
 
+def is_cached(ingredient_id: str, location_id: str) -> bool:
+    """True when lookup_matches would answer from the cache (no Kroger request)."""
+    with _lock:
+        hit = _cache.get((ingredient_id, location_id))
+        return bool(hit and _now() - hit[0] < CACHE_TTL_SECONDS)
+
+
 def lookup_matches(ingredient_id: str, term: str, location_id: str) -> list[dict[str, Any]]:
     """Kroger matches for an ingredient at a store, cached for 24 hours.
 
