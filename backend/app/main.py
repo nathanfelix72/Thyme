@@ -27,6 +27,7 @@ from app.modules.recipes.router import router as recipes_router
 from app.modules.recipes.shared_router import router as shared_library_router
 from app.modules.recipes.smart_import_router import router as smart_import_router
 from app.modules.settings.router import router as settings_router
+from app.modules.shop.cart_router import router as cart_router
 from app.modules.shop.kroger_router import router as kroger_router
 from app.modules.shop.order_router import router as order_router
 from app.modules.shop.router import router as shop_router
@@ -89,6 +90,7 @@ app.include_router(calendar_router)
 app.include_router(shop_router)
 app.include_router(kroger_router)
 app.include_router(order_router)
+app.include_router(cart_router)
 app.include_router(budget_router)
 
 

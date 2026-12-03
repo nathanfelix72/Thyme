@@ -286,8 +286,11 @@ def test_nothing_is_added_without_approval(world):
 def test_request_cannot_smuggle_items_into_the_cart(world):
     run = begin(world, ("cream", "milk"))
     act(world, run, "approve")
-    smuggled = {"items": [{"upc": C, "quantity": 9}], "upcs": [B]}
-    assert add(world, run, body=smuggled).json()["added"] == 1
+    # Products and quantities can't be named: checked items are only (pos, version).
+    smuggled = {"items": [{"upc": C, "quantity": 9}]}
+    assert add(world, run, body=smuggled).status_code == 422
+    assert world.carts == []
+    assert add(world, run, body={"upcs": [B]}).json()["added"] == 1
     assert world.carts == [[(A, 1, "PICKUP")]]
 
 
@@ -402,6 +405,63 @@ def test_add_marks_items_added_and_only_once(world):
     assert (body["added"], body["run"]["items"][0]["status"]) == (1, "added")
     assert add(world, run).status_code == 409
     assert len(world.carts) == 1
+
+
+def test_added_items_are_saved_to_the_thyme_cart(world):
+    run = begin(world)
+    act(world, run, "approve")
+    add(world, run)
+    [line] = world.client.get("/api/cart", headers=ME).json()["items"]
+    assert (line["upc"], line["source"], line["unknown"]) == (A, "Soup", False)
+    assert world.client.get("/api/cart", headers=OTHER).json()["items"] == []
+
+
+# --- adding the checked items ---
+
+
+def checked(world, run, *positions):
+    items = fetch(world, run).json()["items"]
+    return {"items": [{"pos": p, "version": items[p]["version"]} for p in positions]}
+
+
+def test_adds_only_the_checked_items(world):
+    run = begin(world, ("cream", "milk"))
+    act(world, run, "change", 1, upc=B, quantity=1)
+    body = add(world, run, body=checked(world, run, 1)).json()
+    assert body["added"] == 1
+    assert world.carts == [[(B, 1, "PICKUP")]]
+    assert [i["status"] for i in body["run"]["items"]] == ["pending", "added"]
+
+
+def test_unchecking_an_earlier_approval_leaves_it_out(world):
+    run = begin(world, ("cream", "milk"))
+    act(world, run, "approve", 0)
+    act(world, run, "change", 1, upc=B, quantity=1)
+    add(world, run, body=checked(world, run, 1))
+    assert world.carts == [[(B, 1, "PICKUP")]]
+    assert statuses(world, run) == ["pending", "added"]
+
+
+def test_checked_items_wait_for_every_search(world):
+    world.defer = True
+    run = begin(world, ("cream", "milk"))
+    world.jobs.pop(0)()  # only the first is found
+    res = add(world, run, body={"items": [{"pos": 0, "version": 3}]})
+    assert res.status_code == 409 and "every item" in res.json()["detail"]
+    assert world.carts == []
+
+
+def test_a_stale_check_adds_nothing(world):
+    run = begin(world, ("cream", "milk"))
+    stale = checked(world, run, 0, 1)
+    act(world, run, "change", 1, upc=B, quantity=2)
+    assert add(world, run, body=stale).status_code == 409
+    assert world.carts == [] and statuses(world, run) == ["pending", "pending"]
+
+
+def test_nothing_checked_is_refused(world):
+    run = begin(world)
+    assert add(world, run, body={"items": []}).status_code == 409
 
 
 def test_delivery_is_passed_on(world):

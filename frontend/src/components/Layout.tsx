@@ -4,6 +4,7 @@ import { NavLink, Outlet } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { apiFetch, PROFILE_UPDATED_EVENT } from "../lib/api";
 import { watchSystemTheme } from "../lib/theme";
+import { CART_CHANGED_EVENT } from "../modules/cart/cartEvents";
 
 const STORAGE_KEY = "thyme-sidebar-collapsed";
 
@@ -12,6 +13,7 @@ const mainLinks = [
   { to: "/library", label: "Library", icon: "▤" },
   { to: "/plan", label: "Plan", icon: "▦" },
   { to: "/shop", label: "Shop", icon: "▣" },
+  { to: "/cart", label: "Cart", icon: "⊡" },
   { to: "/pantry", label: "My pantry", icon: "♧" },
   { to: "/budget", label: "Budget", icon: "◈" },
 ];
@@ -19,6 +21,7 @@ const mainLinks = [
 export function Layout() {
   const { ready, signedIn, email, isAdmin, signOut } = useAuth();
   const [displayName, setDisplayName] = useState<string | null>(null);
+  const [cartCount, setCartCount] = useState(0);
   const [collapsed, setCollapsed] = useState(() => {
     try {
       return localStorage.getItem(STORAGE_KEY) === "1";
@@ -63,6 +66,29 @@ export function Layout() {
       });
     return () => {
       cancelled = true;
+    };
+  }, [ready, signedIn]);
+
+  useEffect(() => {
+    // The count is only shown in the signed-in nav.
+    if (!ready || !signedIn) return;
+    let cancelled = false;
+    function loadCount() {
+      apiFetch("/api/cart")
+        .then(async (res) => {
+          if (!res.ok) return;
+          const data = await res.json();
+          if (!cancelled) setCartCount((data.items || []).length);
+        })
+        .catch(() => {
+          /* ignore */
+        });
+    }
+    loadCount();
+    window.addEventListener(CART_CHANGED_EVENT, loadCount);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(CART_CHANGED_EVENT, loadCount);
     };
   }, [ready, signedIn]);
 
@@ -120,7 +146,9 @@ export function Layout() {
               <span className="sidebar-icon" aria-hidden="true">
                 {link.icon}
               </span>
-              <span className="sidebar-label">{link.label}</span>
+              <span className="sidebar-label">
+                {link.to === "/cart" && cartCount ? `${link.label} (${cartCount})` : link.label}
+              </span>
             </NavLink>
           ))}
           {isAdmin ? (

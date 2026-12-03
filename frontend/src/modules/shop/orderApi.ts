@@ -141,3 +141,13 @@ export function rememberRun(recipeId: string, runId: string | null): void {
     /* private window: the run just isn't remembered */
   }
 }
+
+/** Checkable: found, and not added yet. */
+export function isCheckable(item: OrderItem): boolean {
+  return ["pending", "approved"].includes(item.status) && item.product != null;
+}
+
+/** Checked unless the agent isn't sure or it matches an excluded ingredient. */
+export function checkedByDefault(item: OrderItem): boolean {
+  return item.confidence !== "low" && !item.product?.excluded_because;
+}
