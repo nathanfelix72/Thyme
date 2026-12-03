@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../../lib/api";
+import { AllergenTags } from "./AllergenTags";
 import { KeywordBadges } from "./KeywordBadges";
 import { RecipeImage } from "./RecipeImage";
 import { LetterTabs, letterKey, useLetterTab } from "./LetterTabs";
@@ -15,11 +16,13 @@ export function ThymeLibraryTab({
   recipes,
   loaded,
   busy,
+  pantryKeywords,
   onOpen,
 }: {
   recipes: RecipeSummary[];
   loaded: boolean;
   busy: boolean;
+  pantryKeywords: string[];
   onOpen: (recipeId: string) => void;
 }) {
   const marks = useRecipeMarks();
@@ -186,8 +189,8 @@ export function ThymeLibraryTab({
                         : "No ratings yet"}
                     </span>
                     <RatingBadge rating={marks.ratingOf(r.recipe_id, "shared")} />
-                    <KeywordBadges keywords={r.ingredient_keywords} limit={5} />
-                    {r.preview ? <span className="index-card-preview">{r.preview}</span> : null}
+                    <KeywordBadges keywords={r.ingredient_keywords} maxRows={2} pantryKeywords={pantryKeywords} />
+                    <AllergenTags allergens={r.allergens} />
                     </span>
                   </button>
                   <BookmarkButton recipeId={r.recipe_id} owner="shared" title={r.title} />

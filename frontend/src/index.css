@@ -3108,8 +3108,7 @@ h1 {
   margin: 0;
   padding: 0.25rem 0 0;
   display: grid;
-  /* Horizontal cards (image on the left) read best at 320px or wider. */
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
 }
 
@@ -3895,6 +3894,32 @@ h1 {
 .my-notes-row { display: flex; align-items: center; gap: 0.75rem; }
 .library-rating-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
 .library-rating-controls select { margin-left: 0.4rem; }
+.library-rating-controls .library-sort-select {
+  min-width: 8.5rem;
+  margin-left: 0.4rem;
+  padding: 0.45rem 2rem 0.45rem 0.75rem;
+  border: 1px solid rgba(42, 74, 48, 0.28);
+  border-radius: 10px;
+  appearance: none;
+  background-color: var(--input-bg);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20' fill='none'%3E%3Cpath d='m5 7.5 5 5 5-5' stroke='%235d6b5d' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.6rem center;
+  background-size: 1rem;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.library-rating-controls .library-sort-select:focus-visible {
+  outline: 2px solid var(--leaf-deep);
+  outline-offset: 2px;
+}
+
+.library-rating-controls .library-sort-select option {
+  background: var(--modal-bg);
+  color: var(--ink);
+}
 
 /* ---- Thyme library ---- */
 .library-tabs { display: flex; gap: 0.25rem; margin: 0 0 1rem; border-bottom: 1px solid var(--line); }

@@ -3,8 +3,10 @@ import { Link } from "react-router-dom";
 import { useAuth } from "../../auth/AuthContext";
 import { apiFetch } from "../../lib/api";
 import { AuthGate } from "./AuthGate";
+import { AllergenTags } from "./AllergenTags";
 import { errorDetail } from "./helpers";
-import { KeywordBadges } from "./KeywordBadges";
+import { KeywordBadges, normalizeIngredientLabel } from "./KeywordBadges";
+import { useIngredientOptions } from "./IngredientTypeahead";
 import { RecipeDrawer } from "./RecipeDrawer";
 import { LetterTabs, letterKey, useLetterTab } from "./LetterTabs";
 import { RecipeImage } from "./RecipeImage";
@@ -30,6 +32,8 @@ export function LibraryPage() {
   const [query, setQuery] = useState("");
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
   const marks = useRecipeMarks();
+  const ingredientOptions = useIngredientOptions();
+  const [pantryNames, setPantryNames] = useState<string[]>([]);
   const [sortMode, setSortMode] = useState<SortMode>("default");
   const [ratedFourPlus, setRatedFourPlus] = useState(false);
   // "See all in Library" on Explore arrives with ?saved=1.
@@ -69,6 +73,32 @@ export function LibraryPage() {
       .catch(() => setSharedList([]))
       .finally(() => setSharedLoaded(true));
   }, [loadLibrary, ready, signedIn]);
+
+  useEffect(() => {
+    if (!ready || !signedIn) return;
+    let live = true;
+    apiFetch("/api/pantry")
+      .then((res) => (res.ok ? res.json() : { items: [] }))
+      .then((data: { items?: { name: string; kind?: string | null }[] }) => {
+        if (live) setPantryNames((data.items || []).filter((item) => item.kind !== "leftover").map((item) => item.name));
+      })
+      .catch(() => {
+        if (live) setPantryNames([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, [ready, signedIn]);
+
+  const pantryKeywords = useMemo(() => {
+    const names = new Set(pantryNames.map(normalizeIngredientLabel));
+    for (const option of ingredientOptions) {
+      if (option.aliases.some((alias) => names.has(normalizeIngredientLabel(alias)))) {
+        option.aliases.forEach((alias) => names.add(normalizeIngredientLabel(alias)));
+      }
+    }
+    return [...names];
+  }, [pantryNames, ingredientOptions]);
 
   // "My library" = my own recipes + Thyme-library recipes I rated 4+ (unless I
   // already made my own copy, which then stands in for the original).
@@ -337,6 +367,7 @@ export function LibraryPage() {
             recipes={sharedList}
             loaded={sharedLoaded}
             busy={busy}
+            pantryKeywords={pantryKeywords}
             onOpen={(id) => void openRecipe(id, "shared")}
           />
         </div>
@@ -406,6 +437,7 @@ export function LibraryPage() {
                   <label className="check-row">
                     Sort
                     <select
+                      className="library-sort-select"
                       value={sortMode}
                       onChange={(e) => setSortMode(e.target.value as SortMode)}
                     >
@@ -526,13 +558,10 @@ export function LibraryPage() {
                           <RatingBadge rating={marks.ratingOf(r.recipe_id, isShared ? "shared" : "me")} />
                           <KeywordBadges
                             keywords={r.ingredient_keywords}
-                            limit={5}
+                            maxRows={2}
+                            pantryKeywords={pantryKeywords}
                           />
-                          {r.preview ? (
-                            <span className="index-card-preview">
-                              {r.preview}
-                            </span>
-                          ) : null}
+                          <AllergenTags allergens={r.allergens} />
                           </span>
                         </button>
                         <BookmarkButton recipeId={r.recipe_id} owner={isShared ? "shared" : "me"} title={r.title} />
@@ -543,7 +572,7 @@ export function LibraryPage() {
                             disabled={busy}
                             onClick={() => onDelete(r.recipe_id, r.title)}
                           >
-                            Remove
+                            Remove from library
                           </button>
                         )}
                       </li>
