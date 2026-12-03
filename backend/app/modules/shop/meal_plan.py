@@ -443,10 +443,10 @@ def shortlist(
         have = len(out.candidates.get(meal, []))
         if have == 0:
             notes.append(f"No recipe fits {meal}. Tag some recipes \"{meal}\" on the recipe page.")
-        elif have < count and not req.leftovers:
+        elif have < count:
             notes.append(
                 f"Only {have} recipe{'s' if have != 1 else ''} fit {meal} for {count} "
-                f"meals, so some will repeat."
+                f"meals, so some will repeat or be leftovers."
             )
     if duplicates:
         notes.append(f"{duplicates} duplicate copies of recipes were counted once.")
@@ -455,7 +455,7 @@ def shortlist(
             f"{guessed} recipe{'s have' if guessed != 1 else ' has'} meal types guessed from "
             "the title. Fix them with meal tags on the recipe page."
         )
-    if no_servings and req.leftovers:
+    if no_servings:
         notes.append(
             f"{no_servings} recipe{'s have' if no_servings != 1 else ' has'} no servings, "
             "so leftovers can't be counted for them."

@@ -101,10 +101,11 @@ def test_shortlist_fits_meals_and_works_out_facts(library):
 
 def test_max_minutes_and_leftovers_notes(library):
     body = _shortlist(library, max_minutes=60,
-                      priorities=["variety", "quick", "pantry"], leftovers=2).json()
+                      priorities=["variety", "quick", "pantry"]).json()
     assert [c["title"] for c in body["candidates"]["dinner"]] == ["Taco Soup"]
     notes = " ".join(body["notes"])
-    assert "Only" not in notes  # leftovers can fill the other dinners
+    # Leftovers are the planner's call, so it may fill the other dinners with them.
+    assert "Only 1 recipe fit dinner for 3 meals, so some will repeat or be leftovers." in notes
     assert "no servings" in notes
 
 

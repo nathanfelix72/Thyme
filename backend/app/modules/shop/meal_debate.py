@@ -11,8 +11,14 @@ its tool.
 3. The agent checks the result as a real week of meals and against what
    was asked, reruns with changed instructions if needed (or edits by
    hand with set_plan), reads recipes with recipe_details, and calls
-   finish with a summary. "Change something" runs the same loop from the
-   current plan and its instructions.
+   finish with a summary. "Change something" resumes the same
+   conversation, so the agent remembers what it tried.
+
+The loop is a LangGraph graph (see _graph): planner <-> tools -> save ->
+review, which pauses for the person.
+
+Leftovers are the agent's call, not a setting: it links them where they
+help (lunch from last night's dinner, fewer recipes to cook, busy days).
 
 Code checks every plan: only shortlisted recipes, every slot filled once,
 no recipe cooked twice, leftovers from an earlier day's cooking, at most 3
@@ -23,15 +29,16 @@ buy, so no model does arithmetic.
 from __future__ import annotations
 
 import json
-from collections import Counter
 import logging
 import math
 import threading
 import time
 import uuid
 from datetime import date, timedelta
-from typing import Any, Callable, Literal
+from typing import Annotated, Any, Callable, Literal, TypedDict
 
+from langchain_core.messages import AnyMessage
+from langgraph.graph.message import add_messages
 from pydantic import BaseModel, Field, ValidationError
 
 from app.modules.recipes.schemas import Recipe
@@ -130,9 +137,6 @@ class _Facts:
             self.by_meal[meal] = {c.recipe_id for c in found}
         self.slots = meal_plan.plan_slots(req)
         self.days = max((d for d, _ in self.slots), default=0)
-        # Times one dish may be eaten again: the form's setting, raised when
-        # the planner links leftovers because the person asked for them.
-        self.leftovers = req.leftovers
         # Recipe ids the planner told the app to avoid (its last plan_with).
         self.avoid: set[str] = set()
         # (day, meal) -> recipe id of the meals the person is already making.
@@ -235,12 +239,11 @@ def _calendar(user_id: str, facts: _Facts) -> None:
 
 
 def _check(meals: list[_Meal], facts: _Facts) -> tuple[list[PlannedMeal], list[str]]:
-    """The plan's valid meals, and what's wrong with it."""
-    allowed = facts.leftovers  # times one dish may be eaten again
+    """The plan's valid meals, and what's wrong with it. Leftovers are the
+    planner's call; code only checks they can be eaten safely."""
     problems: list[str] = []
     out: dict[tuple[int, str], PlannedMeal] = {}
     cooked: dict[int, set[str]] = {}  # day -> recipe ids cooked that day
-    eaten_again: dict[tuple[int, str], int] = {}  # (day cooked, recipe) -> times
     slots = set(facts.slots)
     # Meals cooked fresh, and every recipe that could be cooked.
     cooking = len(facts.slots) - sum(1 for m in meals if m.leftovers_from_day is not None)
@@ -266,9 +269,6 @@ def _check(meals: list[_Meal], facts: _Facts) -> tuple[list[PlannedMeal], list[s
             )
             continue
         if m.leftovers_from_day is not None:
-            if not allowed:
-                problems.append(f"{where}: leftovers aren't allowed in this plan.")
-                continue
             if m.leftovers_from_day >= m.day or rid not in cooked.get(m.leftovers_from_day, set()):
                 problems.append(
                     f"{where}: leftovers must come from a recipe cooked on an earlier day."
@@ -280,14 +280,6 @@ def _check(meals: list[_Meal], facts: _Facts) -> tuple[list[PlannedMeal], list[s
                     "something else or cook it again later."
                 )
                 continue
-            source = (m.leftovers_from_day, rid)
-            if eaten_again.get(source, 0) >= allowed:
-                problems.append(
-                    f"{where}: {candidate.title} is already eaten again {allowed} "
-                    f"time{'s' if allowed != 1 else ''}, the most allowed."
-                )
-                continue
-            eaten_again[source] = eaten_again.get(source, 0) + 1
         else:
             # Any candidate may fill any meal: meal tags are hints the
             # planner weighs, not a rule. Cooking a recipe twice is fine
@@ -296,7 +288,7 @@ def _check(meals: list[_Meal], facts: _Facts) -> tuple[list[PlannedMeal], list[s
                     and len(pool) >= cooking):
                 problems.append(
                     f"{where}: {candidate.title} is already cooked; choose another "
-                    "recipe" + (" or mark it leftovers" if allowed else "") + "."
+                    "recipe or mark it leftovers."
                 )
                 continue
             cooked.setdefault(m.day, set()).add(rid)
@@ -555,9 +547,6 @@ class _Bench:
             return {"error": "Fix these instructions and call plan_with again.",
                     "problems": errors}
 
-        # Leftovers the person asked for are allowed whatever the form said.
-        eaten = Counter(links.values())
-        facts.leftovers = max(facts.req.leftovers, max(eaten.values(), default=0))
         facts.avoid = avoid
         plan = meal_plan.optimize(
             facts.slots, facts.short, facts.req.priorities, fixed=fixed, links=links,
@@ -682,8 +671,8 @@ def _label(pid: str) -> str:
     return next(p.label for p in meal_plan.PRIORITIES if p.id == pid)
 
 
-def _rules(leftovers: int) -> str:
-    rules = (
+def _rules() -> str:
+    return (
         "Rules: fill every slot exactly once, with a candidate id. Don't cook "
         "the same recipe twice.\n"
         "Meal types are your call. Each candidate shows the meals it's tagged "
@@ -694,27 +683,18 @@ def _rules(leftovers: int) -> str:
         "dinner only now and then (breakfast for dinner), and dinners rarely "
         "suit breakfast. Never plan a dessert, side, snack or drink as a meal. "
         "The app's own plan keeps to each meal's suggested list: to use a "
-        "recipe at another meal, name it in plan_with's prefer or only."
+        "recipe at another meal, name it in plan_with's prefer or only.\n"
+        "Leftovers are your call: a meal may be leftovers of a recipe cooked "
+        "at an earlier meal (plan_with's leftovers, or set_plan's "
+        "leftovers_from_day), eaten within "
+        f"{LEFTOVER_DAYS} days of cooking. Use them where they help: the person "
+        "asks for them (lunch from last night's dinner), they mean fewer "
+        "recipes to cook and buy for, or a day is too busy to cook. Only with "
+        "dishes that reheat or pack well (soups, chili, casseroles, pasta "
+        "bakes, grain bowls), not salads or fried food. Don't serve the same "
+        "dish so often the week feels repetitive. Code makes the cooked recipe "
+        "big enough."
     )
-    if leftovers:
-        times = "once" if leftovers == 1 else f"up to {leftovers} times"
-        rules += (
-            " Leftovers are allowed, not required: a meal may be leftovers of "
-            "a recipe cooked on an earlier day (give that recipe's id and set "
-            "leftovers_from_day), eaten at any meal within "
-            f"{LEFTOVER_DAYS} days of cooking. One cooked dish may be eaten "
-            f"again {times}. Use leftovers where they help the priorities "
-            "(fewer recipes to cook and buy for), with recipes that reheat "
-            "well (soups, chili, casseroles, pasta bakes), not salads or "
-            "fried food. Code makes the cooked recipe big enough."
-        )
-    else:
-        rules += (
-            " The form says no leftovers, so cook every meal fresh, unless the "
-            "person asks for leftovers in their own words: then plan them with "
-            "plan_with's leftovers."
-        )
-    return rules
 
 
 def _have(facts: _Facts, name: str) -> str:
@@ -743,7 +723,7 @@ def _prefix(facts: _Facts) -> str:
         + "The facts below were worked out from the recipes. Trust them and "
         "don't assume facts that aren't listed.\n\n"
         + facts.text()
-        + "\n\n" + _rules(facts.req.leftovers)
+        + "\n\n" + _rules()
     )
 
 
@@ -757,6 +737,22 @@ class _Job:
         self.facts = facts  # kept for revisions
         self.instructions: dict[str, Any] = {}  # the planner's last plan_with
         self.spent = 0.0  # dollars so far (lock held)
+        # The planner graph (see _graph) and what it works on.
+        self.bench = _Bench(facts)  # the working plan, beside the graph
+        self.steps: list[AgentStep] = []  # what the planner did, for the page
+        # (reply id, call position) per step, to keep a reply's calls in order.
+        self.step_keys: list[tuple[str | None, int]] = []
+        self.tool_lock = threading.Lock()  # one tool at a time on the bench
+        self.graph: Any = None
+        self.thread_id = ""  # the graph's conversation
+        self.model_name: str | None = None  # the Claude model, for its price
+        # The budget for the request being worked on (see _PlannerMiddleware).
+        self.turns = 0
+        self.started = time.monotonic()
+
+    def set_steps(self, steps: list[AgentStep]) -> None:
+        self.steps = list(steps)
+        self.step_keys = [(None, 0)] * len(steps)
 
     def add_cost(self, dollars: float) -> None:
         with _lock:
@@ -989,29 +985,25 @@ _NUDGE = "Use your tools. Call finish when the plan is ready."
 
 
 def _planner_model(user_id: str) -> tuple[Any, str | None]:
-    """The user's own model with the planner's tools, and the Claude model's
-    name (for its price), or None for other providers. Tests replace this."""
+    """The user's own chat model, and the Claude model's name (for its price
+    and caching), or None for other providers. create_agent binds the tools.
+    Tests replace this."""
     from app.modules.settings.store import get_store
     from app.modules.shared.llm import build_chat_model
     from app.modules.shop import model_call
 
     settings = get_store().get(user_id)
     provider = settings.provider_for("shop_agent")
-    tools = list(PLANNER_TOOLS.values())
     if provider == "anthropic":
         name = config.MEAL_PLANNER_CLAUDE_MODEL
-        model = model_call.claude(user_id, name, config.MEAL_PLANNER_CLAUDE_EFFORT)
-        # Cache the whole conversation so far on every reply, not just the
-        # facts: each turn re-sends all the earlier ones, and cached input
-        # costs a tenth as much.
-        return model.bind_tools(tools).bind(cache_control={"type": "ephemeral"}), name
+        return model_call.claude(user_id, name, config.MEAL_PLANNER_CLAUDE_EFFORT), name
     model = build_chat_model(
         provider,
         openai_api_key=settings.openai_api_key,
         ollama_model=settings.ollama_model,
         temperature=0,
     )
-    return model.bind_tools(tools), None
+    return model, None
 
 
 def _said(reply: Any) -> str:
@@ -1089,32 +1081,315 @@ def _step_text(name: str, args: dict[str, Any], result: dict[str, Any], facts: _
     return name
 
 
-def _ask_model(job: _Job, model: Any, name: str | None, messages: list[Any], seconds: float) -> Any:
-    """One reply, with one retry; a missing key isn't retried."""
-    from app.modules.shop.agent import invoke_within
+# --- the graph ---
+#
+#   START -> planner -> save -> review (paused for the person)
+#              ^                  |
+#              +------------------+  "Change something": same conversation
+#
+# `planner` is a LangChain agent (create_agent): the model and its tools in a
+# loop, with _PlannerMiddleware for what's particular to this planner. The
+# bench (the working plan) lives beside the graph on the job, like the shop
+# agent's ShopContext: every tool acts on it through code.
 
-    last: Exception | None = None
-    for _attempt in range(2):
+
+class PlannerState(TypedDict):
+    messages: Annotated[list[AnyMessage], add_messages]
+
+
+def _config(job: _Job) -> dict[str, Any]:
+    # The planner's own steps (model, tools, hooks) count toward the limit.
+    return {"configurable": {"thread_id": job.thread_id},
+            "recursion_limit": 6 * MAX_TURNS + 20}
+
+
+def _opening(facts: _Facts, name: str | None, task: str) -> Any:
+    """The first message: the facts (the same every time, so cached), then the job."""
+    from langchain_core.messages import HumanMessage
+
+    first: dict[str, Any] = {"type": "text", "text": _prefix(facts)}
+    if name:
+        first["cache_control"] = {"type": "ephemeral"}
+    return HumanMessage(content=[first, {"type": "text", "text": task}])
+
+
+def _change_task(bench: _Bench, message: str) -> str:
+    """A change to a plan the planner just made, in the same conversation:
+    it remembers how it got there, so this is only the new request."""
+    return (
+        "The person looked at the plan and asks for a change: "
+        f"\"{message}\"\n\n"
+        "The plan now:\n" + _situation(bench)
+        + "Change the plan to do what they ask, keeping what they asked for "
+        "before and changing as little else as you can: usually by adding to "
+        "your last plan_with instructions and calling it again. If it can't be "
+        "done, or the request is unclear, leave the plan as it is and say why. "
+        "Then call finish with a 1-2 sentence summary of what you changed (no "
+        f"scores). You have at most {MAX_TURNS} replies."
+    )
+
+
+def _tools(job: _Job) -> list[Any]:
+    """The planner's tools as LangChain tools. Each runs on the job's bench."""
+    from langchain_core.tools import StructuredTool
+
+    def runner(name: str) -> Callable[..., str]:
+        def run(**args: Any) -> str:
+            return json.dumps(job.bench.run(name, args))
+        return run
+
+    return [
+        StructuredTool.from_function(
+            func=runner(name), name=name, args_schema=schema,
+            description=" ".join((schema.__doc__ or name).split()),
+        )
+        for name, schema in PLANNER_TOOLS.items()
+    ]
+
+
+def _planner_middleware(job: _Job) -> Any:
+    """What makes the planner more than a plain tool loop: it ends only on a
+    valid finish, is nudged when it answers without tools, has a turn and
+    time budget, retries the model once, counts what it costs, and records
+    each tool call for the page."""
+    from langchain.agents.middleware import AgentMiddleware, hook_config
+    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+
+    class _PlannerMiddleware(AgentMiddleware):
+        @hook_config(can_jump_to=["end"])
+        def before_model(self, state: Any, runtime: Any) -> dict[str, Any] | None:
+            # finish succeeded on the last tool call: the plan is done.
+            if job.bench.finished is not None:
+                return {"jump_to": "end"}
+            if job.turns >= MAX_TURNS or time.monotonic() - job.started >= MAX_SECONDS:
+                return {"jump_to": "end"}  # save keeps the last working plan
+            return None
+
+        def wrap_model_call(self, request: Any, handler: Callable[[Any], Any]) -> Any:
+            """One reply within the time left, with one retry; a missing key
+            (ValueError) or the deadline isn't retried."""
+            last: Exception | None = None
+            for _attempt in range(2):
+                left = MAX_SECONDS - (time.monotonic() - job.started)
+                try:
+                    response = _within(lambda: handler(request), left)
+                except (ValueError, TimeoutError):
+                    raise
+                except Exception as exc:
+                    last = exc
+                    continue
+                job.turns += 1
+                if job.model_name:
+                    for reply in response.result:
+                        if isinstance(reply, AIMessage):
+                            usage = (reply.response_metadata or {}).get("usage") or {}
+                            job.add_cost(_cost(job.model_name, usage))
+                return response
+            assert last is not None
+            raise last
+
+        @hook_config(can_jump_to=["model"])
+        def after_model(self, state: Any, runtime: Any) -> dict[str, Any] | None:
+            reply = state["messages"][-1]
+            # Every call must get a reply, or the provider rejects the history.
+            answers: list[Any] = [
+                ToolMessage(json.dumps({"error": "That call wasn't valid JSON. Try again."}),
+                            tool_call_id=bad.get("id") or "invalid")
+                for bad in getattr(reply, "invalid_tool_calls", None) or []
+            ]
+            if not getattr(reply, "tool_calls", None):
+                return {"messages": [*answers, HumanMessage(content=_NUDGE)], "jump_to": "model"}
+            return {"messages": answers} if answers else None
+
+        def wrap_tool_call(self, request: Any, handler: Callable[[Any], Any]) -> Any:
+            call = request.tool_call
+            args = call.get("args") or {}
+            with job.tool_lock:  # one tool at a time on the bench
+                reply = _ai_for(request.state, call["id"])
+                if job.bench.finished is not None:
+                    message = ToolMessage("Ignored: you already finished.",
+                                          tool_call_id=call["id"], status="error")
+                    result: dict[str, Any] = {"error": "Ignored: you already finished."}
+                else:
+                    schema = PLANNER_TOOLS.get(call["name"])
+                    try:
+                        if schema is None:
+                            raise KeyError(call["name"])
+                        schema.model_validate(args)
+                    except KeyError:
+                        result = {"error": f"There's no tool called {call['name']!r}."}
+                        message = ToolMessage(json.dumps(result), tool_call_id=call["id"])
+                    except ValidationError as exc:
+                        result = {"error": "Those arguments don't fit the tool: "
+                                  + "; ".join(e["msg"] for e in exc.errors()[:3])}
+                        message = ToolMessage(json.dumps(result), tool_call_id=call["id"])
+                    else:
+                        message = handler(request)
+                        try:
+                            result = json.loads(message.content)
+                        except (TypeError, ValueError):
+                            result = {"error": str(message.content)[:300]}
+                _record(job, reply, call, args, result)
+            return message
+
+    return _PlannerMiddleware()
+
+
+def _within(work: Callable[[], Any], seconds: float) -> Any:
+    """Run `work`, giving up at the deadline even if the provider hangs."""
+    import queue
+
+    box: queue.Queue[tuple[bool, Any]] = queue.Queue(maxsize=1)
+
+    def run() -> None:
         try:
-            reply = invoke_within(model, messages, seconds)
-        except Exception as exc:
-            last = exc
-            if isinstance(exc, (ValueError, TimeoutError)):
-                raise
-            continue
-        if name:
-            usage = (getattr(reply, "response_metadata", None) or {}).get("usage") or {}
-            job.add_cost(_cost(name, usage))
-        return reply
-    assert last is not None
-    raise last
+            box.put((True, work()))
+        except Exception as exc:  # noqa: BLE001 — re-raised in the caller
+            box.put((False, exc))
+
+    threading.Thread(target=run, daemon=True).start()
+    try:
+        ok, value = box.get(timeout=max(0.01, seconds))
+    except queue.Empty as exc:
+        raise TimeoutError from exc
+    if not ok:
+        raise value
+    return value
+
+
+def _ai_for(state: Any, call_id: str) -> Any:
+    """The model reply that made a tool call."""
+    for message in reversed(state["messages"]):
+        if any(c.get("id") == call_id for c in getattr(message, "tool_calls", None) or []):
+            return message
+    return None
+
+
+def _record(job: _Job, reply: Any, call: dict[str, Any], args: dict[str, Any],
+            result: dict[str, Any]) -> None:
+    """One step for the page, in the order the model made its calls (they
+    can run in parallel). What the model wrote goes with its first call."""
+    bench = job.bench
+    ids = [c.get("id") for c in getattr(reply, "tool_calls", None) or []]
+    position = ids.index(call["id"]) if call["id"] in ids else len(ids)
+    why = str(args.get("why", "")).strip()
+    step = AgentStep(
+        tool=call["name"],
+        thought=why or (_said(reply) if reply is not None and position == 0 else ""),
+        text=_step_text(call["name"], args, result, bench.facts, bench.plan),
+    )
+    reply_id = getattr(reply, "id", None)
+    # Steps from this same reply that came later in its calls go after this one.
+    at = len(job.steps)
+    while at > 0 and job.step_keys[at - 1][0] == reply_id and job.step_keys[at - 1][1] > position:
+        at -= 1
+    job.steps.insert(at, step)
+    job.step_keys.insert(at, (reply_id, position))
+    _update(job, steps=list(job.steps), cost=job.cost(), score=bench.valid_score())
+
+
+def _graph(job: _Job) -> Any:
+    """The planner for one plan, with its own memory of the conversation."""
+    from langchain.agents import create_agent
+    from langchain_core.messages import HumanMessage
+    from langgraph.checkpoint.memory import InMemorySaver
+    from langgraph.graph import START, StateGraph
+    from langgraph.types import interrupt
+
+    model, name = _planner_model(job.user_id)
+    job.model_name = name
+    middleware = [_planner_middleware(job)]
+    if name:
+        from langchain_anthropic.middleware import AnthropicPromptCachingMiddleware
+
+        # Cache the whole conversation so far on every reply: each turn
+        # re-sends all the earlier ones, and cached input costs a tenth as much.
+        middleware.append(AnthropicPromptCachingMiddleware())
+    planner = create_agent(model, _tools(job), middleware=middleware, name="planner")
+
+    def save(state: PlannerState) -> dict[str, Any]:
+        """The plan the person sees: the finished one, or the last working one."""
+        bench = job.bench
+        facts = bench.facts
+        plan = bench.plan
+        notes = facts.notes
+        if not plan:
+            # The planner never planned: the app's own best plan instead.
+            plan = meal_plan.optimize(facts.slots, facts.short, facts.req.priorities,
+                                      fixed=facts.fixed)
+            bench.problems = []
+        job.instructions = bench.instructions
+        if bench.finished is None:
+            notes.append(
+                "The planner ran out of steps, so this is its last working plan"
+                + (" with the gaps filled in by the app." if bench.problems else ".")
+            )
+            if bench.problems:
+                plan = _fill_gaps(plan, facts)
+        summary = bench.finished.summary.strip() if bench.finished else ""
+        with _lock:
+            chat = list(job.debate.chat)
+            draft = job.debate.draft_score  # the app's first plan stays the baseline
+        chat.append(ChatTurn(role="planner", text=summary or "I ran out of steps; this is my "
+                             "last working plan."))
+        _update(
+            job, status="done", stage="", error=None, plan=batches(plan, facts),
+            steps=list(job.steps), summary=summary,
+            trade_offs=[x.strip() for x in (bench.finished.trade_offs if bench.finished else [])
+                        if x.strip()],
+            draft_score=draft or bench.draft,
+            score=meal_plan.score_plan(plan, facts.short, facts.req.priorities),
+            packages=meal_plan.shopping(plan, facts.short),
+            groceries=meal_plan.groceries(plan, facts.short),
+            notes=notes, chat=chat, cost=job.cost(),
+        )
+        return {}
+
+    def review(state: PlannerState) -> Any:
+        """Wait for the person. Runs again from the top when they answer, so
+        nothing before interrupt() may change anything."""
+        from langgraph.types import Command
+
+        answer = interrupt({"plan_ready": True})
+        message = str((answer or {}).get("message") or "").strip()
+        if not message:
+            return Command(goto="__end__")
+        job.bench.finished = None
+        job.turns, job.started = 0, time.monotonic()
+        return Command(goto="planner",
+                       update={"messages": [HumanMessage(content=_change_task(job.bench, message))]})
+
+    graph = StateGraph(PlannerState)
+    graph.add_node("planner", planner)
+    graph.add_node("save", save)
+    graph.add_node("review", review, destinations=("planner", "__end__"))
+    graph.add_edge(START, "planner")
+    graph.add_edge("planner", "save")
+    graph.add_edge("save", "review")
+    return graph.compile(checkpointer=InMemorySaver())
+
+
+def _waiting(job: _Job) -> bool:
+    """Paused at review, ready for a change, rather than stopped by an error."""
+    if job.graph is None:
+        return False
+    return tuple(job.graph.get_state(_config(job)).next) == ("review",)
+
+
+def _begin(job: _Job, task: str) -> None:
+    """A new conversation with the planner on `task`."""
+    job.thread_id = uuid.uuid4().hex
+    job.graph = _graph(job)
+    job.turns, job.started = 0, time.monotonic()
+    job.graph.invoke(
+        {"messages": [_opening(job.bench.facts, job.model_name, task)]}, _config(job))
 
 
 def _run(job: _Job, facts: _Facts, request: str) -> None:
     """A new plan: the agent turns the person's words into instructions,
     the app plans under them, and the agent checks and reruns."""
-    bench = _Bench(facts)
-    steps: list[AgentStep] = []
+    job.bench = _Bench(facts)
+    job.set_steps([])
     try:
         if not facts.slots or not any(facts.short.candidates.values()):
             raise ValueError("There are no recipes to plan with. Check the shortlist's notes.")
@@ -1122,119 +1397,43 @@ def _run(job: _Job, facts: _Facts, request: str) -> None:
             _update(job, stage="Reading your calendar…")
             _calendar(job.user_id, facts)
         if request:
-            steps.append(AgentStep(tool="request", text=f"You asked: {request}"))
-        _update(job, steps=list(steps), stage="The planner is reading your week…")
-        _agent(job, bench, steps, _review_task(bench, request), draft=None)
+            job.set_steps([AgentStep(tool="request", text=f"You asked: {request}")])
+        _update(job, steps=list(job.steps), stage="The planner is reading your week…")
+        _begin(job, _review_task(job.bench, request))
     except Exception as exc:
-        _failed(job, facts, steps, exc, keep_plan=False)
+        _failed(job, facts, exc, keep_plan=False)
 
 
 def _revise(job: _Job, message: str) -> None:
-    """The person sent the finished plan back with a change to make."""
+    """The person sent the finished plan back with a change to make: the
+    same conversation picks up where it paused, so the planner remembers
+    what it tried. After a failure there's nothing to resume, so it starts
+    over from the current plan."""
+    from langgraph.types import Command
+
     facts = job.facts
     facts.notes = list(facts.short.notes)
     with _lock:
         current = job.debate
-    steps = [*current.steps, AgentStep(tool="request", text=f"You asked: {message}")]
-    bench = _Bench(facts)
-    bench.instructions = dict(job.instructions)
+    job.set_steps([*current.steps, AgentStep(tool="request", text=f"You asked: {message}")])
     try:
-        bench.start(current.plan)
-        _update(job, steps=list(steps), stage="The planner is changing the plan…")
-        _agent(job, bench, steps, _revise_task(bench, message, current.chat[:-1]),
-               draft=current.draft_score)
+        _update(job, steps=list(job.steps), stage="The planner is changing the plan…")
+        if _waiting(job):
+            job.graph.invoke(Command(resume={"message": message}), _config(job))
+            return
+        job.bench = _Bench(facts)
+        job.bench.instructions = dict(job.instructions)
+        job.bench.start(current.plan)
+        _begin(job, _revise_task(job.bench, message, current.chat[:-1]))
     except Exception as exc:
-        _failed(job, facts, steps, exc, keep_plan=True)
+        _failed(job, facts, exc, keep_plan=True)
 
 
-def _failed(job: _Job, facts: _Facts, steps: list[AgentStep], exc: Exception, *,
-            keep_plan: bool) -> None:
+def _failed(job: _Job, facts: _Facts, exc: Exception, *, keep_plan: bool) -> None:
     logger.warning("meal plan failed", exc_info=True)
     message = str(exc) if isinstance(exc, ValueError) else "Planning stopped unexpectedly."
     if isinstance(exc, TimeoutError):
         message = "The planner took too long. Try again."
     # A failed change keeps the plan the person already has.
     _update(job, status="done" if keep_plan else "failed", stage="", error=message,
-            notes=facts.notes, steps=steps, cost=job.cost())
-
-
-def _agent(job: _Job, bench: _Bench, steps: list[AgentStep], task: str, *,
-           draft: PlanScore | None) -> None:
-    """Run the planner agent on `task` until it finishes or runs out of
-    steps, then save its plan. `draft` is the app's plan's score."""
-    from langchain_core.messages import HumanMessage, ToolMessage
-
-    facts = bench.facts
-    model, name = _planner_model(job.user_id)
-    # The facts are the same on every turn (and every revision): cached.
-    first: dict[str, Any] = {"type": "text", "text": _prefix(facts)}
-    if name:
-        first["cache_control"] = {"type": "ephemeral"}
-    messages: list[Any] = [HumanMessage(content=[first, {"type": "text", "text": task}])]
-    started = time.monotonic()
-    for _turn in range(MAX_TURNS):
-        left = MAX_SECONDS - (time.monotonic() - started)
-        if left <= 0:
-            break
-        reply = _ask_model(job, model, name, messages, left)
-        messages.append(reply)
-        thought = _said(reply)
-        calls = list(reply.tool_calls or [])
-        # Every call must get a reply, or the provider rejects the history.
-        for bad in reply.invalid_tool_calls or []:
-            messages.append(ToolMessage(
-                json.dumps({"error": "That call wasn't valid JSON. Try again."}),
-                tool_call_id=bad.get("id") or "invalid",
-            ))
-        if not calls:
-            messages.append(HumanMessage(content=_NUDGE))
-            continue
-        for call in calls:
-            why = str((call.get("args") or {}).get("why", "")).strip()
-            try:
-                result = bench.run(call["name"], call.get("args") or {})
-            except ValidationError as exc:
-                result = {"error": "Those arguments don't fit the tool: "
-                          + "; ".join(e["msg"] for e in exc.errors()[:3])}
-            messages.append(ToolMessage(json.dumps(result), tool_call_id=call["id"]))
-            steps.append(AgentStep(
-                tool=call["name"], thought=why or thought,
-                text=_step_text(call["name"], call.get("args") or {}, result, facts,
-                                bench.plan),
-            ))
-            thought = ""  # shown once, with the first call it led to
-        _update(job, steps=list(steps), cost=job.cost(), score=bench.valid_score())
-        if bench.finished:
-            break
-
-    plan = bench.plan
-    notes = facts.notes
-    if not plan:
-        # The planner never planned: the app's own best plan instead.
-        plan = meal_plan.optimize(facts.slots, facts.short, facts.req.priorities,
-                                  fixed=facts.fixed)
-        bench.problems = []
-    job.instructions = bench.instructions
-    if bench.finished is None:
-        notes.append(
-            "The planner ran out of steps, so this is its last working plan"
-            + (" with the gaps filled in by the app." if bench.problems else ".")
-        )
-        if bench.problems:
-            plan = _fill_gaps(plan, facts)
-    summary = bench.finished.summary.strip() if bench.finished else ""
-    with _lock:
-        chat = list(job.debate.chat)
-    chat.append(ChatTurn(role="planner", text=summary or "I ran out of steps; this is my "
-                         "last working plan."))
-    _update(
-        job, status="done", stage="", error=None, plan=batches(plan, facts), steps=steps,
-        summary=summary,
-        trade_offs=[x.strip() for x in (bench.finished.trade_offs if bench.finished else [])
-                    if x.strip()],
-        draft_score=draft or bench.draft,
-        score=meal_plan.score_plan(plan, facts.short, facts.req.priorities),
-        packages=meal_plan.shopping(plan, facts.short),
-        groceries=meal_plan.groceries(plan, facts.short),
-        notes=notes, chat=chat, cost=job.cost(),
-    )
+            notes=facts.notes, steps=list(job.steps), cost=job.cost())

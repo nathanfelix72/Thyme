@@ -26,12 +26,12 @@ RECIPES = [
 ]
 
 
-def _facts(priorities=("variety", "quick", "pantry"), meals=None, leftovers=1):
+def _facts(priorities=("variety", "quick", "pantry"), meals=None):
     from app.modules.shop import meal_debate, meal_plan
     from app.modules.shop.schemas import MealCandidate, MealPlanRequest, MealShortlist
 
     req = MealPlanRequest(meals=meals or {"breakfast": 1, "dinner": 3}, servings=2,
-                          priorities=list(priorities), leftovers=leftovers)
+                          priorities=list(priorities))
     short = MealShortlist(slots={m: n for m, n in req.meals.items() if n})
     for r in RECIPES:
         types, _ = meal_plan.meal_types(r)
@@ -90,28 +90,21 @@ def test_check_enforces_the_rules():
     assert "Day 4 dinner isn't a slot" in text
     assert "Not filled: Day 1 dinner, Day 3 dinner." in text
 
-    # Leftovers need allowing, and an earlier day's cooking.
-    _, problems = _check([_meal(2, "dinner", "r2", left=1)], _facts(leftovers=0))
-    assert "leftovers aren't allowed in this plan" in " ".join(problems)
+    # Leftovers need an earlier day's cooking.
     _, problems = _check([_meal(2, "dinner", "r2", left=1)], facts)
     assert "must come from a recipe cooked on an earlier day" in " ".join(problems)
     # And they keep 3 days.
     # Dinner only: no breakfast list, so Taco Soup is r1 here.
-    week = _facts(meals={"dinner": 5}, leftovers=3)
+    week = _facts(meals={"dinner": 5})
     _, problems = _check([_meal(1, "dinner", "r1"), _meal(5, "dinner", "r1", left=1)],
                          week)
     assert "leftovers keep 3 days at most" in " ".join(problems)
     _, problems = _check([_meal(1, "dinner", "r1"), _meal(4, "dinner", "r1", left=1)],
                          week)
     assert not any("keep" in p for p in problems)
-    # And no more often than allowed.
-    once = _facts(meals={"dinner": 3}, leftovers=1)
+    # How often a dish is eaten again is the planner's call: no setting limits it.
     _, problems = _check([_meal(1, "dinner", "r1"), _meal(2, "dinner", "r1", left=1),
-                          _meal(3, "dinner", "r1", left=1)], once)
-    assert "Day 3 dinner: Taco Soup is already eaten again 1 time, the most allowed." in problems
-    twice = _facts(meals={"dinner": 3}, leftovers=2)
-    _, problems = _check([_meal(1, "dinner", "r1"), _meal(2, "dinner", "r1", left=1),
-                          _meal(3, "dinner", "r1", left=1)], twice)
+                          _meal(3, "dinner", "r1", left=1)], _facts(meals={"dinner": 3}))
     assert problems == []
 
 
@@ -138,7 +131,12 @@ class FakeAgent:
         self.script = list(script)
         self.seen = []
 
-    def invoke(self, messages):
+    def bind_tools(self, tools, **_kwargs):
+        # create_agent binds the planner's tools before each call.
+        self.tools = [t.name for t in tools]
+        return self
+
+    def invoke(self, messages, *_args, **_kwargs):
         from langchain_core.messages import AIMessage
 
         self.seen.append(list(messages))
@@ -177,7 +175,7 @@ def app(client, monkeypatch):
 
 
 BODY = {"meals": {"breakfast": 1, "dinner": 3}, "servings": 2,
-        "priorities": ["variety", "quick", "pantry"], "leftovers": 1}
+        "priorities": ["variety", "quick", "pantry"]}
 
 
 def _shortlist_id(app, body=BODY):
@@ -415,9 +413,8 @@ def test_set_plan_checks_the_rules_and_scores():
 
 
 def test_plan_with_follows_the_instructions():
-    # Dinner only, no leftovers on the form: r1 Taco Soup, r2 Shepherds Pie,
-    # r3 Chicken Picatta.
-    bench = _bench(meals={"dinner": 3}, leftovers=0)
+    # Dinner only: r1 Taco Soup, r2 Shepherds Pie, r3 Chicken Picatta.
+    bench = _bench(meals={"dinner": 3})
     link = {"day": 2, "meal": "dinner", "from_day": 1, "from_meal": "dinner"}
     out = bench.run("plan_with", {"leftovers": [link], "avoid": ["r2"],
                                   "only": [{"meal": "dinner", "day": 3, "recipes": ["r3"]}]})
@@ -426,8 +423,6 @@ def test_plan_with_follows_the_instructions():
     assert plan[(2, "dinner")].leftovers_from_day == 1
     assert plan[(1, "dinner")].title == "Taco Soup"  # r2 avoided, r3 kept for day 3
     assert plan[(3, "dinner")].title == "Chicken Picatta"
-    # The person asked for leftovers, so they're allowed whatever the form said.
-    assert bench.facts.leftovers == 1
     assert "Day 2 dinner: r1 Taco Soup (leftovers from day 1)" in out["plan"]
     assert bench.instructions["avoid"] == ["r2"]
 
@@ -458,28 +453,33 @@ def test_recipe_details_and_unknown_tools():
 
 
 def test_claude_caches_the_whole_conversation(monkeypatch):
+    from langchain_anthropic.middleware import AnthropicPromptCachingMiddleware
+
     from app.modules.settings.store import get_store
     from app.modules.shop import meal_debate, model_call
 
-    bound = {}
-
-    class Model:
-        def bind_tools(self, tools):
-            bound["tools"] = [t.__name__ for t in tools]
-            return self
-
-        def bind(self, **kwargs):
-            bound.update(kwargs)
-            return self
-
+    claude = object()
     settings = get_store().get("alice")
     monkeypatch.setattr(type(settings), "provider_for", lambda self, task: "anthropic")
-    monkeypatch.setattr(model_call, "claude", lambda *_a, **_k: Model())
-    _model, name = meal_debate._planner_model("alice")
-    assert name == "claude-sonnet-5-5"
-    assert bound["cache_control"] == {"type": "ephemeral"}
-    assert bound["tools"] == [
-        "plan_with", "search_recipes", "set_plan", "recipe_details", "finish"]
+    monkeypatch.setattr(model_call, "claude", lambda *_a, **_k: claude)
+    model, name = meal_debate._planner_model("alice")
+    # The plain model: create_agent binds the tools.
+    assert model is claude and name == "claude-sonnet-5-5"
+
+    # A Claude planner caches the whole conversation on every reply.
+    built = {}
+
+    def create_agent(model, tools, *, middleware, name):
+        built.update(tools=[t.name for t in tools], middleware=middleware)
+        return lambda state: state
+
+    import langchain.agents
+    monkeypatch.setattr(langchain.agents, "create_agent", create_agent)
+    monkeypatch.setattr(meal_debate, "_planner_model", lambda _uid: (claude, name))
+    meal_debate._graph(meal_debate._Job("alice", meal_debate.MealDebate(debate_id="x"),
+                                        _facts()))
+    assert built["tools"] == ["plan_with", "search_recipes", "set_plan", "recipe_details", "finish"]
+    assert any(isinstance(m, AnthropicPromptCachingMiddleware) for m in built["middleware"])
 
 
 def test_a_recipe_on_two_meal_lists_has_one_id():
@@ -578,14 +578,14 @@ def test_a_plan_can_be_sent_back_with_a_change(app, monkeypatch):
     # The app's plan stays the baseline the scorecard compares against.
     assert debate["draft_score"] == first["draft_score"]
     assert [t["role"] for t in debate["chat"]] == ["planner", "person", "planner"]
-    task = fake.seen[2][0].content[1]["text"]
-    assert 'The person now asks: "Make the pie and have it again later."' in task
-    # It's shown the instructions it planned with, to build on.
-    assert 'these plan_with instructions:\n{"keep": [], "leftovers": [], "avoid": ["r2"]' in task
-    assert "- You: A good week." in task
+    # The change picks up the same conversation: the planner sees what it did
+    # before (its plan_with and finish), then the new request.
+    seen = fake.seen[2]
+    assert seen[0] == fake.seen[0][0]  # the same opening, so it's read from the cache
+    assert [m.type for m in seen] == ["human", "ai", "tool", "ai", "tool", "human"]
+    task = seen[-1].content
+    assert 'asks for a change: "Make the pie and have it again later."' in task
     assert "Day 1 dinner: r" in task  # the current plan, with ids
-    # The same facts open every run, so they're read from the cache.
-    assert fake.seen[2][0].content[0] == fake.seen[0][0].content[0]
     assert [s["tool"] for s in debate["steps"]][-3:] == ["request", "set_plan", "finish"]
 
 
@@ -618,6 +618,19 @@ def test_a_failed_revision_keeps_the_plan(app, monkeypatch):
     assert debate["error"] == "Planning stopped unexpectedly."
     assert debate["plan"] == before
 
+    # Nothing to resume after a failure: the next change starts over from the
+    # plan, shown the instructions and the conversation so far.
+    fake.script += [[("finish", {"summary": "Less pasta now."})]]
+    app.post(f"/api/shop/plan/debate/{debate_id}/revise", json={"message": "Less pasta, please."},
+             headers=ME)
+    debate = _get(app, debate_id)
+    assert debate["status"] == "done" and debate["error"] is None, debate
+    assert debate["summary"] == "Less pasta now."
+    task = fake.seen[-1][0].content[1]["text"]
+    assert 'The person now asks: "Less pasta, please."' in task
+    assert 'these plan_with instructions:\n{"keep": []' in task
+    assert "- You: A good week." in task
+
 
 def test_a_plan_with_the_standard_goals_reaches_the_agent(app, monkeypatch):
     """The form sends no priorities: every plan aims for the four goals."""
@@ -636,12 +649,12 @@ def test_a_plan_with_the_standard_goals_reaches_the_agent(app, monkeypatch):
 
 def test_last_nights_dinner_packed_for_lunch():
     """"Bring leftovers for lunch": each lunch is the night before's dinner,
-    made big enough for both, even with leftovers off on the form."""
+    made big enough for both."""
     from app.modules.shop.meal_debate import batches
 
     # Lunch's list comes first: r1 Taco Soup; dinners r1 Taco Soup,
     # r2 Shepherds Pie, r3 Chicken Picatta.
-    bench = _bench(meals={"lunch": 3, "dinner": 3}, leftovers=0)
+    bench = _bench(meals={"lunch": 3, "dinner": 3})
     links = [{"day": d + 1, "meal": "lunch", "from_day": d, "from_meal": "dinner"}
              for d in (1, 2)]
     out = bench.run("plan_with", {"leftovers": links})
@@ -702,7 +715,7 @@ def test_any_candidate_can_fill_any_meal():
 
 def meal_debate_rules():
     from app.modules.shop.meal_debate import _rules
-    return _rules(0)
+    return _rules()
 
 
 def test_plans_come_with_the_facts_for_the_summary():
