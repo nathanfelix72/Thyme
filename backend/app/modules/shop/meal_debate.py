@@ -1612,6 +1612,7 @@ def _graph(job: _Job) -> Any:
             packages=meal_plan.shopping(plan, facts.short),
             groceries=meal_plan.groceries(plan, facts.short),
             notes=notes, chat=chat, cost=job.cost(), budget=priced,
+            skipped=[{"day": d, "meal": m, "reason": why} for (d, m), why in facts.skipped.items()],
         )
         return {}
 

@@ -517,7 +517,8 @@ def _revert_leftovers(meals: list[dict[str, Any]], meal: dict[str, Any]) -> None
     """Undo a leftovers choice: the earlier day's meal goes back to a single batch."""
     if meal.get("plan_mode") != LEFTOVERS:
         return
-    earlier = _meal_at(meals, (date.fromisoformat(meal["date"]) - timedelta(days=1)).isoformat())
+    earlier = _meal_at(meals, meal.get("leftovers_from")
+                       or (date.fromisoformat(meal["date"]) - timedelta(days=1)).isoformat())
     if earlier and earlier.pop("natural_leftovers", None):
         earlier.pop("leftovers_for", None)
     elif earlier and earlier.get("batch") == "double":
@@ -634,7 +635,9 @@ def finalize(plan: dict[str, Any], user_id: str | None = None) -> dict[str, Any]
     for meal in meals:
         if meal.get("status") != "busy_day" or meal.get("plan_mode") != LEFTOVERS:
             continue
-        earlier = _meal_at(meals, (date.fromisoformat(meal["date"]) - timedelta(days=1)).isoformat())
+        # The planner agent's leftovers name their cooked day (up to 3 days before); the old ones are the day before.
+        earlier = _meal_at(meals, meal.get("leftovers_from")
+                           or (date.fromisoformat(meal["date"]) - timedelta(days=1)).isoformat())
         ok = bool(earlier and earlier.get("status") == "proposed" and earlier.get("recipe_id") == meal.get("leftovers_of")
                   and (earlier.get("batch") == "double" or earlier.get("natural_leftovers")))
         if not ok:  # the meal being doubled was removed or replaced

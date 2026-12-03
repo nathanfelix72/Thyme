@@ -184,7 +184,6 @@ export function ChooseRecipes() {
   );
   const [servings, setServings] = useState(4);
   const [maxMinutes, setMaxMinutes] = useState("");
-  const [leftovers, setLeftovers] = useState(0);
   // "Anything else this week?", sent to the planner with the plan.
   const [request, setRequest] = useState("");
   const [recipes, setRecipes] = useState<RecipeName[]>([]);
@@ -249,7 +248,6 @@ export function ChooseRecipes() {
     slots: chosen.map(({ day, meal }) => ({ day, meal })),
     servings,
     max_minutes: maxMinutes ? Number(maxMinutes) : null,
-    leftovers,
     start_date: start,
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     fixed: making.filter((f) => f.recipe_id),
@@ -426,24 +424,6 @@ export function ChooseRecipes() {
               </select>
             </label>
           </div>
-          <label className="choose-field choose-leftovers">
-            <span>Leftovers</span>
-            <select
-              value={leftovers}
-              onChange={(e) => setLeftovers(Number(e.target.value))}
-            >
-              <option value={0}>No leftovers: cook every meal fresh</option>
-              <option value={1}>Eat a dish again once</option>
-              <option value={2}>Eat a dish again up to 2 times</option>
-              <option value={3}>Eat a dish again up to 3 times</option>
-            </select>
-            {leftovers ? (
-              <small>
-                Within 3 days of cooking. The planner uses leftovers only when
-                they help your priorities, and makes the dish big enough.
-              </small>
-            ) : null}
-          </label>
         </fieldset>
 
         <section className="choose-panel">

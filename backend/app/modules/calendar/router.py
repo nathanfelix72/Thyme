@@ -691,6 +691,19 @@ def calendar_chat(
             for message in body.history
         ]
 
+        # The Plan page (it sends its settings): the planner agent plans and changes the week.
+        if body.settings is not None:
+            from app.modules.calendar import agent_plan
+            from app.modules.calendar.agent import current_editable_plan
+
+            ZoneInfo(body.timezone_name)
+            current = current_editable_plan(history, body.timezone_name)
+            try:
+                found = agent_plan.handle(user_id, body.message, body.timezone_name, current, body.settings)
+            except agent_plan.PlanFailed as exc:
+                found = {"message": str(exc), "action": "respond", "decision": {"action": "respond"}}
+            return AgentChatResponse.model_validate(found)
+
         # Run the agent for the authenticated user.
         with warmup.planning():
             result = run_agent(

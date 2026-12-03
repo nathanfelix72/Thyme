@@ -244,6 +244,8 @@ export type MealPlan = {
   lunches?: PlannedLunch[];
   cheapest_total?: number;
   leftover_offers?: LeftoverOffer[];
+  planner?: "agent"; // made by the planner agent (changes go back to it by debate_id)
+  debate_id?: string;
 };
 
 export type ChatReply = {
@@ -264,7 +266,9 @@ export function planFrom(reply: ChatReply): MealPlan | null {
 /** The line Thyme says about a reply: edits and answers in its own words; a fresh plan needs none, except a
  *  pantry change. */
 export function replyNote(reply: ChatReply): string | null {
-  if (planFrom(reply) && reply.decision?.action !== "edit_plan" && !reply.pantry_updates?.length) return null;
+  const plan = planFrom(reply);
+  if (plan?.planner === "agent") return reply.message.trim() || null; // the planner agent's summary, always worth reading
+  if (plan && reply.decision?.action !== "edit_plan" && !reply.pantry_updates?.length) return null;
   return reply.message.replace(/ Nothing has been scheduled\./g, "").replace(/\bReview the proposed plan below\.\s*/g, "").trim() || null;
 }
 

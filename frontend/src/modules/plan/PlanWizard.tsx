@@ -85,10 +85,6 @@ export function PlanWizard({ days, defaults, recipes, returnTo, onClose, onSubmi
                 );
               })}
             </div>
-            <label className="wizard__check">
-              <input type="checkbox" checked={choices.lunches} onChange={(e) => set({ lunches: e.target.checked })} />
-              Also plan lunches (leftovers first)
-            </label>
             {choices.dates.length ? (
               <details className="wizard__making">
                 <summary>Cooking something of your own one night?</summary>

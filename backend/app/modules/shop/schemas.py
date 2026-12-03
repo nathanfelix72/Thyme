@@ -479,3 +479,5 @@ class MealDebate(BaseModel):
     # The plan priced at the person's store (budget/planning.py's estimate,
     # without its grocery list); None when prices can't be looked up.
     budget: dict[str, Any] | None = None
+    # Meals the planner left out (eating out, away): {"day", "meal", "reason"}.
+    skipped: list[dict[str, Any]] = Field(default_factory=list)
