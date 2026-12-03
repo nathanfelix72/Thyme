@@ -3,6 +3,20 @@ import { apiFetch } from "../lib/api";
 
 type AllergenOption = { id: string; label: string };
 
+// Used only if /api/ingredients/allergens fails or returns nothing, so the
+// checklist isn't just blank.
+const FALLBACK_ALLERGENS: AllergenOption[] = [
+  { id: "dairy", label: "Dairy" },
+  { id: "egg", label: "Egg" },
+  { id: "fish", label: "Fish" },
+  { id: "shellfish", label: "Shellfish" },
+  { id: "tree_nut", label: "Tree nut" },
+  { id: "peanut", label: "Peanut" },
+  { id: "wheat", label: "Wheat / gluten" },
+  { id: "soy", label: "Soy" },
+  { id: "sesame", label: "Sesame" },
+];
+
 /** Allergen checkbox grid backed by GET /api/ingredients/allergens.
  *  Shared by Profile (Preferences tab) and the /setup wizard. */
 export function AllergenChecklist({
@@ -17,8 +31,8 @@ export function AllergenChecklist({
   useEffect(() => {
     apiFetch("/api/ingredients/allergens")
       .then((res) => (res.ok ? res.json() : []))
-      .then((list) => setOptions(list || []))
-      .catch(() => setOptions([]));
+      .then((list) => setOptions(Array.isArray(list) && list.length > 0 ? list : FALLBACK_ALLERGENS))
+      .catch(() => setOptions(FALLBACK_ALLERGENS));
   }, []);
 
   function toggle(id: string) {
