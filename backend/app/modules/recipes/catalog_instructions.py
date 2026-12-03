@@ -66,6 +66,16 @@ def load_results(path: Path | None = None) -> dict[str, dict[str, Any]]:
     return {str(k): v for k, v in data.items() if isinstance(v, dict)} if isinstance(data, dict) else {}
 
 
+def load_yields(path: Path | None = None) -> dict[str, str]:
+    """recipe_id -> the saved recipeYield text, for entries that have one (any status: a page can have a
+    yield but no instructions)."""
+    return {
+        rid: entry["yield"]
+        for rid, entry in load_results(path).items()
+        if isinstance(entry.get("yield"), str) and entry["yield"].strip()
+    }
+
+
 def load_steps(path: Path | None = None) -> dict[str, list[str]]:
     """{catalog recipe_id: steps} for entries that were found. Everything else stays as it is."""
     steps: dict[str, list[str]] = {}
@@ -97,8 +107,26 @@ def render_steps(steps: list[str]) -> str:
 # ---- reading a page -----------------------------------------------------------------
 
 
-def extract(html: str) -> tuple[list[str] | None, str]:
-    """(steps, reason). steps is None when the page has no usable instructions, with the reason why."""
+MAX_YIELD_CHARS = 120
+
+
+@dataclass
+class Page:
+    steps: list[str] | None  # None when the page has no usable instructions
+    reason: str  # why, when steps is None
+    yield_text: str | None  # the page's recipeYield, as written ("4 servings", "Makes 24 cookies"), or None
+
+
+def clean_yield(value: Any) -> str | None:
+    """recipeYield as raw text. It may be a string, a number or a list ("4", "4 servings"); it is kept as
+    written, never interpreted here (seeding takes the leading number, the same way the JSON fast path does)."""
+    parts = value if isinstance(value, list) else [value]
+    texts = [str(p).strip() for p in parts if isinstance(p, (str, int, float)) and not isinstance(p, bool) and str(p).strip()]
+    return (" / ".join(dict.fromkeys(texts))[:MAX_YIELD_CHARS]) or None
+
+
+def extract_page(html: str) -> Page:
+    """What a recipe page's JSON-LD says: its instructions (deterministically, no AI) and its recipeYield."""
     from bs4 import BeautifulSoup
 
     from app.modules.recipes import structured
@@ -106,11 +134,23 @@ def extract(html: str) -> tuple[list[str] | None, str]:
 
     node = find_recipe_jsonld(BeautifulSoup(html, "html.parser"))
     if node is None:
-        return None, "no recipe data (JSON-LD) on the page"
+        return Page(None, "no recipe data (JSON-LD) on the page", None)
+    yield_text = clean_yield(node.get("recipeYield"))
     flat = structured._flatten_steps(node.get("recipeInstructions"))
     if not any(not heading for heading, _ in flat):
-        return None, "the recipe data has no instructions"
-    return [f"{text}:" if heading else text for heading, text in flat], ""
+        return Page(None, "the recipe data has no instructions", yield_text)
+    return Page([f"{text}:" if heading else text for heading, text in flat], "", yield_text)
+
+
+def node_readable(page: Page) -> bool:
+    """The page had a recipe we could read (even if it had no instructions)."""
+    return page.reason != "no recipe data (JSON-LD) on the page"
+
+
+def extract(html: str) -> tuple[list[str] | None, str]:
+    """(steps, reason). steps is None when the page has no usable instructions, with the reason why."""
+    page = extract_page(html)
+    return page.steps, page.reason
 
 
 def extract_instructions(html: str) -> list[str] | None:
@@ -260,6 +300,11 @@ class CatalogRow:
     recipe_id: str  # the CSV's id, e.g. "R0012" (not the "thyme-" prefixed library id)
     source_url: str
     title: str = ""
+    has_servings: bool = False  # the CSV already gives this recipe a serving count
+
+
+def _digits(value: Any) -> bool:
+    return bool(re.match(r"\s*\d+", str(value or "")))
 
 
 def catalog_rows() -> list[CatalogRow]:
@@ -268,7 +313,8 @@ def catalog_rows() -> list[CatalogRow]:
     with seed_import.CSV_PATH.open(encoding="utf-8", newline="") as fh:
         rows = list(csv.DictReader(fh))
     return [
-        CatalogRow(r["recipe_id"].strip(), r["source_url"].strip(), (r.get("name") or "").strip())
+        CatalogRow(r["recipe_id"].strip(), r["source_url"].strip(), (r.get("name") or "").strip(),
+                   has_servings=bool(_digits(r.get("servings")) or _digits(r.get("yield"))))
         for r in rows
         if (r.get("recipe_id") or "").strip() and (r.get("source_url") or "").strip().lower().startswith(("http://", "https://"))
     ]
@@ -293,6 +339,9 @@ class Summary:
     skipped_existing: int = 0
     not_attempted: int = 0
     requests: int = 0
+    skipped_have_servings: int = 0  # --yield-only leaves recipes whose CSV row already has servings alone
+    yields_found: int = 0  # fetched pages whose recipe data had a recipeYield
+    pages_read: int = 0  # fetched pages whose recipe data we could read at all
 
     def total(self, status: str) -> int:
         return sum(c[status] for c in self.per_site.values())
@@ -303,6 +352,10 @@ class Summary:
             out.append(f"{site:32} {c['found']:>6} {c['missing']:>8} {c['failed']:>7}")
         out.append(f"{'TOTAL':32} {self.total('found'):>6} {self.total('missing'):>8} {self.total('failed'):>7}")
         extras = []
+        if self.pages_read:
+            extras.append(f"recipeYield found on {self.yields_found} of {self.pages_read} readable pages")
+        if self.skipped_have_servings:
+            extras.append(f"{self.skipped_have_servings} skipped: the catalog already has their servings")
         if self.skipped_existing:
             extras.append(f"{self.skipped_existing} already recorded (skipped; use --refresh to redo)")
         if self.not_attempted:
@@ -319,13 +372,18 @@ def run_backfill(
     dry_run: bool = False,
     limit: int | None = None,
     refresh: bool = False,
+    yield_only: bool = False,
     today: Callable[[], date] = date.today,
     log: Callable[[str], None] = print,
 ) -> tuple[dict[str, dict[str, Any]], Summary]:
     """Visit each recipe's page and record what its instructions are. Returns (results, summary).
 
     Already-found and already-missing entries are kept unless `refresh`; failed ones are tried again.
-    `limit` counts pages actually fetched this run."""
+    `limit` counts pages actually fetched this run.
+
+    `yield_only` is for filling in recipeYield without refetching everything: it visits only recipes with no
+    saved yield (a page without one counts as saved, so it isn't asked again) whose CSV row has no servings,
+    and keeps any instructions already found."""
     results = load_results(path)
     summary = Summary(per_site={})
     attempted = 0
@@ -335,8 +393,16 @@ def run_backfill(
     try:
         for index, row in enumerate(rows, start=1):
             host = urlparse(row.source_url).hostname or "?"
-            known = results.get(row.recipe_id, {}).get("status")
-            if not refresh and known in ("found", "missing"):
+            previous = results.get(row.recipe_id, {})
+            known = previous.get("status")
+            if yield_only:
+                if not refresh and "yield" in previous:
+                    summary.skipped_existing += 1
+                    continue
+                if row.has_servings:
+                    summary.skipped_have_servings += 1
+                    continue
+            elif not refresh and known in ("found", "missing"):
                 summary.skipped_existing += 1
                 continue
             if limit is not None and attempted >= limit:
@@ -346,26 +412,45 @@ def run_backfill(
                 continue
 
             attempted += 1
-            entry: dict[str, Any] = {"source_url": row.source_url, "fetched": today().isoformat()}
+            keep_previous = yield_only and known in ("found", "missing")
+            entry: dict[str, Any] = dict(previous) if keep_previous else {}
+            if not keep_previous:
+                entry.update(source_url=row.source_url, fetched=today().isoformat())
+            fetched_ok = False
             try:
                 _final, html = fetcher.fetch_page(row.source_url)
             except FetchError as exc:
-                entry.update(status="failed", error=str(exc))
-            else:
-                steps, reason = extract(html)
-                if steps:
-                    entry.update(status="found", steps=steps)
+                if keep_previous:
+                    entry["_error"] = str(exc)  # keep what we had; just report that this fetch failed
                 else:
-                    entry.update(status="missing", reason=reason)
+                    entry.update(status="failed", error=str(exc))
+            else:
+                fetched_ok = True
+                page = extract_page(html)
+                entry["yield"] = page.yield_text  # None = the page has none; it isn't asked again
+                if keep_previous:  # --yield-only: keep the instructions already found, but pick up new ones
+                    if page.steps and known != "found":
+                        entry.update(status="found", steps=page.steps)
+                        entry.pop("reason", None)
+                elif page.steps:
+                    entry.update(status="found", steps=page.steps)
+                else:
+                    entry.update(status="missing", reason=page.reason)
+                summary.pages_read += 1 if node_readable(page) else 0
+                summary.yields_found += 1 if page.yield_text else 0
 
-            status = entry["status"]
+            report_error = entry.pop("_error", None)
+            status = "failed" if report_error else entry["status"]
             summary.per_site.setdefault(host, Counter())[status] += 1
             results[row.recipe_id] = entry
-            detail = f"{len(entry['steps'])} steps" if status == "found" else entry.get("reason") or entry.get("error", "")
+            if fetched_ok and yield_only:
+                detail = f"yield: {entry['yield']!r}" if entry.get("yield") else "no recipeYield on the page"
+            else:
+                detail = f"{len(entry['steps'])} steps" if status == "found" else entry.get("reason") or report_error or entry.get("error", "")
             log(f"[{index}/{len(rows)}] {row.recipe_id} {status}: {detail}  ({host})")
 
             # A site that keeps refusing or erroring is left alone rather than hammered.
-            if status == "failed" and "404" not in entry.get("error", ""):
+            if status == "failed" and "404" not in (report_error or entry.get("error", "")):
                 failures_in_a_row[host] = failures_in_a_row.get(host, 0) + 1
                 if failures_in_a_row[host] >= STOP_AFTER_CONSECUTIVE_FAILURES:
                     stopped.add(host)
@@ -390,6 +475,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="fetch and report, but write nothing")
     parser.add_argument("--limit", type=int, default=None, help="only fetch this many pages this run")
     parser.add_argument("--refresh", action="store_true", help="re-fetch recipes that already have a result")
+    parser.add_argument("--yield-only", action="store_true", help="only fetch recipes that still lack a saved recipeYield (and servings in the catalog); keeps instructions already found")
     parser.add_argument("--output", type=Path, default=None, help=f"results file (default backend/data/{RESULTS_NAME})")
     parser.add_argument("--delay", type=float, default=MIN_DELAY_SECONDS, help=f"seconds between requests to one site (minimum {MIN_DELAY_SECONDS:g})")
     args = parser.parse_args(argv)
@@ -406,7 +492,7 @@ def main(argv: list[str] | None = None) -> int:
     print(("DRY RUN: nothing will be written." if args.dry_run else f"Results go to {path} (gitignored)."))
     fetcher = PoliteFetcher(delay=args.delay, check_url=_check_public_url)
     try:
-        _results, summary = run_backfill(rows, fetcher, path=path, dry_run=args.dry_run, limit=args.limit, refresh=args.refresh)
+        _results, summary = run_backfill(rows, fetcher, path=path, dry_run=args.dry_run, limit=args.limit, refresh=args.refresh, yield_only=args.yield_only)
     except KeyboardInterrupt:
         print("\nInterrupted. Progress up to the last save is kept; run again to continue.")
         return 130

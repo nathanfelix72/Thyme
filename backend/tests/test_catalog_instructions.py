@@ -364,7 +364,7 @@ def test_found_missing_and_failed_are_recorded_with_what_we_need(net, tmp_path):
     rows = rows_for(("R1", "a.example", "/ok"), ("R2", "a.example", "/none"), ("R3", "b.example", "/nodata"), ("R4", "b.example", "/gone"))
     results, summary, out, _ = run(net, rows, tmp_path)
 
-    assert results["R1"] == {"source_url": "https://a.example/ok", "fetched": "2026-12-03", "status": "found", "steps": ["Mix.", "Bake."]}
+    assert results["R1"] == {"source_url": "https://a.example/ok", "fetched": "2026-12-03", "status": "found", "steps": ["Mix.", "Bake."], "yield": None}
     assert results["R2"]["status"] == "missing" and "no instructions" in results["R2"]["reason"] and "steps" not in results["R2"]
     assert results["R3"]["status"] == "missing" and "no recipe data" in results["R3"]["reason"]
     assert results["R4"]["status"] == "failed" and "404" in results["R4"]["error"] and "steps" not in results["R4"]
@@ -617,3 +617,164 @@ def test_seeded_shared_recipes_carry_the_source_name_for_attribution(shared):
     shared_library.reseed_shared_catalog(shared)
     got = {r.recipe_id: r.source_name for r in shared.list_for_user(SHARED_USER_ID)}
     assert got and all(got[f"thyme-{rid}"] == (n or None) for rid, n in names.items())
+
+
+# ---- recipeYield (filling in the catalog's missing servings) ------------------------------------------------
+
+
+def page_with_yield(value, instructions=("Mix.", "Bake.")):
+    node = {"@type": "Recipe", "name": "Pie", "recipeIngredient": ["1 cup flour"], "recipeYield": value}
+    if instructions is not None:
+        node["recipeInstructions"] = list(instructions)
+    return f'<html><head><script type="application/ld+json">{json.dumps(node)}</script></head><body>hi</body></html>'
+
+
+@pytest.mark.parametrize("raw,expected", [
+    ("4 servings", "4 servings"), ("Makes 24 cookies", "Makes 24 cookies"), (6, "6"), (6.0, "6.0"),
+    (["4", "4 servings"], "4 / 4 servings"), (["8", "8"], "8"), ("  12 ", "12"), ("", None), ([], None), (None, None), (True, None),
+    ({"unexpected": 1}, None), ("x" * 500, "x" * ci.MAX_YIELD_CHARS),
+])
+def test_the_yield_is_kept_as_written(raw, expected):
+    assert ci.clean_yield(raw) == expected
+
+
+def test_extract_page_reads_the_yield_alongside_the_steps():
+    got = ci.extract_page(page_with_yield("4 servings"))
+    assert got.steps == ["Mix.", "Bake."] and got.yield_text == "4 servings"
+    no_steps = ci.extract_page(page_with_yield("6", instructions=None))
+    assert no_steps.steps is None and "no instructions" in no_steps.reason and no_steps.yield_text == "6"  # a yield without instructions is still useful
+    assert ci.extract_page("<html>no data</html>").yield_text is None
+    assert extract(page_with_yield("4")) == (["Mix.", "Bake."], "")  # the old entry point is unchanged
+
+
+def test_the_normal_backfill_also_saves_each_pages_yield(net, tmp_path):
+    net.add("a.example", "/y", page_with_yield("4 servings"))
+    net.add("a.example", "/n", page(["Mix."]))
+    net.add("a.example", "/ny", page_with_yield("2", instructions=None))
+    results, *_ = run(net, rows_for(("R1", "a.example", "/y"), ("R2", "a.example", "/n"), ("R3", "a.example", "/ny")), tmp_path)
+    assert results["R1"]["yield"] == "4 servings" and results["R1"]["status"] == "found"
+    assert results["R2"]["yield"] is None  # checked: the page has none
+    assert results["R3"]["status"] == "missing" and results["R3"]["yield"] == "2"
+    assert ci.load_yields(tmp_path / "catalog_instructions.json") == {"R1": "4 servings", "R3": "2"}
+
+
+def yrows(*specs):
+    """(id, host, path, csv_has_servings)"""
+    return [CatalogRow(rid, f"https://{host}{path}", rid, has_servings=has) for rid, host, path, has in specs]
+
+
+def test_yield_only_fetches_just_the_recipes_that_still_need_one(net, tmp_path):
+    out = tmp_path / "catalog_instructions.json"
+    out.write_text(json.dumps({
+        "R1": {"source_url": "https://a.example/1", "status": "found", "steps": ["Keep me."], "fetched": "2026-01-01"},  # steps, no yield yet
+        "R2": {"source_url": "https://a.example/2", "status": "found", "steps": ["Done."], "fetched": "2026-01-01", "yield": "4"},  # already has one
+        "R3": {"source_url": "https://a.example/3", "status": "found", "steps": ["Checked."], "fetched": "2026-01-01", "yield": None},  # asked, page has none
+        "R5": {"source_url": "https://a.example/5", "status": "failed", "error": "HTTP 500", "fetched": "2026-01-01"},
+    }))
+    for n in (1, 3, 4, 5, 6):
+        net.add("a.example", f"/{n}", page_with_yield(f"{n} servings", instructions=[f"New steps {n}."]))
+    rows = yrows(("R1", "a.example", "/1", False), ("R2", "a.example", "/2", False), ("R3", "a.example", "/3", False),
+                 ("R4", "a.example", "/4", False), ("R5", "a.example", "/5", False), ("R6", "a.example", "/6", True))  # R6: the CSV has servings
+    results, summary, _, logs = run(net, rows, tmp_path, yield_only=True)
+    fetched = sorted(path for _host, path, *_ in net.log if path != "/robots.txt")
+    assert fetched == ["/1", "/4", "/5"]  # not R2 (has a yield), R3 (already asked), R6 (the catalog has servings)
+    assert results["R1"]["steps"] == ["Keep me."] and results["R1"]["yield"] == "1 servings"  # instructions kept, yield added
+    assert results["R4"]["status"] == "found" and results["R4"]["yield"] == "4 servings"  # a new recipe gets the whole result
+    assert results["R5"]["status"] == "found" and results["R5"]["steps"] == ["New steps 5."] and "error" not in results["R5"]
+    assert results["R2"]["yield"] == "4" and results["R3"]["yield"] is None and "R6" not in results
+    assert summary.skipped_have_servings == 1 and summary.skipped_existing == 2
+    assert summary.pages_read == 3 and summary.yields_found == 3
+    assert any("yield: '1 servings'" in line for line in logs)
+    assert "recipeYield found on 3 of 3 readable pages" in "\n".join(summary.lines())
+
+
+def test_a_page_without_a_yield_is_not_asked_again(net, tmp_path):
+    net.add("a.example", "/1", page(["Mix."]))
+    rows = yrows(("R1", "a.example", "/1", False))
+    first, *_ = run(net, rows, tmp_path, yield_only=True)
+    assert first["R1"]["yield"] is None
+    net.log.clear()
+    run(net, rows, tmp_path, yield_only=True)
+    assert net.log == []  # recorded as checked, so no second visit
+    net.log.clear()
+    run(net, rows, tmp_path, yield_only=True, refresh=True)  # unless asked to
+    assert any(path == "/1" for _h, path, *_ in net.log)
+
+
+def test_a_failed_yield_fetch_keeps_what_was_already_saved(net, tmp_path):
+    out = tmp_path / "catalog_instructions.json"
+    out.write_text(json.dumps({"R1": {"source_url": "https://a.example/1", "status": "found", "steps": ["Keep me."], "fetched": "2026-01-01"}}))
+    results, summary, *_ = run(net, yrows(("R1", "a.example", "/gone", False)), tmp_path, yield_only=True)  # 404
+    assert results["R1"]["status"] == "found" and results["R1"]["steps"] == ["Keep me."] and "yield" not in results["R1"] and "_error" not in results["R1"]
+    assert summary.total("failed") == 1  # reported, and tried again next time
+
+
+def test_yield_only_uses_the_same_politeness_and_honours_limit_and_dry_run(net, tmp_path):
+    for n in range(4):
+        net.add("a.example", f"/{n}", page_with_yield(str(n + 1)))
+    rows = yrows(*[(f"R{n}", "a.example", f"/{n}", False) for n in range(4)])
+    results, summary, out, _ = run(net, rows, tmp_path, yield_only=True, limit=2, dry_run=True)
+    assert len(results) == 2 and not out.exists()  # dry run writes nothing
+    assert all(h["user-agent"] == ci.USER_AGENT for *_x, h in net.log)
+    gaps = [b[2] - a[2] for a, b in zip(net.log, net.log[1:]) if a[0] == b[0]]
+    assert gaps and min(gaps) >= ci.MIN_DELAY_SECONDS
+
+
+def test_catalog_rows_know_which_recipes_have_servings(tmp_data, monkeypatch):
+    path = tmp_data / "c.csv"
+    with path.open("w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(["recipe_id", "name", "servings", "yield", "source_url"])
+        w.writerows([["A", "a", "4", "", "https://x/a"], ["B", "b", "", "", "https://x/b"], ["C", "c", "", "6 cookies", "https://x/c"], ["D", "d", "serves many", "", "https://x/d"]])
+    monkeypatch.setattr(seed_import, "CSV_PATH", path)
+    assert {r.recipe_id: r.has_servings for r in ci.catalog_rows()} == {"A": True, "B": False, "C": True, "D": False}
+
+
+def test_the_cli_has_the_flag():
+    result = subprocess.run([sys.executable, str(BACKEND / "scripts" / "backfill_catalog_instructions.py"), "--help"], capture_output=True, text=True)
+    assert result.returncode == 0 and "--yield-only" in result.stdout
+
+
+# ---- seeding the servings --------------------------------------------------------------------------------------
+
+
+def catalog_with_servings(servings):
+    """The fixture catalog with each recipe's CSV servings replaced (index 6 of the fixture header)."""
+    with seed_import.CSV_PATH.open("w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(HEADER)
+        for row, value in zip(ROWS, servings):
+            w.writerow([*row[:6], value, *row[7:]])
+
+
+def test_missing_servings_are_filled_from_the_pages_yield_and_the_csv_wins(shared, tmp_data):
+    write_results(tmp_data, {
+        "R1": {"status": "missing", "yield": "6 servings"},  # CSV blank: filled (a yield without instructions counts)
+        "R2": {"status": "found", "steps": ["Mix."], "yield": "12 cookies"},  # CSV has 2: stays 2
+        "R3": {"status": "found", "steps": ["Toast."], "yield": "Serves 4-6"},  # leading number only; "Serves" isn't one
+    })
+    catalog_with_servings(["", "2", ""])
+    shared_library.reseed_shared_catalog(shared)
+    got = {r.recipe_id: r.servings for r in shared.list_for_user(SHARED_USER_ID)}
+    assert got == {"thyme-R1": 6, "thyme-R2": 2, "thyme-R3": None}
+
+
+@pytest.mark.parametrize("raw,expected", [("4 servings", 4), ("24", 24), ("4-6 servings", 4), ("Makes 8", None), ("0 servings", None), ("500 cookies", None), (None, None)])
+def test_the_yield_is_parsed_like_the_json_fast_path(shared, tmp_data, raw, expected):
+    from app.modules.recipes.structured import parse_servings
+
+    assert parse_servings(raw) == expected
+    write_results(tmp_data, {"R1": {"status": "missing", "yield": raw}})
+    catalog_with_servings(["", "2", "1"])
+    shared_library.reseed_shared_catalog(shared)
+    assert shared.get(SHARED_USER_ID, "thyme-R1").servings == expected
+
+
+def test_without_the_file_servings_are_exactly_what_the_csv_says(shared, tmp_data):
+    catalog_with_servings(["", "2", ""])
+    shared_library.reseed_shared_catalog(shared)
+    assert {r.recipe_id: r.servings for r in shared.list_for_user(SHARED_USER_ID)} == {"thyme-R1": None, "thyme-R2": 2, "thyme-R3": None}
+
+
+def test_the_version_was_bumped_for_yields():
+    assert seed_import.CATALOG_VERSION >= 6

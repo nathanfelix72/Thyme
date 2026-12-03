@@ -32,6 +32,7 @@ from app.modules.recipes.ingredients import (
 from app.modules.recipes.normalize import _resolve_ingredient_lines
 from app.modules.recipes.schemas import Ingredient, IngredientAlternative, Recipe, clean_image_url
 from app.modules.recipes.service import _index_many
+from app.modules.recipes.structured import parse_servings
 from app.modules.recipes.store import RecipeStore, get_recipe_store
 
 CSV_PATH = Path(__file__).resolve().parent / "data" / "recipes_cleaned.csv"
@@ -48,7 +49,8 @@ ProgressFn = Callable[[dict[str, Any]], None] | None
 #       (see catalog_instructions.py), so every library reseeds once to pick them up
 #   4 = source_name is stored on each recipe (attribution in the drawer)
 #   5 = prep_styles / hands_on_minutes are derived for busy-day planning (see prep_style.py)
-CATALOG_VERSION = 5
+#   6 = missing servings are filled from each page's recipeYield (local catalog_instructions.json)
+CATALOG_VERSION = 6
 
 
 def _split_lines(raw: str) -> list[str]:
@@ -178,6 +180,8 @@ def import_seed_catalog(
     # Instructions scraped from each recipe's own page live in a LOCAL, gitignored file (never in the
     # CSV). Only the shared library uses them; recipes without an entry stay exactly as they are.
     scraped_steps = catalog_instructions.load_steps() if shared else {}
+    # The same local file may carry each page's recipeYield. It only fills in servings the CSV doesn't have.
+    scraped_yields = catalog_instructions.load_yields() if shared else {}
 
     stamp = datetime.now(timezone.utc).isoformat()
     recipes: list[Recipe] = []
@@ -208,7 +212,11 @@ def import_seed_catalog(
             title=title,
             raw_text=_build_raw_text(title, (row.get("description") or "").strip(), lines, instructions),
             total_time_minutes=_parse_int(row.get("total_time")),
-            servings=_parse_int(row.get("servings")) or _parse_int(row.get("yield")),
+            servings=(
+                _parse_int(row.get("servings"))
+                or _parse_int(row.get("yield"))
+                or parse_servings(scraped_yields.get((row.get("recipe_id") or "").strip()))
+            ),
             cuisine=(row.get("cuisine") or "").strip() or None,
             tags=tags,
             ingredient_keywords=[ing.name.lower() for ing in ingredients[:12]],

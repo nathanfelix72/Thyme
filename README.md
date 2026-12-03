@@ -54,7 +54,7 @@ cd backend
 ../.venv/bin/python scripts/backfill_catalog_instructions.py                       # full run, roughly 10 minutes
 ```
 
-It respects robots.txt, waits about 2 seconds between requests to a site, identifies itself as `ThymeRecipeBot/0.1 (class project)`, and prints found / missing / failed per site. Re-running resumes; `--refresh` refetches everything. Then restart the API, or use **Admin → Reseed Thyme library**, to merge the steps in. Recipes with no entry stay as they are, and the drawer links to the original page for them.
+It respects robots.txt, waits about 2 seconds between requests to a site, identifies itself as `ThymeRecipeBot/0.1 (class project)`, and prints found / missing / failed per site. Re-running resumes; `--refresh` refetches everything. Then restart the API, or use **Admin → Reseed Thyme library**, to merge the steps in. The same pass also saves each page's `recipeYield`; at seeding it fills in any recipe whose catalog row has no servings (the catalog's own servings win). To fetch **only** the yields you're missing, without revisiting everything, run it with `--yield-only` (it skips recipes that already have a saved yield or catalog servings, keeps instructions already found, and obeys the same politeness rules). Recipes with no entry stay as they are, and the drawer links to the original page for them.
 
 **Deploying:** the file is not in git, so copy `backend/data/catalog_instructions.json` to the server's data folder (`backend/data/` next to the API), then run **Admin → Reseed Thyme library**.
 
