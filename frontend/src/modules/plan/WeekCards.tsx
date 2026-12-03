@@ -5,8 +5,7 @@ import { AddToKrogerCart } from "../budget/KrogerCartButton";
 import { useWeekOrder } from "../budget/useWeekOrder.ts";
 import { orderLines } from "../budget/krogerOrder.ts";
 import type { PlanBudget } from "../budget/budgetView";
-import { labelWord } from "./planView.ts";
-import { busySummary, countsLine, dateRange, savedLine, spentLine, weekTitle } from "./weekView.ts";
+import { busySummary, countsLine, dateRange, dayTag, savedLine, spentLine, weekTitle } from "./weekView.ts";
 import type { BudgetWeek, CardMeal, DayCard } from "./weekView.ts";
 import type { PlanRecipe } from "./planApi";
 import type { WeekDay } from "./planView.ts";
@@ -97,7 +96,7 @@ export function DayCards({ cards, recipes, onOpen, extra, itemProps, onEatingOut
   return (
     <ol className="day-cards">
       {cards.map((card) => {
-        const word = card.past ? "Past" : labelWord(card.label);
+        const word = dayTag(card);
         return (
           <li key={card.date} data-date={card.date} {...itemProps?.(card)}
             className={`day-card${card.today ? " is-today" : ""}${card.past ? " is-past" : ""}${card.dinner ? (card.dinner.draft ? " is-draft" : " is-solid") : ""}`}>
@@ -114,9 +113,9 @@ export function DayCards({ cards, recipes, onOpen, extra, itemProps, onEatingOut
             {card.note && !card.dinner ? <p className="day-card__why">{card.note}</p> : null}
             {card.lunch ? <p className={`day-card__lunch${card.lunch.draft ? " is-draft" : ""}`}>Lunch: {card.lunch.title}</p> : null}
             {extra?.(card)}
-            {!card.past && (card.label === "eating_out" || (!card.dinner && onEatingOut)) ? (
+            {!card.past && !card.dinner && (card.label === "eating_out" || onEatingOut) ? (
               <div className="day-card__out">
-                {card.label === "eating_out" && !card.dinner && onAdd ? (
+                {card.label === "eating_out" && onAdd ? (
                   <button type="button" className="plan-btn plan-btn--quiet plan-btn--small" onClick={() => onAdd(card.date)}>+ Add a meal</button>
                 ) : null}
                 {onEatingOut ? (

@@ -2,7 +2,7 @@
 // the summary numbers and the headings. Free of React so `npm test` covers it.
 import { isPostable, optionTitle } from "../calendar/busyDays.ts";
 import type { PlanBudget } from "../budget/budgetView.ts";
-import { addDays, busyNote, joinNames, money, parseDate, shortDate, mondayOf, isoDate, weekdayName, weekdayShort } from "./planView.ts";
+import { addDays, busyNote, joinNames, labelWord, money, parseDate, shortDate, mondayOf, isoDate, weekdayName, weekdayShort } from "./planView.ts";
 import type { DayLabel, MealPlan, PlannedMeal, WeekDay } from "./planView.ts";
 
 export type CardMeal = {
@@ -139,6 +139,10 @@ export function busySummary(days: WeekDay[]): string {
   if (busy.length) return `${joinNames(busy)} ${busy.length === 1 ? "is" : "are"} busy`;
   return live.length && live.every((d) => d.label !== "unknown") ? "Your evenings look open" : "";
 }
+
+/** The pill on a day card. Once a night has a dinner, "Busy" or "Eating out" no longer says anything useful. */
+export const dayTag = (card: Pick<DayCard, "past" | "dinner" | "label">): string | null =>
+  card.past ? "Past" : card.dinner ? null : labelWord(card.label) || null;
 
 /** "3 dinners planned, 2 open": open means today or later, no dinner, not skipped or eating out. */
 export function countsLine(cards: DayCard[]): string {

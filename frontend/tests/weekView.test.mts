@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { buildCards, busySummary, countsLine, spentLine, weekTitle } from "../src/modules/plan/weekView.ts";
+import { buildCards, busySummary, countsLine, dayTag, spentLine, weekTitle } from "../src/modules/plan/weekView.ts";
 import { busyNote } from "../src/modules/plan/planView.ts";
 import type { MealPlan, WeekDay } from "../src/modules/plan/planView.ts";
 
@@ -70,4 +70,12 @@ test("a taken evening says when, and that dinner moves around it", () => {
 
 test("a busy block that starts in the morning says am", () => {
   assert.equal(busyNote({ busy_times: [{ start: "2030-03-05T06:00:00-07:00", end: "2030-03-05T17:30:00-07:00" }] }, TZ), "Busy 6:00 am–5:30 · dinner before or after");
+});
+
+test("a night with a dinner drops its Busy or Eating out tag", () => {
+  const dinner = { title: "Soup", recipeId: null, note: "", cost: null, tags: [], draft: false };
+  assert.equal(dayTag({ past: false, dinner: null, label: "eating_out" }), "Eating out");
+  assert.equal(dayTag({ past: false, dinner, label: "eating_out" }), null);
+  assert.equal(dayTag({ past: false, dinner: { ...dinner, draft: true }, label: "busy" }), null);
+  assert.equal(dayTag({ past: true, dinner, label: "past" }), "Past");
 });
