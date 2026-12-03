@@ -114,3 +114,76 @@ def test_a_model_cannot_change_the_pantry_unless_the_words_do(cal, monkeypatch):
     assert applied == [[]] and plan["planning_preferences"]["include_ingredients"] == []
     run_agent(USER, "Dinners please, we ran out of spinach", TZ, [], settings(0, 1))
     assert applied[-1] == [{"operation": "remove", "name": "spinach"}]
+
+
+# ---- Customize ------------------------------------------------------------------------------------------------
+
+def test_a_meal_youre_making_stays_put_even_on_a_full_evening(cal):
+    library(cal)
+    save("mine", "My Lasagna", minutes=90)
+    cal.busy[TUE] = [("15:00", "21:00")]
+    plan = run_agent(USER, "Plan my dinners", TZ, [], settings(0, 1, 2, fixed=[{"date": TUE, "recipe_id": "mine"}]))["data"]
+    tue = meal(plan, TUE)
+    assert tue["status"] == "proposed" and tue["recipe_id"] == "mine" and tue["fixed"] and tue["end"].startswith(f"{TUE}T18:00")
+    assert [m["recipe_id"] for m in plan["meals"]].count("mine") == 1
+
+
+def test_the_cook_time_limit_holds_for_the_draft_and_its_swaps(cal):
+    for i, minutes in enumerate([60, 25, 70, 20, 15, 90]):
+        save(f"r{i}", f"Dinner {i}", minutes=minutes)
+        cal.hits.append(hit(f"r{i}", f"Dinner {i}", minutes=minutes, score=0.9 - i / 100))
+    plan = run_agent(USER, "Plan my dinners", TZ, [], settings(0, 1, max_minutes=30))["data"]
+    assert all(m["duration_minutes"] <= 30 for m in plan["meals"])
+    assert plan["planning_preferences"]["max_time_minutes"] == 30
+    swapped = run_agent(USER, "Swap Monday's dinner for something different", TZ, history(plan))["data"]
+    assert meal(swapped, MON)["duration_minutes"] <= 30
+
+
+def test_fit_my_calendar_off_ignores_busy_evenings(cal):
+    library(cal)
+    cal.busy[TUE] = [("15:00", "21:00")]
+    assert meal(run_agent(USER, "Plan my dinners", TZ, [], settings(1, aims=["budget"]))["data"], TUE)["status"] == "proposed"
+    assert meal(run_agent(USER, "Plan my dinners", TZ, [], settings(1, aims=["calendar"]))["data"], TUE)["status"] != "proposed"
+
+
+def test_no_leftovers_means_no_leftovers_choice(cal):
+    save("a", "Dinner A", minutes=40)
+    cal.hits.append(hit("a", "Dinner A"))
+    cal.busy[TUE] = [("15:00", "21:00")]
+    kinds = lambda plan: {o["kind"] for o in meal(plan, TUE).get("busy_options", [])}
+    assert "leftovers" in kinds(run_agent(USER, "Plan my dinners", TZ, [], settings(0, 1))["data"])
+    plan = run_agent(USER, "Plan my dinners", TZ, [], settings(0, 1, leftovers=False))["data"]
+    assert "leftovers" not in kinds(plan) and plan["no_leftovers"] is True
+
+
+def test_quick_favorites_and_variety_narrow_what_fits(cal):
+    from app.modules.calendar import preferences
+    from app.modules.recipes import marks
+
+    save("c1", "Chicken Skillet", minutes=20), save("c2", "Chicken Bake", minutes=20), save("b1", "Beef Tacos", minutes=50)
+    options = [{"recipe_id": r, "meal_name": n, "duration_minutes": d} for r, n, d in
+               [("c1", "Chicken Skillet", 20), ("c2", "Chicken Bake", 20), ("b1", "Beef Tacos", 50)]]
+    pick = lambda aims, used=(): [p["recipe_id"] for p in preferences.narrower(USER, set(aims))(options, set(used))]
+    assert pick(["quick"]) == ["c1", "c2"]
+    assert pick(["variety"], ["c1"]) == ["b1"]
+    assert pick(["favorites"]) == ["c1", "c2", "b1"]  # nothing rated yet: nothing is dropped
+    marks.set_rating(USER, "me", "b1", 5)
+    assert pick(["favorites"]) == ["b1"]
+    assert preferences.narrower(USER, {"calendar", "budget"}) is None
+
+
+def test_make_it_cheaper_leaves_the_meals_youre_making(cal, monkeypatch):
+    from app.modules.budget import plan_edits
+
+    plan = {"meals": [{"date": MON.isoformat(), "status": "proposed", "recipe_id": "a", "fixed": True}]}
+    tried = []
+    monkeypatch.setattr(plan_edits, "_swap_for_cheaper", lambda *a: tried.append(a) or None)
+
+    class Session:
+        def total(self, ids):
+            return 100
+
+        def drop_saving(self, recipe_id, ids):
+            return 1.0
+
+    assert plan_edits._make_cheaper(USER, plan, TZ, Session(), 10) == [] and tried == []

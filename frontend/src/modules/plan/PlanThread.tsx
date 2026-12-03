@@ -37,7 +37,7 @@ function Progress() {
 function MealRow({ row, plan, flow }: { row: Row; plan: MealPlan; flow: Flow }) {
   const recipe = flow.recipes.find((r) => r.recipe_id === row.recipe_id);
   const onCalendar = flow.scheduled.has(row.date) || row.kind === "scheduled";
-  const canChange = !flow.locked && row.kind === "meal";
+  const canChange = !flow.locked && row.kind === "meal" && !row.meal.fixed;
   const choices = !flow.locked && row.kind === "busy" && (row.meal.busy_options?.length ?? 0) > 1;
   const pictured = row.kind === "meal" || (row.kind === "busy" && row.recipe_id);
   return (

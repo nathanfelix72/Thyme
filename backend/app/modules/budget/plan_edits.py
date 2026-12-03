@@ -133,7 +133,7 @@ def _make_cheaper(user_id, plan, timezone_name, session, target, at_least_one=Tr
         if target is not None and (swaps or not at_least_one) and session.total(ids) <= target:
             break
         order = sorted(
-            (i for i in proposed if i not in tried),
+            (i for i in proposed if i not in tried and not plan["meals"][i].get("fixed")),  # meals you're making stay
             key=lambda i: -(session.drop_saving(plan["meals"][i]["recipe_id"], ids) or 0.0),
         )
         swapped = False
@@ -185,6 +185,8 @@ def handle(user_id: str, message: str, timezone_name: str, plan: dict[str, Any] 
     try:
         if intent.kind == "cheaper_day":
             index = _index_for_day(working, intent.day)
+            if index is not None and working["meals"][index].get("fixed"):
+                return BudgetEdit(f"{intent.day} is a meal you're making, so I left it. Your plan is unchanged.", plan)
             if index is None or working["meals"][index]["status"] != "proposed":
                 return BudgetEdit(f"There's no proposed meal on {intent.day} to swap. Your plan is unchanged.", plan)
             note = _swap_for_cheaper(user_id, working, index, timezone_name, session)

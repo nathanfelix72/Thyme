@@ -1485,6 +1485,8 @@ def run_agent(
             "max_time_minutes": decision.max_time_minutes,
             "cooking_start": decision.cooking_start.isoformat(), "meal_time": decision.meal_time.isoformat(),
         }
+        if result.get("max_minutes"):  # Customize's limit holds for later swaps too
+            result["planning_preferences"]["max_time_minutes"] = min(result["max_minutes"], decision.max_time_minutes or 1440)
 
     # Generate a conversational explanation only when necessary.
     if decision.action == "check_availability":

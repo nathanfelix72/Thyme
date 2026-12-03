@@ -212,34 +212,54 @@ export function unpickedCount(cells: Record<string, Cell>, titles: Set<string>):
 // ---------------------------------------------------------------------------------------- aims
 
 export type AimId =
-  | "calendar" | "budget" | "perishables" | "sale" | "pantry" | "waste" | "variety"
-  | "favorites" | "new" | "kids";
+  | "calendar" | "budget" | "variety" | "favorites" | "quick"
+  | "sale" | "waste" | "perishables" | "pantry" | "new" | "kids";
 
-export type Aim = { id: AimId; label: string; soon?: boolean; planner?: string };
+export type Aim = { id: AimId; label: string; soon?: boolean };
 
-/** The chips under "Aim for". `planner` is the id the shop planner knows; calendar and budget are enforced
- *  by the Plan page itself (the planner takes at most 4 of its own). */
+/** The chips under "Aim for". The ones marked `soon` are shown greyed out: the planner can't honor them yet. */
 export const AIMS: Aim[] = [
   { id: "calendar", label: "Fit my calendar" },
   { id: "budget", label: "Stay under budget" },
-  { id: "perishables", label: "Use perishables first", planner: "fridge" },
-  { id: "sale", label: "Use what's on sale", planner: "sale" },
-  { id: "pantry", label: "Use pantry staples", planner: "pantry" },
-  { id: "waste", label: "Little waste (whole packages)", planner: "use_up" },
-  { id: "variety", label: "Variety", planner: "variety" },
-  { id: "favorites", label: "My favorites", soon: true },
+  { id: "variety", label: "Variety" },
+  { id: "favorites", label: "My favorites" },
+  { id: "quick", label: "Quick" },
+  { id: "sale", label: "Use what's on sale", soon: true },
+  { id: "waste", label: "Little waste (whole packages)", soon: true },
+  { id: "perishables", label: "Use perishables first", soon: true },
+  { id: "pantry", label: "Use pantry staples", soon: true },
   { id: "new", label: "Something new", soon: true },
   { id: "kids", label: "Kid friendly", soon: true },
 ];
 
 export const COMING_SOON = "Coming soon";
 
-/** What's pre-selected: her usual aims, plus the calendar when it's connected and the budget when one is set. */
+/** Pre-selected: the calendar when it's connected and the budget when one is set. */
 export function defaultAims(opts: { calendar: boolean; budget: number | null }): AimId[] {
-  const aims: AimId[] = ["perishables", "sale", "pantry", "waste"];
-  if (opts.calendar) aims.unshift("calendar");
-  if (opts.budget) aims.splice(opts.calendar ? 1 : 0, 0, "budget");
-  return aims;
+  return [...(opts.calendar ? ["calendar" as const] : []), ...(opts.budget ? ["budget" as const] : [])];
+}
+
+/** The Customize panel's choices as the planner takes them. */
+export function customSettings(form: {
+  start: string; cells: Record<string, Cell>; servings: number; budget: string; maxMinutes: string; leftovers: boolean;
+  aims: AimId[]; recipeIds: Map<string, string>;
+}): PlanSettings {
+  const fixed = Object.entries(form.cells).flatMap(([key, cell]) => {
+    if (cell.kind !== "making" || !key.endsWith("-dinner")) return [];
+    const id = form.recipeIds.get(cell.title.trim().toLowerCase());
+    return id ? [{ date: addDays(form.start, Number(key.split("-")[0]) - 1), recipe_id: id }] : [];
+  });
+  const cap = Number(form.budget);
+  const offered = new Set(AIMS.filter((a) => !a.soon).map((a) => a.id));
+  return {
+    dates: dinnerDates(form.cells, form.start),
+    servings: form.servings,
+    ...(cap > 0 ? { budget: cap } : {}),
+    ...(Number(form.maxMinutes) > 0 ? { max_minutes: Number(form.maxMinutes) } : {}),
+    leftovers: form.leftovers,
+    fixed,
+    aims: form.aims.filter((a) => offered.has(a) && (a !== "budget" || cap > 0)),
+  };
 }
 
 // ---------------------------------------------------------------------------------------- the request sent to the planner
@@ -249,11 +269,22 @@ export const PROMPT_LIMIT = 500;
 export const PLAIN_REQUEST = "Plan my dinners";
 
 /** What the page fixes by code (backend: calendar/plan_settings.py). */
-export type PlanSettings = { dates: string[]; servings?: number; budget?: number };
+export type PlanSettings = {
+  dates: string[];
+  servings?: number;
+  budget?: number;
+  max_minutes?: number;
+  leftovers?: boolean;
+  /** Recipes the person is making on a given night. */
+  fixed?: { date: string; recipe_id: string }[];
+  aims?: string[];
+};
 
 // ---------------------------------------------------------------------------------------- the planner's answer
 
 export type PlannedMeal = PlanMealLike & {
+  /** A recipe the person said they're making: it isn't swapped. */
+  fixed?: boolean;
   duration_minutes?: number;
   servings?: number | null;
   source_url?: string | null;
@@ -346,7 +377,7 @@ export function buildRows(plan: MealPlan): Row[] {
       const cost = found != null && found > 0 ? money(found) : null;
       if (meal.status === "proposed") {
         const note = [meal.duration_minutes ? `${meal.duration_minutes} min` : "", meal.start ? `start ${clock(meal.start, plan.timezone)}` : ""].filter(Boolean).join(" · ");
-        const tag = meal.batch === "double" ? "Double batch" : meal.makes_dinners ? `Makes ${meal.makes_dinners} dinners` : null;
+        const tag = meal.fixed ? "You're making it" : meal.batch === "double" ? "Double batch" : meal.makes_dinners ? `Makes ${meal.makes_dinners} dinners` : null;
         return { ...base, kind: "meal" as const, title: meal.meal_name ?? "Dinner", note, cost, tag };
       }
       if (meal.status === "busy_day") {
@@ -383,7 +414,7 @@ export function budgetBadge(plan: MealPlan | null): string | null {
 export function whyBullets(plan: MealPlan): string[] {
   const out: string[] = [];
   for (const m of plan.meals) if (m.status === "busy_day" && m.busy_note) out.push(`${weekdayName(m.date)}: ${m.busy_note}`);
-  if (plan.meals.some((m) => m.status === "proposed")) out.push("Each recipe fits the free time on your calendar that evening.");
+  if (plan.meals.some((m) => m.status === "proposed" && !m.fixed)) out.push("Each recipe fits the time you have that evening.");
   const b = plan.budget;
   if (b?.status === "ok" && b.estimated_total != null) {
     out.push(`Groceries come to about ${budgetBadge(plan)}${b.store_name ? ` at ${b.store_name}` : ""}, with shared ingredients bought once and pantry items left off.`);

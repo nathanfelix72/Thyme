@@ -645,11 +645,14 @@ export function Calendar({
   cells,
   recipes,
   onChange,
+  meals = MEALS,
 }: {
   start: string;
   cells: Record<string, Cell>;
   recipes: RecipeName[];
   onChange: (next: Record<string, Cell>) => void;
+  /** The rows to show. */
+  meals?: Meal[];
 }) {
   const days = Array.from({ length: DAYS }, (_, n) => n + 1);
   const known = new Set(recipes.map((r) => r.title.toLowerCase()));
@@ -682,7 +685,7 @@ export function Calendar({
           </tr>
         </thead>
         <tbody>
-          {MEALS.map((meal) => {
+          {meals.map((meal) => {
             const full = days.every((d) => cells[`${d}-${meal}`]);
             return (
               <tr key={meal}>

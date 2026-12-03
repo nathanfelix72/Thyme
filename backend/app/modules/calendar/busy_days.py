@@ -222,6 +222,7 @@ class Context:
         ratings = ratings_for_user(self.user_id)
         copies = copied_shared_ids(self.user_id, store)
         own_titles = set()
+        limit = self.plan_prefs.get("max_time_minutes")  # hands-on time: a slow cooker may run all day
         out: list[Candidate] = []
         for owner, owner_id in (("me", self.user_id), ("shared", SHARED_USER_ID)):
             for recipe in store.list_for_user(owner_id):
@@ -236,7 +237,10 @@ class Context:
                     continue
                 if (recipe.dish_type_user or recipe.dish_type) in NON_DINNER_DISH_TYPES:
                     continue
-                out.append(Candidate(recipe, owner, rating, prep_style.effective(recipe)))
+                info = prep_style.effective(recipe)
+                if limit and (info.hands_on_minutes or recipe.total_time_minutes or 0) > limit:
+                    continue
+                out.append(Candidate(recipe, owner, rating, info))
         self._pool = out
         return out
 
@@ -381,9 +385,10 @@ def options_for(ctx: Context, on: date) -> list[dict[str, Any]]:
     ignore = {day}
     pool = ctx.pool()
     used = set(ctx.plan_recipe_ids(ignore))
-    found: list[dict[str, Any]] = _fridge_options(ctx, on)
+    allowed = not ctx.plan_prefs.get("no_leftovers")
+    found: list[dict[str, Any]] = _fridge_options(ctx, on) if allowed else []
 
-    leftovers = _leftovers_option(ctx, on)
+    leftovers = _leftovers_option(ctx, on) if allowed else None
     if leftovers:
         prev = leftovers["prev"]
         cost = None
@@ -546,7 +551,7 @@ def annotate_leftover_offers(plan: dict[str, Any], user_id: str) -> None:
     day already has the leftover as an option (busy days come first)."""
     try:
         meals = plan.get("meals") or []
-        if not meals:
+        if not meals or plan.get("no_leftovers"):
             plan.pop("leftover_offers", None)
             return
         household = _plan_household(user_id, plan)
@@ -711,7 +716,7 @@ def parse(message: str) -> tuple[str, str] | None:
 
 
 def _build_context(user_id: str, plan: dict[str, Any], timezone_name: str) -> Context:
-    prefs = plan.get("planning_preferences") or {}
+    prefs = {**(plan.get("planning_preferences") or {}), **({"no_leftovers": True} if plan.get("no_leftovers") else {})}
     raw = prefs.get("meal_time")
     dinner = time.fromisoformat(raw) if isinstance(raw, str) else time(18, 0)
     start = prefs.get("cooking_start")

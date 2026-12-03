@@ -6,6 +6,7 @@ import type { usePlanFlow } from "./usePlanFlow";
 
 type Flow = ReturnType<typeof usePlanFlow>;
 
+const DINNER_ONLY: ["dinner"] = ["dinner"];
 const CHIP_TEXT = ["Dinners for the week", "Quick meals on busy nights"];
 
 function addSentence(text: string, sentence: string): string {
@@ -59,13 +60,13 @@ function Customize({ flow }: { flow: Flow }) {
   return (
     <div className="plan-customize" id="plan-customize">
       <div className="plan-customize__block">
-        <h3>Meals to plan</h3>
+        <h3>Dinners to plan</h3>
         <ul className="cal-key" aria-label="Key">
           <li><span className="cal-swatch cal-swatch--plan" /> Plan it</li>
           <li><span className="cal-swatch cal-swatch--making" /> I'm making something</li>
           <li><span className="cal-swatch" /> Skip</li>
         </ul>
-        <Calendar start={flow.start} cells={flow.cells} recipes={names} onChange={flow.setCells} />
+        <Calendar start={flow.start} cells={flow.cells} recipes={names} onChange={flow.setCells} meals={DINNER_ONLY} />
         {flow.unpicked ? (
           <p className="cal-warning" role="alert">Pick a recipe for each meal you're making</p>
         ) : null}
@@ -86,11 +87,9 @@ function Customize({ flow }: { flow: Flow }) {
         </label>
         <label className="choose-field">
           <span>Leftovers</span>
-          <select value={flow.leftovers} onChange={(e) => flow.setLeftovers(Number(e.target.value))}>
-            <option value={0}>None: cook every meal fresh</option>
-            <option value={1}>Eat a dish again once</option>
-            <option value={2}>Up to 2 times</option>
-            <option value={3}>Up to 3 times</option>
+          <select value={flow.leftovers ? "yes" : "no"} onChange={(e) => flow.setLeftovers(e.target.value === "yes")}>
+            <option value="yes">Fine on busy nights</option>
+            <option value="no">None: cook every meal fresh</option>
           </select>
         </label>
         <label className="choose-field">

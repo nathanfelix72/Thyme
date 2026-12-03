@@ -156,12 +156,23 @@ class AgentChatMessage(BaseModel):
     content: str = Field(min_length=1, max_length=12000)
 
 
+class FixedMeal(BaseModel):
+    date: date
+    recipe_id: str = Field(min_length=1, max_length=200)
+
+
 class PlanSettings(BaseModel):
-    """What the Plan page fixes by code (calendar/plan_settings.py): the days, household and budget."""
+    """What the Plan page fixes by code (calendar/plan_settings.py): the days, household, budget and the
+    Customize panel's choices."""
 
     dates: list[date] = Field(min_length=1, max_length=14)
     servings: int | None = Field(default=None, ge=1, le=24)
     budget: float | None = Field(default=None, gt=0, lt=100000, allow_inf_nan=False)
+    max_minutes: int | None = Field(default=None, ge=5, le=1440)
+    leftovers: bool = True
+    fixed: list[FixedMeal] = Field(default_factory=list, max_length=14)  # recipes the person is making
+    # "Aim for" chips; None = the usual (fit my calendar, stay under budget)
+    aims: list[Literal["calendar", "budget", "variety", "favorites", "quick"]] | None = None
 
 
 class AgentChatRequest(BaseModel):

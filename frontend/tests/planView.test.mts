@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  addedLine, budgetBadge, buildRows, cellsFromPrompt, chatHistory, defaultCells, dinnerDates, firstReminder, freeText, parsePrompt,
+  AIMS, addedLine, budgetBadge, customSettings, defaultAims, buildRows, cellsFromPrompt, chatHistory, defaultCells, dinnerDates, firstReminder, freeText, parsePrompt,
   passedNights, planError, planFrom, planSubtitle, replyNote, stripMeals, swapMessage, unpickedCount, weekSummary, whyBullets,
 } from "../src/modules/plan/planView.ts";
 import type { MealPlan, WeekDay } from "../src/modules/plan/planView.ts";
@@ -132,4 +132,28 @@ test("failures and the line after adding", () => {
   assert.equal(addedLine(5, { weekday: "Wednesday", title: "Chili" }), "Added 5 dinners to your calendar. I'll remind you Wednesday to start the chili.");
   assert.equal(addedLine(1, null), "Added 1 dinner to your calendar.");
   assert.deepEqual(firstReminder(plan().meals[1].events!), { weekday: "Tuesday", title: "Chili" });
+});
+
+test("aims: only the five the planner can honor are offered", () => {
+  assert.deepEqual(AIMS.filter((a) => !a.soon).map((a) => a.label), ["Fit my calendar", "Stay under budget", "Variety", "My favorites", "Quick"]);
+  const soon = AIMS.filter((a) => a.soon).map((a) => a.label);
+  for (const label of ["Use what's on sale", "Little waste (whole packages)", "Use perishables first", "Something new", "Kid friendly"]) assert.ok(soon.includes(label));
+  assert.deepEqual(defaultAims({ calendar: true, budget: 120 }), ["calendar", "budget"]);
+  assert.deepEqual(defaultAims({ calendar: false, budget: null }), []);
+});
+
+test("Customize becomes hard settings: skipped days, meals you're making, time, leftovers and aims", () => {
+  const form = {
+    start: "2030-03-03", cells: { "2-dinner": { kind: "plan" as const }, "4-dinner": { kind: "making" as const, title: "Chili" } },
+    servings: 5, budget: "90", maxMinutes: "30", leftovers: false, aims: ["calendar" as const, "budget" as const, "sale" as const, "quick" as const],
+    recipeIds: new Map([["chili", "r-chili"]]),
+  };
+  assert.deepEqual(customSettings(form), {
+    dates: ["2030-03-04", "2030-03-06"], servings: 5, budget: 90, max_minutes: 30, leftovers: false,
+    fixed: [{ date: "2030-03-06", recipe_id: "r-chili" }], aims: ["calendar", "budget", "quick"],
+  });
+  const open = customSettings({ ...form, budget: "", maxMinutes: "" });
+  assert.equal("budget" in open, false);
+  assert.equal("max_minutes" in open, false);
+  assert.deepEqual(open.aims, ["calendar", "quick"]);
 });

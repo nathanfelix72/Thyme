@@ -9,7 +9,7 @@ import { eventKey, eventRequest, eventsFor, isPlanned, isPostable, leftoverActio
 import { getWeek, listRecipes, sendChat, warmUp } from "./planApi";
 import type { PlanRecipe } from "./planApi";
 import {
-  addDays, addedLine, cellsFromPrompt, chatHistory, defaultAims, defaultCells, dinnerDates, firstReminder, isoDate, joinNames,
+  addDays, addedLine, cellsFromPrompt, chatHistory, customSettings, defaultAims, defaultCells, dinnerDates, firstReminder, isoDate, joinNames,
   parsePrompt, passedNights, planFrom, replyNote, stripMeals, sundayOf, swapMessage, unpickedCount, wantsNextWeek, PLAIN_REQUEST,
 } from "./planView.ts";
 import type { AimId, Cell, ChatTurn, MealPlan, PlanSettings, PlannedMeal, WeekOverview } from "./planView.ts";
@@ -39,7 +39,7 @@ export function usePlanFlow(weekStart: Date, showWeek: (start: Date) => void) {
   const [servings, setServings] = useState<number | null>(null);
   const [budget, setBudget] = useState<string | null>(null);
   const [maxMinutes, setMaxMinutes] = useState("");
-  const [leftovers, setLeftovers] = useState(0);
+  const [leftovers, setLeftovers] = useState(true);
   const [aims, setAims] = useState<AimId[] | null>(null);
   const [run, setRun] = useState<Run | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -114,16 +114,18 @@ export function usePlanFlow(weekStart: Date, showWeek: (start: Date) => void) {
         d.setDate(d.getDate() + 7);
         showWeek(d);
       }
-      const dates = dinnerDates(custom ? shownCells : cellsFromPrompt(nights, typed), first);
+      const chosen: PlanSettings | null = custom
+        ? customSettings({ start: first, cells: shownCells, servings: shownServings, budget: shownBudget, maxMinutes, leftovers, aims: shownAims, recipeIds: titles })
+        : null;
+      const dates = chosen ? chosen.dates : dinnerDates(cellsFromPrompt(nights, typed), first);
       const passed = custom ? [] : passedNights(nights, typed);
       if (!dates.length) {
         return setFailure(passed.length
           ? `${joinNames(passed)} ${passed.length === 1 ? "has" : "have"} already passed. Move to next week, or name other days.`
           : "There's no dinner to plan. Pick at least one night.");
       }
-      const people = custom ? shownServings : typed.servings;
-      const cap = custom ? Number(shownBudget) : typed.budget;
-      const settings: PlanSettings = { dates, ...(people ? { servings: people } : {}), ...(cap && cap > 0 ? { budget: cap } : {}) };
+      const settings: PlanSettings = chosen
+        ?? { dates, ...(typed.servings ? { servings: typed.servings } : {}), ...(typed.budget ? { budget: typed.budget } : {}) };
       const message = prompt.trim() || PLAIN_REQUEST;
       const said = prompt.trim() || `Plan ${dates.length} dinner${dates.length === 1 ? "" : "s"}.`;
       setRun({ said, plan: null, turns: [], settings, note: null, startedAt });

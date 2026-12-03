@@ -35,7 +35,7 @@ def match_recipe_to_day(recipe: dict[str, Any], day: dict[str, Any]) -> dict[str
     }
 
 
-def select_daily_meal(day: dict[str, Any], recipes: list[dict[str, Any]], used_recipe_ids: set[str], allow_repeats: bool = False, *, rng: random.Random | None = None, pick=None, eligible_limit: int = 5) -> dict[str, Any]:
+def select_daily_meal(day: dict[str, Any], recipes: list[dict[str, Any]], used_recipe_ids: set[str], allow_repeats: bool = False, *, rng: random.Random | None = None, pick=None, eligible_limit: int = 5, narrow=None) -> dict[str, Any]:
     """Choose among the five highest-ranked eligible recipes, favoring higher ranks."""
     available_minutes = day['longest_available_minutes']
     if available_minutes <= 0:
@@ -51,8 +51,10 @@ def select_daily_meal(day: dict[str, Any], recipes: list[dict[str, Any]], used_r
         if proposal is not None:
             seen.add(rid)
             eligible.append(proposal)
-            if len(eligible) == eligible_limit:
+            if len(eligible) == eligible_limit and narrow is None:
                 break
+    if narrow is not None and eligible:  # the "Aim for" chips (calendar/preferences.py)
+        eligible = narrow(eligible, used_recipe_ids)[:eligible_limit]
     if eligible:
         if pick is not None:  # budget-aware choice (budget/planning.py); None keeps the original behavior
             return pick(eligible)
@@ -93,11 +95,17 @@ def scheduled_day_message(events, timezone_name):
     return 'Already scheduled: ' + '; '.join(f"{e['meal_name']} ({clock(e['start'])}–{clock(e['end'])})" for e in events)
 
 
-def generate_meal_plan(user_id: str, request: AvailabilityRequest, query: str = 'easy dinner main course', include_ingredients: list[str] | None = None, exclude_ingredients: list[str] | None = None, allow_repeats: bool = False, include_web: bool = False, *, only_dates: set[str] | None = None, day_queries: dict[str, str] | None = None, servings: int | None = None, budget_cap: float | None = None) -> dict[str, Any]:
+def generate_meal_plan(user_id: str, request: AvailabilityRequest, query: str = 'easy dinner main course', include_ingredients: list[str] | None = None, exclude_ingredients: list[str] | None = None, allow_repeats: bool = False, include_web: bool = False, *, only_dates: set[str] | None = None, day_queries: dict[str, str] | None = None, servings: int | None = None, budget_cap: float | None = None, max_minutes: int | None = None, leftovers: bool = True, fixed: dict[str, str] | None = None, aims: set[str] | None = None) -> dict[str, Any]:
     """Generate a fresh plan; cache searches with identical duration limits."""
     scheduled = scheduled_meals_by_date(user_id, request)
     calendar = get_cooking_availability(user_id, request)
+    from app.modules.calendar import preferences
+    aims = {'calendar', 'budget'} if aims is None else aims
     wanted = [d for d in calendar['availability'] if only_dates is None or d['date'] in only_dates]
+    if 'calendar' not in aims:
+        wanted = [preferences.open_evening(d, request.cooking_start, request.meal_time, request.timezone_name) for d in wanted]
+    narrow = preferences.narrower(user_id, aims)
+    fixed = fixed or {}
     constrained_days = sorted(wanted, key=lambda day: day['longest_available_minutes'])
     day_queries = day_queries or {}
     recipe_cache: dict[tuple[int, str], list[dict[str, Any]]] = {}
@@ -106,7 +114,17 @@ def generate_meal_plan(user_id: str, request: AvailabilityRequest, query: str = 
     rng = random.Random()
     # Budget-aware drafting: only when a budget is saved AND Kroger prices work; otherwise None and nothing changes.
     from app.modules.budget import planning as budget_planning
-    budget_session = budget_planning.open_drafting_session(user_id, servings=servings, cap=budget_cap)
+    budget_session = budget_planning.open_drafting_session(user_id, servings=servings, cap=budget_cap) if 'budget' in aims else None
+    # Meals the person is making go in first, so everything else is chosen around them.
+    for day in wanted:
+        if day['date'] in fixed and day['date'] not in scheduled:
+            meal = preferences.fixed_meal(user_id, day, fixed[day['date']], request.meal_time, request.timezone_name)
+            proposals.append(meal)
+            if meal['status'] == 'proposed':
+                used_recipe_ids.add(meal['recipe_id'])
+                if budget_session is not None:
+                    budget_session.plan_ids.append(meal['recipe_id'])
+    constrained_days = [d for d in constrained_days if d['date'] in scheduled or d['date'] not in fixed]
     days_left = sum(1 for d in constrained_days if d['date'] not in scheduled and d['longest_available_minutes'] > 0)
     for day in constrained_days:
         if day['date'] in scheduled:
@@ -116,21 +134,23 @@ def generate_meal_plan(user_id: str, request: AvailabilityRequest, query: str = 
         if available_minutes <= 0:
             proposals.append(select_daily_meal(day, [], used_recipe_ids, allow_repeats))
             continue
+        if max_minutes:
+            available_minutes = min(available_minutes, max_minutes)
         day_query = day_queries.get(day['date'], query)
         key = (available_minutes, day_query)
         if key not in recipe_cache:
             recipe_cache[key] = find_meal_recipes(user_id=user_id, query=day_query, max_time_minutes=available_minutes, include_ingredients=include_ingredients, exclude_ingredients=exclude_ingredients, include_web=include_web, limit=20)
         if budget_session is not None:
             try:
-                proposal = select_daily_meal(day, recipe_cache[key], used_recipe_ids, allow_repeats, rng=rng,
+                proposal = select_daily_meal(day, recipe_cache[key], used_recipe_ids, allow_repeats, rng=rng, narrow=narrow,
                                              pick=budget_session.picker(days_left, rng), eligible_limit=budget_planning.WIDENED_CANDIDATES)
             except Exception:  # noqa: BLE001 - pricing must never break planning
                 import logging
                 logging.getLogger('thyme.budget').warning('budget-aware pick failed; using the normal pick', exc_info=True)
                 budget_session = None
-                proposal = select_daily_meal(day, recipe_cache[key], used_recipe_ids, allow_repeats, rng=rng)
+                proposal = select_daily_meal(day, recipe_cache[key], used_recipe_ids, allow_repeats, rng=rng, narrow=narrow)
         else:
-            proposal = select_daily_meal(day, recipe_cache[key], used_recipe_ids, allow_repeats, rng=rng)
+            proposal = select_daily_meal(day, recipe_cache[key], used_recipe_ids, allow_repeats, rng=rng, narrow=narrow)
         days_left -= 1
         if proposal['status'] == 'proposed':
             used_recipe_ids.add(proposal['recipe_id'])
@@ -140,7 +160,8 @@ def generate_meal_plan(user_id: str, request: AvailabilityRequest, query: str = 
     # being dropped. A no-op unless some day found no meal; see calendar/busy_days.py.
     from app.modules.calendar import busy_days
     proposals = busy_days.add_busy_day_options(user_id, request, proposals, prefs={
-        'query': query, 'include_ingredients': include_ingredients or [], 'exclude_ingredients': exclude_ingredients or []}, household=servings)
+        'query': query, 'include_ingredients': include_ingredients or [], 'exclude_ingredients': exclude_ingredients or [],
+        **({'max_time_minutes': max_minutes} if max_minutes else {}), **({'no_leftovers': True} if not leftovers else {})}, household=servings)
     planned_meals = sum(p['status'] == 'proposed' for p in proposals)
     result = {
         'timezone': calendar['timezone'], 'start_date': request.start_date.isoformat(),
@@ -157,6 +178,10 @@ def generate_meal_plan(user_id: str, request: AvailabilityRequest, query: str = 
         result['servings'] = servings
     if budget_cap:
         result['budget_cap'] = budget_cap
+    if not leftovers:
+        result['no_leftovers'] = True
+    if max_minutes:
+        result['max_minutes'] = max_minutes
     if day_queries:
         result['day_preferences'] = {d: {'query': q} for d, q in day_queries.items()}
     return budget_planning.attach(busy_days.finalize(result, user_id), user_id)

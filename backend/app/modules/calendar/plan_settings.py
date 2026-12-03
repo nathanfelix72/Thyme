@@ -68,9 +68,14 @@ def plan_options(settings: Any, message: str) -> dict[str, Any]:
     if settings is None:
         return {}
     wishes = day_requests(message)
+    aims = {"calendar", "budget"} if settings.aims is None else set(settings.aims)
     return {
         "only_dates": {d.isoformat() for d in settings.dates},
         "day_queries": {d.isoformat(): f"{wishes[_weekday(d)]} dinner main course" for d in settings.dates if _weekday(d) in wishes},
         "servings": settings.servings,
         "budget_cap": settings.budget,
+        "max_minutes": settings.max_minutes,
+        "leftovers": settings.leftovers,
+        "fixed": {f.date.isoformat(): f.recipe_id for f in settings.fixed},
+        "aims": aims,
     }
