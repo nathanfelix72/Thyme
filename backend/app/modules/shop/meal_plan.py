@@ -50,7 +50,7 @@ PRIORITIES: list[Priority] = [
         ("use_up", "Use up what I buy (whole packages)", "Money", True),
         ("share", "Share ingredients across meals", "Money", True),
         ("avoid_specialty", "Avoid single-use specialty items", "Money", True),
-        ("cost_per_serving", "Lowest cost per serving", "Money", False),
+        ("cost_per_serving", "Lowest cost", "Money", True),
         ("quick", "Quick to make", "Time", True),
         # Coming soon: to be merged with the calendar agent.
         ("calendar", "Fits my calendar", "Time", False),
@@ -61,7 +61,7 @@ PRIORITIES: list[Priority] = [
         ("lighter", "Lighter meals", "Health", False),
         ("variety", "Variety (no repeated protein or cuisine)", "Enjoyment", True),
         ("perishables_early", "Cook perishables early in the week", "Enjoyment", True),
-        ("favorites", "Favorites I've rated highly", "Enjoyment", False),
+        ("favorites", "Favorites I've rated highly", "Enjoyment", True),
         ("try_new", "Try something new", "Enjoyment", False),
         ("kid_friendly", "Kid-friendly", "Enjoyment", False),
     ]
@@ -71,9 +71,16 @@ AVAILABLE = {p.id for p in PRIORITIES if p.available}
 # Title words -> meal types, checked in order; the first rule that hits wins.
 # Only a guess: the person corrects it with meal tags on the recipe page.
 _TITLE_RULES: list[tuple[tuple[str, ...], tuple[str, ...]]] = [
+    # Drinks, how-tos and things kept on hand: never a meal on their own.
+    (("lassi", "lemonade", "juice", "latte", "milkshake", "cocktail", "mocktail",
+      "hot chocolate", "hot cocoa"), ("snack",)),
+    (("how to", "pickle", "hard-boiled", "hard boiled", "soft-boiled", "soft boiled",
+      "toasted nut", "toast nut", "seasoning", "spice mix", "spice blend", "vinaigrette",
+      "marinade", "stock", "broth"), ("side",)),
     (("breakfast", "pancake", "waffle", "french toast", "oatmeal", "granola",
       "muffin", "cinnamon roll", "smoothie", "omelet", "omelette", "frittata",
       "quiche", "scone", "crepe", "hash brown"), ("breakfast",)),
+    (("toast",), ("breakfast", "lunch")),  # French toast is caught above
     (("shepherd", "pot pie"), ("dinner",)),
     (("cookie", "brownie", "cake", "cupcake", "pie", "treat", "pudding",
       "cobbler", "crisp", "fudge", "candy", "dessert", "ice cream"), ("dessert",)),
@@ -198,6 +205,7 @@ def _perishables(keys: list[str]) -> list[str]:
 # Picks per priority, by its place in the person's order; then random ones.
 NOMINATIONS = (10, 10, 6, 4)
 RANDOM_PICKS = 5
+FAVORITE_PICKS = 3  # top-rated recipes per meal always on the shortlist
 REQUEST_PICKS = 5  # recipes per meal picked for the person's request, at most
 
 # How each priority scores a recipe (higher is better). None: the recipe
@@ -206,6 +214,7 @@ _SCORES: dict[str, Callable[[MealCandidate], float | None]] = {
     "fridge": lambda c: len(c.fridge) or None,
     "pantry": lambda c: sum(1 for x in c.pantry if x not in c.fridge) or None,
     "sale": lambda c: c.sale_savings or None,
+    "favorites": lambda c: c.rating if (c.rating or 0) >= 4 else None,
     "quick": lambda c: -c.total_time_minutes if c.total_time_minutes else None,
     "share": lambda c: len(c.shared) or None,
     # Perishables the recipe measures: the ones a plan can finish whole
@@ -348,6 +357,7 @@ def shortlist(
 
     fridge = [str(i.get("name", "")).strip() for i in pantry_items
               if str(i.get("name", "")).strip() and is_perishable(str(i.get("name", "")))]
+    ratings = _ratings(user_id)
 
     def make(recipe: Recipe, copies: int, types: list[str], was_guessed: bool) -> MealCandidate:
         keys = _ingredient_keys(recipe)
@@ -369,6 +379,7 @@ def shortlist(
             amounts=_amounts(recipe),
             packages=_package_uses(recipe),
             copies=copies,
+            rating=ratings.get(recipe.recipe_id) or None,
         )
 
     out = MealShortlist(store=store, slots={m: n for m, n in req.meals.items() if n > 0},
@@ -388,6 +399,9 @@ def shortlist(
         wanted = [m for m in types if m in out.slots]
         if not wanted and not any(m in PLANNED_MEALS for m in types):
             continue  # desserts, sides, snacks: never a meal
+        if ratings.get(recipe.recipe_id) == 0:
+            left_out += 1  # rated "not for me"
+            continue
         if reject_reason(
             recipe, [], excludes, req.max_minutes, allergies=settings.allergies or []
         ):
@@ -426,6 +440,13 @@ def shortlist(
         asked = [fit[rid].model_copy(update={"picked_for": "request"})
                  for rid in ranked if rid in fit][:REQUEST_PICKS]
         taken = {c.recipe_id for c in asked}
+        # A few of the person's favorites, so the planner can make them
+        # when the request asks for them.
+        loved = [c.model_copy(update={"picked_for": "favorites"})
+                 for c in _ranked(found, "favorites", rng or random.Random())
+                 if c.recipe_id not in taken][:FAVORITE_PICKS]
+        asked += loved
+        taken |= {c.recipe_id for c in loved}
         # The person's priorities pick the rest; the cap keeps the
         # planner's input (and cost) small.
         out.candidates[meal] = asked + nominate(
@@ -461,7 +482,7 @@ def shortlist(
             "so leftovers can't be counted for them."
         )
     if left_out:
-        notes.append(f"{left_out} left out for allergies, excluded ingredients or time.")
+        notes.append(f"{left_out} left out for allergies, excluded ingredients, time or a \"not for me\" rating.")
     if savings is None and "sale" in req.priorities:
         notes.append("Sale savings are still loading. Try again in a minute.")
     out.notes = notes
@@ -569,6 +590,48 @@ _PROTEINS = {
 
 _Measure = tuple[float | None, str]  # (0-100 or None, the measure in words)
 
+# The same main protein this many dinners in a row is too much of it.
+PROTEIN_STREAK = 3
+STREAK_PENALTY = 20.0  # points off the optimizer's total, per streak
+_SAME_PROTEIN = {"steak": "beef", "ham": "pork", "bacon": "pork", "tilapia": "fish",
+                 "cod": "fish"}
+_NOT_PROTEIN = re.compile(r"\b(broth|stock|bouillon|base|flavou?r|seasoning)\b")
+
+
+def proteins(c: MealCandidate) -> set[str]:
+    """The recipe's main proteins (chicken, beef...), from its ingredients;
+    chicken broth and the like don't count."""
+    found = set()
+    for name in c.ingredients:
+        name = name.casefold()
+        if _NOT_PROTEIN.search(name):
+            continue
+        for w in set(re.findall(r"[a-z]+", name)) & _PROTEINS:
+            found.add(_SAME_PROTEIN.get(w, w))
+    return found
+
+
+def protein_streaks(plan: list[PlannedMeal],
+                    by_id: dict[str, MealCandidate]) -> list[tuple[str, list[int]]]:
+    """(protein, days) for every run of PROTEIN_STREAK or more dinners in a
+    row (leftovers count: they're eaten too) with the same main protein."""
+    eaten: dict[int, set[str]] = {}
+    for p in plan:
+        if p.meal == "dinner" and p.recipe_id in by_id:
+            eaten.setdefault(p.day, set()).update(proteins(by_id[p.recipe_id]))
+    out = []
+    for name in sorted(set().union(*eaten.values()) if eaten else set()):
+        days = sorted(d for d, found in eaten.items() if name in found)
+        run: list[int] = []
+        for d in days + [None]:
+            if d is not None and run and d == run[-1] + 1:
+                run.append(d)
+                continue
+            if len(run) >= PROTEIN_STREAK:
+                out.append((name, run))
+            run = [d] if d is not None else []
+    return out
+
 
 class _Scoring:
     """One plan, ready to measure: the recipes it cooks and the shortlist
@@ -635,6 +698,41 @@ def _sale(s: _Scoring) -> _Measure:
     if best <= 0:
         return None, "nothing on sale fits these recipes"
     return 100 * saved / best, f"${saved:.2f} saved"
+
+
+def _favorites(s: _Scoring) -> _Measure:
+    """Recipes the person rated: 5 stars counts most, 3 the least."""
+    def value(c: MealCandidate) -> float:
+        return max(0, (c.rating or 0) - 2)
+
+    best = s.best_sum(value)
+    if best <= 0:
+        return None, "no recipes rated 3 stars or more"
+    loved = sum(1 for c in s.cooked if (c.rating or 0) >= 4)
+    return 100 * sum(value(c) for c in s.cooked) / best, f"{loved} rated 4+ stars"
+
+
+def _cost(s: _Scoring) -> _Measure:
+    """What the cooked recipes cost, against the cheapest ones that could
+    have been cooked instead."""
+    known = sorted(c.cost for c in s.pool if c.cost is not None)
+    spent = [c.cost for c in s.cooked if c.cost is not None]
+    if not known or not spent:
+        return None, "prices aren't in yet"
+    low, total = sum(known[: len(spent)]), sum(spent)
+    detail = f"about ${total / len(spent):.2f} a meal"
+    return (100.0 if total <= 0 else 100 * low / total), detail
+
+
+def _ratings(user_id: str) -> dict[str, int | None]:
+    """The person's star ratings by recipe id; none if they can't be read."""
+    from app.modules.recipes import marks
+
+    try:
+        return marks.ratings_for_user(user_id)
+    except Exception:  # noqa: BLE001 - plan without ratings
+        logger.info("recipe ratings not readable", exc_info=True)
+        return {}
 
 
 def _quick(s: _Scoring) -> _Measure:
@@ -771,6 +869,8 @@ def _variety(s: _Scoring) -> _Measure:
 # aren't measured by code.
 MEASURES: dict[str, Callable[[_Scoring], _Measure]] = {
     "sale": _sale,
+    "favorites": _favorites,
+    "cost_per_serving": _cost,
     "quick": _quick,
     "fridge": _fridge,
     "pantry": _pantry,
@@ -780,6 +880,16 @@ MEASURES: dict[str, Callable[[_Scoring], _Measure]] = {
     "perishables_early": _perishables_early,
     "variety": _variety,
 }
+
+
+# Goals that are taste or judgment, not counting: the planner agent handles
+# them itself (prefer/avoid), like any wish the person types. Code still
+# scores them for the Shop page's own priorities.
+JUDGMENT = {"favorites", "quick", "variety"}
+
+# The goals the planner can focus a plan on: the ones that need counting
+# across the whole week (amounts, packages, dollars, days), where code is exact.
+FOCUS = [p.id for p in PRIORITIES if p.id in MEASURES and p.id not in JUDGMENT]
 
 
 def _priority_label(pid: str) -> str:
@@ -1058,7 +1168,9 @@ def optimize(
         return sorted(out, key=lambda p: order.get((p.day, p.meal), 0))
 
     def total(plan: list[PlannedMeal]) -> float:
-        found = score_plan(full(plan), short, priorities).total or 0.0
+        whole = full(plan)
+        found = score_plan(whole, short, priorities).total or 0.0
+        found -= STREAK_PENALTY * len(protein_streaks(whole, by_id))
         if prefer and plan:
             found += PREFER_BONUS * sum(p.recipe_id in prefer for p in plan) / len(plan)
         return found

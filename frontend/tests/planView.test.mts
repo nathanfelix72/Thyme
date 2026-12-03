@@ -33,6 +33,10 @@ test("the prompt: days, household and budget are read, the rest is left to the p
   assert.equal(p.budget, null);
   assert.equal(parsePrompt("Dinners for the week").weekdays?.length, 7);
   assert.equal(parsePrompt("Keep it under $120").budget, 120);
+  assert.equal(parsePrompt("Keep it under $120").minutes, null);
+  assert.equal(parsePrompt("Nothing over 30 minutes please").minutes, 30);
+  assert.equal(parsePrompt("20-minute dinners for 3").minutes, 20);
+  assert.equal(parsePrompt("20-minute dinners for 3").servings, 3);
   assert.deepEqual(parsePrompt("Friday to Monday").weekdays, [5, 6, 0, 1]);
   assert.deepEqual(parsePrompt("dinners on weekends").weekdays, [6, 0]);
   assert.equal(parsePrompt("something easy").weekdays, null);
@@ -111,4 +115,13 @@ test("the card's badge and reasons", () => {
 
 test("only the aims the planner can honor are offered", () => {
   assert.deepEqual(AIMS.filter((a) => !a.soon).map((a) => a.label), ["Fit my calendar", "Stay under budget", "Variety", "My favorites", "Quick", "Try a saved recipe"]);
+});
+
+test("an agent plan explains itself with its summary and each meal's reason, not the clock", () => {
+  const p = plan({ planner: "agent", summary: "Kid-friendly dinners that use up the spinach." });
+  p.meals[0] = { ...p.meals[0], why: "Mild and kid-friendly." };
+  const bullets = whyBullets(p);
+  assert.equal(bullets[0], "Kid-friendly dinners that use up the spinach.");
+  assert.ok(bullets.includes("Monday, Lemon Chicken: Mild and kid-friendly."));
+  assert.ok(!bullets.some((b) => b.includes("fits the time")));
 });

@@ -460,3 +460,31 @@ def test_pantry_match_helpers():
         ingredient_ids=["butter"],
     )
     assert pantry_coverage(recipe, pantry_items, ids) == ["Scallions"]
+
+
+def test_prices_are_saved_and_survive_a_restart(tmp_path, monkeypatch):
+    from app.modules.budget import pricing
+    from app.modules.shared import config
+    from app.modules.shop import kroger_client
+    from app.modules.shop.schemas import KrogerProduct
+
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(pricing, "_persist", True)
+    monkeypatch.setattr(pricing, "_loaded", True)
+    monkeypatch.setattr(pricing, "_cache", {})
+    asked = []
+    monkeypatch.setattr(kroger_client, "search_products", lambda term, loc, limit=5: asked.append(term) or [
+        KrogerProduct(upc="1", name="Kroger Milk", size="1 gal", price=3.0, regular_price=3.0)])
+    pricing.lookup_matches("milk", "milk", "store-1")
+    pricing._save()  # what the timer does
+    # A restart: nothing in memory, the saved file read once.
+    monkeypatch.setattr(pricing, "_cache", {})
+    monkeypatch.setattr(pricing, "_loaded", False)
+    assert pricing.is_cached("milk", "store-1")
+    assert pricing.lookup_matches("milk", "milk", "store-1")[0]["description"] == "Kroger Milk"
+    assert asked == ["milk"]
+    # Old prices aren't used.
+    monkeypatch.setattr(pricing, "_cache", {})
+    monkeypatch.setattr(pricing, "_loaded", False)
+    monkeypatch.setattr(pricing, "_now", lambda: __import__("time").time() + pricing.CACHE_TTL_SECONDS + 1)
+    assert not pricing.is_cached("milk", "store-1")

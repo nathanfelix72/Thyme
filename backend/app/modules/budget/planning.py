@@ -201,6 +201,9 @@ class Session:
         self._prices: dict[str, Priced | str] = {}  # ingredient id -> Priced, or the reason it has no price
         self.lookups = 0
         self.errors = 0
+        # New Kroger lookups this session may make, and how many at once.
+        self.max_lookups = MAX_LOOKUPS_PER_RUN
+        self.workers = LOOKUP_WORKERS
         self.plan_ids: list[str] = []  # recipes chosen so far while drafting
 
     # -- recipes
@@ -223,14 +226,14 @@ class Session:
             if need.ingredient_id in self._prices or any(n.ingredient_id == need.ingredient_id for n in todo):
                 continue
             if not pricing.is_cached(need.ingredient_id, self.location_id):
-                if self.lookups >= MAX_LOOKUPS_PER_RUN:
+                if self.lookups >= self.max_lookups:
                     self._prices[need.ingredient_id] = "Price lookup limit reached for this plan"
                     continue
                 self.lookups += 1
             todo.append(need)
         if not todo:
             return
-        with ThreadPoolExecutor(max_workers=LOOKUP_WORKERS) as pool:
+        with ThreadPoolExecutor(max_workers=self.workers) as pool:
             results = list(pool.map(self._lookup, todo))
         for need, (matches, error) in zip(todo, results):
             if matches is None:
