@@ -18,6 +18,7 @@ import logging
 import re
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -44,7 +45,9 @@ _TERM_MAX = 60
 _TERM_WORDS = 4
 # Raise when the prompt or matching rules change, so saved results are
 # matched again instead of reused.
-_RULES_VERSION = 5
+_RULES_VERSION = 6
+# Batches asked at once: a pass takes about as long as its slowest batch.
+_WORKERS = 4
 
 _lock = threading.Lock()
 _memory: dict[str, "_Run"] = {}
@@ -55,8 +58,9 @@ class _Pick(BaseModel):
     name: str = Field(description="The ingredient's name, copied exactly.")
     search_term: str = Field(
         default="",
-        description="2-4 words to search a grocery store for the product on "
-        "this ad item that this ingredient is bought as.",
+        description="Only when this ingredient is bought as a different product "
+        "on the ad item than its search_term finds: 2-4 words to search for that "
+        "product. Otherwise empty.",
     )
 
 
@@ -258,11 +262,11 @@ For every ad item, answer with:
   Do NOT match:
   - a substitute or similar product: graham crackers are not vanilla wafers, Reddi Wip is not Cool Whip, chocolate bars are not chocolate chips;
   - a different cut or part: chicken wings are not chicken breasts, steak is not ground beef, and steaks are not a roast (sirloin steaks are not bought for "chuck or sirloin roast"; a pot roast is not bought for "steak");
-  - a cooked, breaded or frozen prepared version of a raw ingredient: frozen chicken nuggets or a roasted chicken are not raw chicken breasts (but they can be "cooked chicken");
+  - a cooked, breaded or frozen prepared version of a raw ingredient: frozen chicken nuggets or a roasted chicken are not raw chicken breasts (but they can be "cooked chicken"), and frozen beef patties are not ground beef (but they are "hamburger patties");
   - other products that merely share a word: ice cream is not cream, almond milk is not almonds, bread is not bread flour or breadcrumbs, milk is not coconut milk or milk chocolate;
   - water or ice.
   Prepared meals, snacks, drinks, household and non-food items usually match nothing. When unsure, use an empty list.
-  Give each matched ingredient its own search_term: the words to find the product on this ad item that THIS ingredient is bought as, following the rules for search_term below. On an item naming several products, each ingredient gets the term for its own product: for "Jif Peanut Butter" with details "28 oz or Orville Redenbacher's Popcorn", "creamy peanut butter" gets "jif peanut butter" and "microwave popcorn" gets "orville redenbacher popcorn".
+  On an item naming several products, an ingredient bought as a product other than the one the item's search_term finds gets its own search_term for that product, following the rules for search_term below; leave every other ingredient's search_term empty. For "Jif Peanut Butter" with details "28 oz or Orville Redenbacher's Popcorn" (search_term "jif peanut butter"), "creamy peanut butter" gets no term and "microwave popcorn" gets "orville redenbacher popcorn".
 - search_term: when something matched, the words to find that product in a grocery store's search, which only returns products containing every word. Use the brand (if any) plus 1 to 2 product words, at most 4 words, with no sizes, numbers, punctuation or words like "fresh" or "boneless": e.g. "kroger navel oranges", "ground beef", "digiorno pizza", "heritage farm chicken breasts". Keep it as broad as the deal: for "Tillamook Cheese, Select Varieties" use "tillamook cheese", not "tillamook cheddar cheese". Leave it empty when nothing matched.
 
 Answer for all {len(items)} ad items, using their numbers."""
@@ -358,16 +362,39 @@ def _key(user_id: str, flyer_id: int) -> str:
     return f"{flyer_id}-{digest}-v{_RULES_VERSION}"
 
 
-def _read_cache(key: str) -> tuple[list[SaleMatch], list[str]] | None:
+def _read_cache(key: str) -> tuple[list[SaleMatch], list[str], dict[str, Any] | None] | None:
+    """The saved matches, the ingredients every item was checked against,
+    and, for a pass that didn't finish, what it still had to do
+    (`_progress`)."""
     try:
         saved = json.loads((_cache_dir() / f"{key}.json").read_text(encoding="utf-8"))
-        return [SaleMatch(**m) for m in saved["matches"]], list(saved["checked"])
+        progress = saved.get("progress")
+        if progress is not None:
+            progress = {"adding": list(progress["adding"]), "todo": set(progress["todo"]),
+                        "fresh": set(progress["fresh"])}
+        return [SaleMatch(**m) for m in saved["matches"]], list(saved["checked"]), progress
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
 
+def _progress(run: _Run) -> dict[str, Any]:
+    """What a pass still has to do, saved after each batch so a restart
+    (or a failed batch) carries on from there instead of starting over.
+    Lock held."""
+    return {"adding": list(run.adding), "todo": sorted(run.todo), "fresh": sorted(run.fresh)}
+
+
+def _restore(saved: tuple[list[SaleMatch], list[str], dict[str, Any] | None]) -> _Run:
+    matches, checked, progress = saved
+    if progress is None:
+        return _Run(matches=matches, checked=checked)
+    return _Run(matches=matches, checked=checked, adding=progress["adding"],
+                todo=progress["todo"], fresh=progress["fresh"])
+
+
 def _write_cache(
-    key: str, valid_to: str, matches: list[SaleMatch], checked: list[str]
+    key: str, valid_to: str, matches: list[SaleMatch], checked: list[str],
+    progress: dict[str, Any] | None = None,
 ) -> None:
     folder = _cache_dir()
     try:
@@ -378,6 +405,8 @@ def _write_cache(
             "checked": checked,
             "matches": [m.model_dump() for m in matches],
         }
+        if progress is not None:
+            payload["progress"] = progress
         (folder / f"{key}.json").write_text(json.dumps(payload), encoding="utf-8")
     except OSError:
         logger.warning("could not save sale matches %s", key, exc_info=True)
@@ -495,8 +524,9 @@ def _spawn(target: Callable[[], None]) -> None:
 
 
 def _match_all(run: _Run, key: str, user_id: str, valid_to: str) -> None:
-    """Ask about the new ingredients for each item still to do, a batch at
-    a time. Items whose batch fails stay to do and are retried later."""
+    """Ask about the new ingredients for each item still to do, in batches
+    (_WORKERS at once). Each batch's results are saved as they come in;
+    items whose batch fails stay to do and are retried later."""
     with _lock:
         adding = list(run.adding)
         everything = list(dict.fromkeys(run.checked + run.adding))
@@ -506,40 +536,59 @@ def _match_all(run: _Run, key: str, user_id: str, valid_to: str) -> None:
             (adding, [n for n, m in enumerate(run.matches) if m.item.id in run.todo]),
             (everything, [n for n, m in enumerate(run.matches) if m.item.id in run.fresh]),
         ]
-    error: str | None = None
+    errors: list[str] = []
+    progressed = False
+
+    def ask(names: list[str], positions: list[int]) -> None:
+        nonlocal progressed
+        with _lock:
+            batch = [run.matches[p].item for p in positions]
+        try:
+            results = _apply(_invoke(user_id, _prompt(names, batch)), names, batch)
+        except Exception as exc:  # the model or its settings failed
+            logger.warning("sale matching batch failed: %s", exc)
+            with _lock:
+                if isinstance(exc, ValueError) and "key" in str(exc).lower():
+                    errors.append(str(exc))
+                else:
+                    errors.append("Your AI model could not check some items. Try again later.")
+            return
+        with _lock:
+            for position, result in zip(positions, results):
+                if result.status == "failed":
+                    continue  # skipped by the model: ask again later
+                old = run.matches[position]
+                picked = list(dict.fromkeys(old.ingredients + result.ingredients))
+                term = old.search_term or result.search_term
+                terms = {
+                    **{n: result.term_for(n) for n in result.ingredients},
+                    **{n: old.term_for(n) for n in old.ingredients},
+                }
+                run.matches[position] = old.model_copy(update={
+                    "status": "matched" if picked else "unmatched",
+                    "ingredients": picked,
+                    "search_term": term,
+                    "terms": {n: t for n, t in terms.items() if t and t != term},
+                })
+                run.todo.discard(old.item.id)
+                run.fresh.discard(old.item.id)
+            saved = (list(run.matches), list(run.checked), _progress(run))
+            progressed = True
+            # Written under the lock, so a later batch's copy can't be
+            # overwritten by an earlier one.
+            _write_cache(key, valid_to, *saved)  # keep this batch's work
+
+    jobs = [
+        (names, todo[at : at + BATCH_SIZE])
+        for names, todo in groups
+        for at in range(0, len(todo), BATCH_SIZE)
+    ]
     try:
-        for names, todo in groups:
-            for start in range(0, len(todo), BATCH_SIZE):
-                positions = todo[start : start + BATCH_SIZE]
-                with _lock:
-                    batch = [run.matches[p].item for p in positions]
-                try:
-                    results = _apply(_invoke(user_id, _prompt(names, batch)), names, batch)
-                except Exception as exc:  # the model or its settings failed
-                    logger.warning("sale matching batch failed: %s", exc)
-                    error = "Your AI model could not check some items. Try again later."
-                    if isinstance(exc, ValueError) and "key" in str(exc).lower():
-                        error = str(exc)
-                    continue
-                with _lock:
-                    for position, result in zip(positions, results):
-                        if result.status == "failed":
-                            continue  # skipped by the model: ask again later
-                        old = run.matches[position]
-                        picked = list(dict.fromkeys(old.ingredients + result.ingredients))
-                        term = old.search_term or result.search_term
-                        terms = {
-                            **{n: result.term_for(n) for n in result.ingredients},
-                            **{n: old.term_for(n) for n in old.ingredients},
-                        }
-                        run.matches[position] = old.model_copy(update={
-                            "status": "matched" if picked else "unmatched",
-                            "ingredients": picked,
-                            "search_term": term,
-                            "terms": {n: t for n, t in terms.items() if t and t != term},
-                        })
-                        run.todo.discard(old.item.id)
-                        run.fresh.discard(old.item.id)
+        if len(jobs) == 1:
+            ask(*jobs[0])
+        elif jobs:
+            with ThreadPoolExecutor(max_workers=_WORKERS, thread_name_prefix="sale-match") as pool:
+                list(pool.map(lambda job: ask(*job), jobs))
     finally:
         with _lock:
             run.running = False
@@ -550,14 +599,17 @@ def _match_all(run: _Run, key: str, user_id: str, valid_to: str) -> None:
             )
             if done:
                 _finish_pass(run)
+                progress = None
             else:
-                run.error = error or "Some items could not be checked. Trying again later."
+                run.error = (errors[0] if errors else
+                             "Some items could not be checked. Trying again later.")
                 for n, m in enumerate(run.matches):
                     if m.item.id in run.todo | run.fresh and m.status == "pending":
                         run.matches[n] = m.model_copy(update={"status": "failed"})
+                progress = _progress(run)
             matches, checked = list(run.matches), list(run.checked)
-        if done:
-            _write_cache(key, valid_to, matches, checked)
+        if done or progressed:
+            _write_cache(key, valid_to, matches, checked, progress)
 
 
 def saved_matches(user_id: str, ad: WeeklyAd) -> list[SaleMatch] | None:
@@ -577,7 +629,7 @@ def saved_matches(user_id: str, ad: WeeklyAd) -> list[SaleMatch] | None:
         saved = _read_cache(key)
         if saved is None:
             return None
-        matches = saved[0]
+        matches = saved[0]  # as far as matching got, like the copy in memory
     terms = {i.id: i for i in ad.items}
     return [m.model_copy(update={"item": terms.get(m.item.id, m.item)}) for m in matches]
 
@@ -608,7 +660,7 @@ def sale_matches(user_id: str, ad: WeeklyAd) -> SaleMatches:
         if run is None:
             saved = _read_cache(key)
             if saved is not None:
-                run = _Run(matches=saved[0], checked=saved[1])
+                run = _restore(saved)  # carries on with an unfinished pass
             else:
                 run = _Run(matches=[SaleMatch(item=i) for i in ad.items])
             _memory[key] = run
