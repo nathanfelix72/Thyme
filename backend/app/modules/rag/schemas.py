@@ -19,6 +19,9 @@ class SearchRequest(BaseModel):
     exclude_ingredients: list[str] = Field(default_factory=list)
     include_ingredient_ids: list[str] = Field(default_factory=list)
     exclude_ingredient_ids: list[str] = Field(default_factory=list)
+    # Backend-supported hard allergy exclusions. Explore fills this from the
+    # user's prompt; the manual search UI does not need to expose it.
+    exclude_allergens: list[str] = Field(default_factory=list)
     max_time_minutes: int | None = None
     difficulty: Difficulty | None = None
     cuisine: str | None = None

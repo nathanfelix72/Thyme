@@ -8,15 +8,17 @@ from difflib import SequenceMatcher
 from typing import Any, Callable
 
 from langchain_core.messages import HumanMessage, SystemMessage
+from pydantic import BaseModel, Field
 
 from app.modules.rag.index import index_recipe, search_recipes
 from app.modules.rag.schemas import ChatResponse, RecommendResponse, SearchHit, SearchRequest, SearchResponse
 from app.modules.rag.rating_weights import is_excluded, rating_adjustment, rating_reason
 from app.modules.rag.web_search import build_web_query, tavily_extract_recipe_pages, tavily_search
+from app.modules.recipes.allergen_rules import COMMON_ALLERGEN_IDS, find_allergens
 from app.modules.recipes.ids import SHARED_USER_ID
 from app.modules.recipes.marks import ratings_for_user, recipe_ref
 from app.modules.recipes.shared_library import copied_shared_ids
-from app.modules.recipes.schemas import Recipe
+from app.modules.recipes.schemas import Difficulty, Recipe
 from app.modules.recipes.service import (
     get_recipe,
     recipes_from_web_snippets,
@@ -39,6 +41,127 @@ _MAX_RECOMMEND_QUERY_CHARS = 1400  # leave headroom under the provider's 1500-ch
 
 # How many index hits to consider when the pantry-only filter will throw most of them away.
 PANTRY_ONLY_CANDIDATES = 150
+
+
+class ImpliedRecipeFilters(BaseModel):
+    """Search constraints clearly implied by an Explore prompt."""
+
+    include_ingredients: list[str] = Field(default_factory=list, max_length=12)
+    exclude_ingredients: list[str] = Field(default_factory=list, max_length=12)
+    exclude_allergens: list[str] = Field(default_factory=list, max_length=9)
+    max_time_minutes: int | None = Field(default=None, ge=1, le=1440)
+    difficulty: Difficulty | None = None
+    cuisine: str | None = Field(default=None, max_length=80)
+    tags: list[str] = Field(default_factory=list, max_length=12)
+    require_pantry_match: bool = False
+    pantry_only: bool = False
+    pantry_missing_max: int | None = Field(default=None, ge=0, le=2)
+
+
+_ALLERGEN_ALIASES = {
+    "gluten": "wheat",
+    "wheat / gluten": "wheat",
+    "milk": "dairy",
+    "nuts": "tree_nut",
+    "tree nuts": "tree_nut",
+}
+
+
+def _infer_implied_filters(
+    user_id: str,
+    message: str,
+    history: list[Any] | None,
+) -> ImpliedRecipeFilters:
+    """Ask the configured LLM for structured constraints before any retrieval.
+
+    An extraction failure is non-fatal: explicit UI filters and saved allergy
+    settings still apply, while the raw prompt remains the semantic query.
+    """
+    try:
+        settings = get_store().get(user_id)
+        model = build_chat_model(
+            settings.provider,
+            openai_api_key=settings.openai_api_key,
+            anthropic_api_key=settings.anthropic_api_key,
+            ollama_model=settings.ollama_model,
+        )
+        earlier_user_turns = [
+            item.content if hasattr(item, "content") else item.get("content", "")
+            for item in (history or [])
+            if (item.role if hasattr(item, "role") else item.get("role", "user")) == "user"
+        ][-6:]
+        extracted = model.with_structured_output(ImpliedRecipeFilters).invoke([
+            SystemMessage(content=(
+                "Extract only clear recipe-search constraints from the user's request and recent user turns. "
+                "Return empty or null fields when a constraint is not explicit or unambiguously implied. "
+                "Recognize common allergen avoidance (including phrases like allergic to, no, without, "
+                "or free of) and return canonical allergen ids only: dairy, egg, fish, shellfish, "
+                "tree_nut, peanut, wheat, soy, sesame. Map gluten to wheat. Never infer an allergy "
+                "from a recipe ingredient the user wants to include. Extract ingredient include/exclude, "
+                "maximum time, difficulty, cuisine, tags, and pantry-only/match requirements when clear. "
+                "For pantry_missing_max, use 0, 1, or 2 when the user specifies how many missing items "
+                "are acceptable; if they say to allow more missing items without a number, use 2. "
+                "A current follow-up can change an earlier pantry missing-item limit."
+            )),
+            HumanMessage(content=(
+                f"Recent user requests: {json.dumps(earlier_user_turns, ensure_ascii=False)}\n"
+                f"Current request: {message}"
+            )),
+        ])
+        implied = ImpliedRecipeFilters.model_validate(extracted)
+    except Exception:  # noqa: BLE001 — optional extraction must not break search
+        implied = ImpliedRecipeFilters()
+
+    # Make this common conversational refinement reliable even if a model
+    # leaves the optional numeric field blank.
+    if implied.pantry_missing_max is None and re.search(
+        r"\ballow(?:ing)?\s+(?:me\s+)?more\s+missing\s+(?:items?|ingredients?)\b",
+        message,
+        re.IGNORECASE,
+    ):
+        implied = implied.model_copy(update={"pantry_missing_max": 2, "pantry_only": True})
+    return implied
+
+
+def _merge_implied_filters(
+    request: SearchRequest,
+    implied: ImpliedRecipeFilters,
+) -> SearchRequest:
+    """Merge inferred constraints, honoring explicit conversational refinements."""
+    updates: dict[str, Any] = {}
+    for field in ("include_ingredients", "exclude_ingredients", "tags"):
+        merged: list[str] = []
+        seen: set[str] = set()
+        for item in [*getattr(request, field), *getattr(implied, field)]:
+            value = str(item).strip()[:100]
+            key = _norm(value)
+            if value and key not in seen:
+                seen.add(key)
+                merged.append(value)
+        updates[field] = merged[:24]
+
+    allergens: list[str] = []
+    for value in implied.exclude_allergens:
+        key = _norm(str(value).replace("_", " "))
+        canonical = _ALLERGEN_ALIASES.get(key, str(value).strip().lower().replace(" ", "_"))
+        if canonical in COMMON_ALLERGEN_IDS and canonical not in allergens:
+            allergens.append(canonical)
+    updates["exclude_allergens"] = list(dict.fromkeys([*request.exclude_allergens, *allergens]))
+
+    if implied.max_time_minutes is not None:
+        updates["max_time_minutes"] = min(
+            request.max_time_minutes, implied.max_time_minutes
+        ) if request.max_time_minutes is not None else implied.max_time_minutes
+    if request.difficulty is None and implied.difficulty is not None:
+        updates["difficulty"] = implied.difficulty
+    if not request.cuisine and implied.cuisine:
+        updates["cuisine"] = implied.cuisine.strip()[:80] or None
+    updates["require_pantry_match"] = request.require_pantry_match or implied.require_pantry_match
+    updates["pantry_only"] = request.pantry_only or implied.pantry_only
+    if implied.pantry_missing_max is not None:
+        updates["pantry_missing_max"] = implied.pantry_missing_max
+        updates["pantry_only"] = True
+    return request.model_copy(update=updates)
 
 
 def _norm(s: str) -> str:
@@ -193,7 +316,10 @@ def reject_reason(
     for ingredient_id in exclude_ids or []:
         if ingredient_id in recipe_ingredient_ids:
             return f"contains ingredient {ingredient_id.replace('_', ' ')}"
-    hit_allergens = set(allergies or []) & set(recipe.allergens)
+    # Re-check recipe text as well as stored tags so older/imported records
+    # with incomplete allergen metadata still respect a hard allergy filter.
+    recipe_allergens = set(recipe.allergens) | find_allergens(recipe.filter_blob())
+    hit_allergens = set(allergies or []) & recipe_allergens
     if hit_allergens:
         return f"contains allergen {', '.join(sorted(hit_allergens))}"
     if require_pantry_match and not pantry_matches:
@@ -223,13 +349,16 @@ def _pantry_missing(recipe: Recipe, req: SearchRequest, pantry_items, pantry_ids
     return coverage.missing
 
 
+MAX_FILTER_NOTES = 12  # individual "rejected" lines shown per search; the rest are counted
+
+
 def search(
     user_id: str,
     req: SearchRequest,
     *,
     on_progress: ProgressFn = None,
 ) -> SearchResponse:
-    """Library: embed retrieve → hard filters → similarity ranking.
+    """Library: hard filters → embed + retrieve (among survivors) → similarity ranking.
     Web (opt-in): preview-only; never writes to the library.
     """
 
@@ -240,7 +369,10 @@ def search(
     store = get_recipe_store()
     user_settings = get_store().get(user_id)
     excludes = merge_excludes(user_settings.always_exclude_ingredients, req.exclude_ingredients)
-    allergies = user_settings.allergies or []
+    allergies = sorted(
+        set(user_settings.allergies or [])
+        | (set(req.exclude_allergens) & COMMON_ALLERGEN_IDS)
+    )
     pantry_items = pantry_store.list_items(user_id)
     pantry_ids = pantry_ingredient_ids(pantry_items)
     if req.pantry_only and not pantry_items:
@@ -279,54 +411,83 @@ def search(
         if req.include_shared:
             sources.append(("shared", SHARED_USER_ID))
         my_copies: set[str] | None = None  # shared ids the user already copied
+        # Hard filters FIRST, in code: allergens, time, ingredients, pantry, tags and
+        # "not for me". Only recipes that pass are handed to Chroma, which then ranks
+        # them by meaning. Nothing that fails a filter can be retrieved.
+        passing: dict[str, dict[str, tuple[Recipe, list[Any], list[Any]]]] = {}
+        total_recipes = 0
+        kept_recipes = 0
+        notes_left = MAX_FILTER_NOTES
+        for owner, _index_owner in sources:
+            owner_id = user_id if owner == "me" else SHARED_USER_ID
+            pool: dict[str, tuple[Recipe, list[Any], list[Any]]] = {}
+            for recipe in store.list_for_user(owner_id):
+                if owner == "shared":
+                    if my_copies is None:
+                        my_copies = copied_shared_ids(user_id, store)
+                    if recipe.recipe_id in my_copies:
+                        continue  # the user's own copy wins; don't show both
+                total_recipes += 1
+                pantry_matches = pantry_coverage(recipe, pantry_items, pantry_ids)
+                pantry_missing = _pantry_missing(recipe, req, pantry_items, pantry_ids)
+                why = reject_reason(
+                    recipe, req.include_ingredients, excludes, req.max_time_minutes,
+                    req.include_ingredient_ids, req.exclude_ingredient_ids, allergies,
+                    pantry_matches, req.require_pantry_match, pantry_missing, req.pantry_missing_max,
+                )
+                if not why and not _passes_tags(recipe, req.tags):
+                    why = "tag mismatch"
+                if not why and is_excluded(
+                    ratings.get(recipe_ref(owner, recipe.recipe_id)), recipe.title, req.query
+                ):
+                    why = "you marked it not for me"
+                if why:
+                    if notes_left > 0:
+                        notes_left -= 1
+                        note(
+                            {
+                                "stage": "filter",
+                                "message": (
+                                    f"Skipped “{recipe.title}” — {why}"
+                                    if "not for me" in why
+                                    else f"Rejected “{recipe.title}” — {why}"
+                                ),
+                                "rejected": True,
+                                "title": recipe.title,
+                            }
+                        )
+                    continue
+                kept_recipes += 1
+                pool[recipe.recipe_id] = (recipe, pantry_matches, pantry_missing)
+            passing[owner] = pool
+        note(
+            {
+                "stage": "filter",
+                "message": f"Hard filters kept {kept_recipes} of {total_recipes} recipes before searching",
+                "found": kept_recipes,
+            }
+        )
         candidates: list[tuple[str, dict[str, Any]]] = []
         for owner, index_owner in sources:
+            pool = passing.get(owner) or {}
+            if not pool:
+                continue
             for hit in search_recipes(
                 index_owner,
                 query=semantic_q,
                 n_results=n_results,
                 difficulty=req.difficulty,
                 cuisine=req.cuisine,
+                recipe_ids=list(pool),
             ):
                 candidates.append((owner, hit))
         for owner, hit in candidates:
-            recipe = store.get(user_id if owner == "me" else SHARED_USER_ID, hit["recipe_id"])
-            if not recipe:
-                continue
-            if owner == "shared":
-                if my_copies is None:
-                    my_copies = copied_shared_ids(user_id, store)
-                if recipe.recipe_id in my_copies:
-                    continue  # the user's own copy wins; don't show both
-            pantry_matches = pantry_coverage(recipe, pantry_items, pantry_ids)
-            pantry_missing = _pantry_missing(recipe, req, pantry_items, pantry_ids)
-            why = reject_reason(
-                recipe, req.include_ingredients, excludes, req.max_time_minutes,
-                req.include_ingredient_ids, req.exclude_ingredient_ids, allergies,
-                pantry_matches, req.require_pantry_match, pantry_missing, req.pantry_missing_max,
-            )
-            if why or not _passes_tags(recipe, req.tags):
-                note(
-                    {
-                        "stage": "filter",
-                        "message": f"Rejected “{recipe.title}” — {why or 'tag mismatch'}",
-                        "rejected": True,
-                        "title": recipe.title,
-                    }
-                )
-                continue
+            kept = passing.get(owner, {}).get(hit["recipe_id"])
+            if kept is None:
+                continue  # did not pass the hard filters
+            recipe, pantry_matches, pantry_missing = kept
             ref = recipe_ref(owner, recipe.recipe_id)
             rating = ratings.get(ref)
-            if is_excluded(rating, recipe.title, req.query):
-                note(
-                    {
-                        "stage": "filter",
-                        "message": f"Skipped “{recipe.title}” — you marked it not for me",
-                        "rejected": True,
-                        "title": recipe.title,
-                    }
-                )
-                continue
             seen.add(recipe.recipe_id)
             base = float(hit["score"]) + min(0.10, 0.025 * len(pantry_matches))
             rank_scores[ref] = base + rating_adjustment(rating)
@@ -670,8 +831,10 @@ def _find_pantry_updates(user_id: str, message: str, history: list[Any] | None =
 
 
 def recommend(user_id: str, message: str, filters: SearchRequest, *, limit: int = 4, history: list[Any] | None = None) -> RecommendResponse:
-    """Apply deterministic filters/ranking first, then ask the LLM to choose from a small result set."""
+    """Infer filters, hard-filter recipes, retrieve/rank with Chroma, then answer."""
     history = history or []
+    implied = _infer_implied_filters(user_id, message, history)
+    filters = _merge_implied_filters(filters, implied)
     pantry_updates = _find_pantry_updates(user_id, message, history)
     pantry_items = pantry_store.list_items(user_id)
     earlier_turns = [

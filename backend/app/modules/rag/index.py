@@ -97,6 +97,9 @@ def delete_from_index_many(user_id: str, recipe_ids: list[str]) -> None:
         pass
 
 
+MAX_ID_FILTER = 2000  # ids passed to Chroma's $in filter at most
+
+
 def search_recipes(
     user_id: str,
     *,
@@ -104,57 +107,82 @@ def search_recipes(
     n_results: int = 24,
     difficulty: str | None = None,
     cuisine: str | None = None,
+    recipe_ids: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Semantic search; optional exact metadata filters for difficulty/cuisine.
 
-    Time and ingredient include/exclude are applied by the search service in Python.
+    `recipe_ids` limits the search to recipes that already passed the hard
+    filters (allergens, time, pantry...), which the search service applies in
+    Python first. Chroma then only ranks those by meaning.
     """
     col = _collection(user_id)
     if col.count() == 0:
         return []
 
-    where: dict[str, Any] | None = None
-    clauses: list[dict[str, Any]] = []
-    if difficulty:
-        clauses.append({"difficulty": difficulty})
-    if cuisine:
-        clauses.append({"cuisine": cuisine.lower()})
-    if len(clauses) == 1:
-        where = clauses[0]
-    elif len(clauses) > 1:
-        where = {"$and": clauses}
-
     q = (query or "").strip() or "recipe dinner meal"
-    fetch = min(max(n_results, 1), max(col.count(), 1))
-    kwargs: dict[str, Any] = {
-        "query_texts": [q],
-        "n_results": fetch,
-        "include": ["documents", "metadatas", "distances"],
-    }
-    if where:
-        kwargs["where"] = where
+    if recipe_ids is not None and not recipe_ids:
+        return []
 
-    try:
-        result = col.query(**kwargs)
-    except Exception:
-        kwargs.pop("where", None)
-        result = col.query(**kwargs)
+    base_clauses: list[dict[str, Any]] = []
+    if difficulty:
+        base_clauses.append({"difficulty": difficulty})
+    if cuisine:
+        base_clauses.append({"cuisine": cuisine.lower()})
 
-    ids = (result.get("ids") or [[]])[0]
-    metas = (result.get("metadatas") or [[]])[0]
-    dists = (result.get("distances") or [[]])[0]
-    docs = (result.get("documents") or [[]])[0]
-
+    # Chunk filtered IDs to stay within the backend's practical $in limit.
+    # Each chunk returns its nearest candidates; the merged scores are
+    # comparable because every query uses the same embedding and cosine metric.
+    id_batches = (
+        [recipe_ids[i : i + MAX_ID_FILTER] for i in range(0, len(recipe_ids), MAX_ID_FILTER)]
+        if recipe_ids is not None
+        else [None]
+    )
     hits: list[dict[str, Any]] = []
-    for i, rid in enumerate(ids):
-        dist = dists[i] if i < len(dists) else 1.0
-        score = max(0.0, 1.0 - float(dist))
-        hits.append(
-            {
-                "recipe_id": rid,
-                "score": score,
-                "metadata": metas[i] if i < len(metas) else {},
-                "document": docs[i] if i < len(docs) else "",
-            }
-        )
-    return hits
+    fetch = min(max(n_results, 1), max(col.count(), 1))
+    for id_batch in id_batches:
+        clauses = list(base_clauses)
+        if id_batch is not None:
+            clauses.append({"recipe_id": {"$in": list(id_batch)}})
+        if len(clauses) == 1:
+            where: dict[str, Any] | None = clauses[0]
+        elif len(clauses) > 1:
+            where = {"$and": clauses}
+        else:
+            where = None
+
+        kwargs: dict[str, Any] = {
+            "query_texts": [q],
+            "n_results": fetch,
+            "include": ["documents", "metadatas", "distances"],
+        }
+        if where:
+            kwargs["where"] = where
+
+        try:
+            result = col.query(**kwargs)
+        except Exception:
+            # Never drop the recipe-id constraint: doing so could return a
+            # semantically strong match that failed a hard filter.
+            if recipe_ids is not None:
+                raise
+            kwargs.pop("where", None)
+            result = col.query(**kwargs)
+
+        ids = (result.get("ids") or [[]])[0]
+        metas = (result.get("metadatas") or [[]])[0]
+        dists = (result.get("distances") or [[]])[0]
+        docs = (result.get("documents") or [[]])[0]
+        for i, rid in enumerate(ids):
+            dist = dists[i] if i < len(dists) else 1.0
+            score = max(0.0, 1.0 - float(dist))
+            hits.append(
+                {
+                    "recipe_id": rid,
+                    "score": score,
+                    "metadata": metas[i] if i < len(metas) else {},
+                    "document": docs[i] if i < len(docs) else "",
+                }
+            )
+
+    hits.sort(key=lambda hit: hit["score"], reverse=True)
+    return hits[: max(n_results, 1)]

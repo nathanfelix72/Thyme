@@ -257,7 +257,10 @@ def ingest_pasted_text(
         for seg, meta in pairs
     ]
     if persist:
-        _require_ingredient_refs(recipes)
+        # Parsed text can contain ingredients that have not been matched to the
+        # ingredient catalog yet. Keep those lines with needs_check so the
+        # resolve-gaps flow can handle them after saving.
+        _require_ingredient_refs(recipes, allow_unresolved=True)
         store.put_many(recipes)
         _index_many(user_id, recipes)
     return recipes
@@ -359,7 +362,9 @@ def import_recipe(
     store: RecipeStore | None = None,
 ) -> Recipe:
     """Persist a preview recipe (typically from web search) into the library."""
-    saved = persist_recipes(user_id, [recipe], store=store)
+    # Web previews can include ingredient names the catalog does not know.
+    # Preserve those as unresolved for the library's resolve-gaps flow.
+    saved = persist_recipes(user_id, [recipe], store=store, allow_unresolved=True)
     return saved[0]
 
 
@@ -472,17 +477,31 @@ def update_recipe(
         resolved: list[Ingredient] = []
         ingredient_ids: set[str] = set()
         allergens: set[str] = set()
-        for item in data.get("ingredients") or []:
+        needs_check: list[str] = []
+        for index, item in enumerate(data.get("ingredients") or []):
             payload = item.model_dump() if hasattr(item, "model_dump") else dict(item)
             name = str(payload.get("name") or "").strip()
             if not name:
                 continue
             ingredient_id = str(payload.get("ingredient_id") or "")
             entry = get_ingredient(ingredient_id) if ingredient_id else None
-            if not entry:
+            if ingredient_id and not entry:
                 raise ValueError(
-                    f"Ingredient '{name}' must be selected from the database or resolved with AI."
+                    f"Ingredient '{name}' has an unknown database id."
                 )
+            if not entry:
+                # Keep free-text edits and let the resolve-gaps flow match them
+                # later. An explicitly supplied but invalid ID is still rejected.
+                unresolved = Ingredient.model_validate({
+                    **payload,
+                    "name": name[:120],
+                    "ingredient_id": None,
+                    "category": None,
+                })
+                resolved.append(unresolved)
+                needs_check.append(f"ingredients[{index}]: {name!r} did not match the ingredient table")
+                allergens.update(find_allergens(name))
+                continue
             item_alternatives = []
             for raw_alt in payload.get("alternatives") or []:
                 alt = raw_alt.model_dump() if hasattr(raw_alt, "model_dump") else dict(raw_alt)
@@ -523,7 +542,7 @@ def update_recipe(
         data["ingredients"] = [ing.model_dump() for ing in resolved][:60]
         data["ingredient_ids"] = sorted(ingredient_ids)
         data["allergens"] = sorted(allergens)
-        data["needs_check"] = []
+        data["needs_check"] = needs_check
         if "ingredient_keywords" not in updates and resolved:
             data["ingredient_keywords"] = [ing.name.lower() for ing in resolved[:12]]
 
