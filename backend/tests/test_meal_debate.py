@@ -740,3 +740,138 @@ def test_plans_come_with_the_facts_for_the_summary():
     assert uses["pantry_staples"] == ["salt (Taco Soup)"]
     assert uses["on_sale"] == ["ground beef: Kroger Ground Beef, saves $2.50 (Taco Soup)"]
     assert uses["sale_savings_total"] == "$2.50"
+
+
+# --- the person's calendar ---
+
+
+def _evenings(monkeypatch, free, out=None, booked=None):
+    """A fake calendar: `free` is minutes free to cook on each date (Dec 7 = day 1)."""
+    from datetime import date, datetime, time, timedelta, timezone
+
+    from app.modules.calendar import eating_out, week_plan
+    from app.modules.calendar.availability import TimeWindow
+
+    def window(on, minutes):
+        end = datetime.combine(on, time(18, 0), tzinfo=timezone.utc)
+        return [TimeWindow(end - timedelta(minutes=minutes), end)] if minutes else []
+
+    days = {date(2026, 12, 6 + n): m for n, m in enumerate(free, 1)}
+    found = week_plan.Evenings(
+        windows={d: window(d, m) for d, m in days.items()}, busy={},
+        meals_out={date(2026, 12, 6 + n): t for n, t in (out or {}).items()},
+        dinner=time(18, 0), room={})
+    monkeypatch.setattr(week_plan, "evenings", lambda *_a: found)
+    monkeypatch.setattr(week_plan, "confirmed_events", lambda *_a: {
+        date(2026, 12, 6 + n): [{"meal_name": t}] for n, t in (booked or {}).items()})
+    monkeypatch.setattr(eating_out, "marks", lambda _uid: {})
+
+
+def _dated(meals):
+    from datetime import date
+
+    facts = _facts(meals=meals)
+    facts.req = facts.req.model_copy(update={"start_date": date(2026, 12, 7),
+                                             "timezone": "UTC"})
+    return facts
+
+
+def test_each_evening_on_the_calendar_becomes_a_time_limit(monkeypatch):
+    from app.modules.shop.meal_debate import _calendar
+
+    _evenings(monkeypatch, [120, 30, 0], out={2: "Dinner at Mom's"}, booked={3: "Taco Soup"})
+    facts = _dated({"dinner": 3})
+    _calendar("alice", facts)
+    assert facts.minutes == {(1, "dinner"): 120, (2, "dinner"): 30, (3, "dinner"): 0}
+    assert facts.calendar == [
+        "- Day 1 (Mon Dec 7) dinner: 120 min free to cook before dinner at 6:00 PM",
+        "- Day 2 (Tue Dec 8) dinner: 30 min free to cook before dinner at 6:00 PM; "
+        "looks like a meal out (\"Dinner at Mom's\")",
+        "- Day 3 (Wed Dec 9) dinner: no free time to cook before dinner at 6:00 PM; "
+        "already has Taco Soup on the calendar",
+    ]
+    assert "A cooked dinner must fit its evening's free stretch" in facts.text()
+
+
+def test_no_calendar_means_no_time_limits(monkeypatch):
+    from app.modules.calendar import week_plan
+    from app.modules.shop.meal_debate import _calendar
+
+    monkeypatch.setattr(week_plan, "evenings", lambda *_a: None)  # not connected
+    facts = _dated({"dinner": 2})
+    _calendar("alice", facts)
+    assert facts.minutes == {} and facts.calendar == []
+    assert any("cooking times weren't checked" in n for n in facts.notes)
+    # Without dates there's nothing to look up.
+    undated = _facts(meals={"dinner": 2})
+    _calendar("alice", undated)
+    assert undated.minutes == {} and undated.notes == []
+
+
+def test_a_cooked_dinner_has_to_fit_its_evening(monkeypatch):
+    from app.modules.shop.meal_debate import _calendar, _check
+
+    # Dinner only: r1 Taco Soup 40 min, r2 Shepherds Pie 90 min, r3 Chicken Picatta 45 min.
+    _evenings(monkeypatch, [120, 30, 60])
+    facts = _dated({"dinner": 3})
+    _calendar("alice", facts)
+    _, problems = _check([_meal(1, "dinner", "r2"), _meal(2, "dinner", "r1"),
+                          _meal(3, "dinner", "r3")], facts)
+    assert problems == ["Day 2 (Tue Dec 8) dinner: Taco Soup takes 40 min, but there are "
+                        "only 30 free minutes to cook that evening. Choose a quicker recipe "
+                        "or leftovers of an earlier meal."]
+    # Leftovers need no cooking, so they fit a busy evening.
+    _, problems = _check([_meal(1, "dinner", "r2"), _meal(2, "dinner", "r2", left=1),
+                          _meal(3, "dinner", "r3")], facts)
+    assert problems == []
+
+
+def test_the_app_plans_around_busy_evenings(monkeypatch):
+    from app.modules.shop.meal_debate import _Bench, _calendar
+
+    # Only 30 minutes on Tuesday: no recipe fits, so the app leaves it empty...
+    _evenings(monkeypatch, [120, 30, 120])
+    bench = _Bench(_dated({"dinner": 3}))
+    _calendar("alice", bench.facts)
+    out = bench.run("plan_with", {})
+    assert out["problems"] == ["Not filled: Day 2 (Tue Dec 8) dinner."]
+    assert (2, "dinner") not in {(p.day, p.meal) for p in bench.plan}
+    # ...and the planner fills it with leftovers of Monday's dinner.
+    link = {"day": 2, "meal": "dinner", "from_day": 1, "from_meal": "dinner"}
+    out = bench.run("plan_with", {"leftovers": [link]})
+    assert out["problems"] == [], out
+    assert {(p.day, p.meal): p.leftovers_from_day for p in bench.plan}[(2, "dinner")] == 1
+
+
+def test_a_recipe_without_a_time_needs_an_open_evening(monkeypatch):
+    from app.modules.shop.meal_debate import _calendar, _check
+
+    # Dinner only: r1 is Taco Soup, here without a time.
+    _evenings(monkeypatch, [45, 60, 120])
+    facts = _dated({"dinner": 3})
+    taco = facts.ids["r1"]
+    facts.ids["r1"] = taco.model_copy(update={"total_time_minutes": None})
+    _calendar("alice", facts)
+    _, problems = _check([_meal(1, "dinner", "r1")], facts)
+    assert ("Day 1 (Mon Dec 7) dinner: Taco Soup doesn't say how long it takes, but there "
+            "are only 45 free minutes to cook that evening. Choose a quicker recipe or "
+            "leftovers of an earlier meal.") in problems
+    # 60 minutes or more is an open evening: a recipe without a time fits.
+    _, problems = _check([_meal(2, "dinner", "r1")], facts)
+    assert not any("how long" in p for p in problems)
+    assert "a recipe with no time" in facts.text()
+
+
+def test_optimize_keeps_untimed_recipes_off_short_evenings():
+    from app.modules.shop.meal_plan import optimize
+    from app.modules.shop.schemas import MealCandidate, MealShortlist
+
+    def c(rid, minutes):
+        return MealCandidate(recipe_id=rid, title=rid, meal_types=["dinner"],
+                             meal_types_guessed=False, total_time_minutes=minutes)
+
+    short = MealShortlist(slots={"dinner": 2},
+                          candidates={"dinner": [c("untimed", None), c("quick", 20)]})
+    plan = optimize([(1, "dinner"), (2, "dinner")], short, ["quick"],
+                    minutes={(1, "dinner"): 45, (2, "dinner"): 90})
+    assert {p.day: p.recipe_id for p in plan} == {1: "quick", 2: "untimed"}

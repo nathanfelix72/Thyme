@@ -141,7 +141,11 @@ class _Facts:
         self.avoid: set[str] = set()
         # (day, meal) -> recipe id of the meals the person is already making.
         self.fixed: dict[tuple[int, str], str] = {(f.day, f.meal): f.recipe_id for f in req.fixed}
+        # From the person's calendar (see _calendar): a line per evening for
+        # the planner, and (day, "dinner") -> the longest free stretch to
+        # cook in, in minutes, which code holds every cooked dinner to.
         self.calendar: list[str] = []
+        self.minutes: dict[tuple[int, str], int] = {}
         self.notes: list[str] = list(short.notes)
 
     def add(self, c: MealCandidate, meal: str) -> str:
@@ -171,7 +175,15 @@ class _Facts:
                 continue
             lines.append(f"- {self.day_label(day)}: {', '.join(meals)}")
         if self.calendar:
-            lines += ["", "Free cooking time (from the person's calendar):", *self.calendar]
+            lines += [
+                "", "Evenings on the person's calendar (the longest free stretch to "
+                "cook before dinner):", *self.calendar,
+                "A cooked dinner must fit its evening's free stretch (code checks "
+                "the recipe's total time; a recipe with no time (\"time ?\") only "
+                f"fits an evening with {meal_plan.UNKNOWN_TIME_MINUTES}+ free "
+                "minutes). On a busy evening, plan leftovers of an earlier meal or "
+                "a recipe quick enough to fit.",
+            ]
         for meal in meal_plan.PLANNED_MEALS:
             if meal not in self.short.slots:
                 continue
@@ -211,28 +223,51 @@ def _candidate_line(c: MealCandidate) -> str:
 
 
 def _calendar(user_id: str, facts: _Facts) -> None:
-    """Free cooking time per day, for "Fits my calendar"."""
-    from app.modules.calendar.agent_tools import get_cooking_availability
-    from app.modules.calendar.schemas import AvailabilityRequest
+    """Each planned evening as the Plan page's week strip sees it
+    (calendar/week_plan.py): the longest free stretch to cook before the
+    usual dinner time, a meal out, or a dinner already on the calendar.
+    Sets facts.minutes, the time limit code holds each cooked dinner to."""
+    from app.modules.calendar import eating_out, week_plan
 
+    first = facts.req.start_date
+    dinners = sorted(d for d, m in facts.slots if m == "dinner")
+    if first is None or not dinners:
+        return  # no dates, or no dinners: nothing on the calendar to fit
+    zone = facts.req.timezone or "UTC"
     try:
-        found = get_cooking_availability(user_id, AvailabilityRequest(
-            start_date=facts.req.start_date or date.today(),
-            timezone_name=facts.req.timezone or "UTC",
-            days=max(1, min(facts.days, 31)),
-        ))
-    except Exception as exc:  # not connected, or Google is down
+        ev = week_plan.evenings(user_id, first, facts.days, zone)
+        events = week_plan.confirmed_events(user_id, first, facts.days, zone) or {}
+        marked = eating_out.marks(user_id)
+    except Exception as exc:  # noqa: BLE001 - plan without the calendar
         logger.info("no calendar for the meal plan: %s", exc)
+        ev = None
+    if ev is None:
         facts.notes.append(
-            "Your calendar couldn't be read, so \"Fits my calendar\" had no "
-            "free times to go on. Connect Google Calendar in your Profile."
+            "Your calendar couldn't be read, so cooking times weren't checked. "
+            "Connect Google Calendar in your Profile."
         )
         return
-    for n, day in enumerate(found.get("availability", [])[: facts.days], 1):
-        facts.calendar.append(
-            f"- {facts.day_label(n)}: longest free stretch "
-            f"{day.get('longest_available_minutes', 0)} min before the meal"
-        )
+    for day in dinners:
+        on = first + timedelta(days=day - 1)
+        longest = max((w.duration_minutes for w in ev.windows.get(on, [])), default=0)
+        facts.minutes[(day, "dinner")] = longest
+        mine = marked.get(on.isoformat())
+        out = ev.meals_out.get(on)
+        at = ev.dinner.strftime("%I:%M %p").lstrip("0")
+        said = [f"{longest} min free to cook before dinner at {at}"
+                if longest else f"no free time to cook before dinner at {at}"]
+        if mine or (mine is None and out):
+            said.append("marked as eating out" if mine else f"looks like a meal out (\"{out}\")")
+        if events.get(on):
+            said.append(f"already has {events[on][0].get('meal_name') or 'a meal'} on the calendar")
+        facts.calendar.append(f"- {facts.day_label(day)} dinner: " + "; ".join(said))
+
+
+def _too_long(c: MealCandidate, day: int, meal: str, facts: _Facts) -> int | None:
+    """The evening's free minutes, if the recipe doesn't fit them (see
+    meal_plan.fits_time)."""
+    limit = facts.minutes.get((day, meal))
+    return None if meal_plan.fits_time(c, limit) else limit
 
 
 # --- checking plans ---
@@ -292,6 +327,18 @@ def _check(meals: list[_Meal], facts: _Facts) -> tuple[list[PlannedMeal], list[s
                 )
                 continue
             cooked.setdefault(m.day, set()).add(rid)
+            # It has to fit the evening (a meal the person chose is theirs to fit).
+            limit = None if kept else _too_long(candidate, m.day, m.meal, facts)
+            if limit is not None:
+                took = (f"takes {candidate.total_time_minutes} min"
+                        if candidate.total_time_minutes is not None
+                        else "doesn't say how long it takes")
+                problems.append(
+                    f"{where}: {candidate.title} {took}, "
+                    + (f"but there are only {limit} free minutes to cook that evening"
+                       if limit else "but there's no free time to cook that evening")
+                    + ". Choose a quicker recipe or leftovers of an earlier meal."
+                )
         out[(m.day, m.meal)] = PlannedMeal(
             day=m.day, meal=m.meal, recipe_id=rid, title=candidate.title,
             leftovers_from_day=m.leftovers_from_day, why=m.why.strip(),
@@ -313,6 +360,8 @@ def _fill_gaps(plan: list[PlannedMeal], facts: _Facts) -> list[PlannedMeal]:
         if (day, meal) in have:
             continue
         found = facts.short.candidates.get(meal, [])
+        # Recipes that fit the evening first.
+        found = sorted(found, key=lambda c: _too_long(c, day, meal, facts) is not None)
         pick = next((c for c in found if c.recipe_id not in used), found[0] if found else None)
         if pick is None:
             continue
@@ -550,7 +599,7 @@ class _Bench:
         facts.avoid = avoid
         plan = meal_plan.optimize(
             facts.slots, facts.short, facts.req.priorities, fixed=fixed, links=links,
-            avoid=avoid, prefer=prefer, choose_from=choose_from,
+            avoid=avoid, prefer=prefer, choose_from=choose_from, minutes=facts.minutes,
         )
         self.instructions = call.model_dump(exclude={"why"})
         self.start(plan)
@@ -1316,7 +1365,7 @@ def _graph(job: _Job) -> Any:
         if not plan:
             # The planner never planned: the app's own best plan instead.
             plan = meal_plan.optimize(facts.slots, facts.short, facts.req.priorities,
-                                      fixed=facts.fixed)
+                                      fixed=facts.fixed, minutes=facts.minutes)
             bench.problems = []
         job.instructions = bench.instructions
         if bench.finished is None:
@@ -1393,9 +1442,9 @@ def _run(job: _Job, facts: _Facts, request: str) -> None:
     try:
         if not facts.slots or not any(facts.short.candidates.values()):
             raise ValueError("There are no recipes to plan with. Check the shortlist's notes.")
-        if "calendar" in facts.req.priorities:
-            _update(job, stage="Reading your calendar…")
-            _calendar(job.user_id, facts)
+        # Every plan fits the person's evenings, when the calendar can be read.
+        _update(job, stage="Reading your calendar…")
+        _calendar(job.user_id, facts)
         if request:
             job.set_steps([AgentStep(tool="request", text=f"You asked: {request}")])
         _update(job, steps=list(job.steps), stage="The planner is reading your week…")

@@ -950,6 +950,20 @@ def best_swaps(
 PREFER_BONUS = 100.0
 
 
+# A recipe that doesn't say how long it takes is only planned on an evening
+# with at least this much free time (an "Open" evening on the Plan page).
+UNKNOWN_TIME_MINUTES = 60
+
+
+def fits_time(c: MealCandidate, limit: int | None) -> bool:
+    """Whether a recipe fits an evening with `limit` free minutes (None: no limit)."""
+    if limit is None:
+        return True
+    if c.total_time_minutes is None:
+        return limit >= UNKNOWN_TIME_MINUTES
+    return c.total_time_minutes <= limit
+
+
 def optimize(
     slots: list[tuple[int, str]],
     short: MealShortlist,
@@ -961,6 +975,7 @@ def optimize(
     avoid: set[str] | frozenset[str] = frozenset(),
     prefer: set[str] | frozenset[str] = frozenset(),
     choose_from: dict[tuple[int, str], set[str]] | None = None,
+    minutes: dict[tuple[int, str], int] | None = None,
 ) -> list[PlannedMeal]:
     """The plan that scores best by code's measures, within the planner
     agent's instructions.
@@ -977,10 +992,15 @@ def optimize(
     - `avoid`: recipe ids never cooked; `prefer`: recipe ids worth
       PREFER_BONUS more; `choose_from`: (day, meal) -> the only recipe ids
       allowed there.
+    - `minutes`: (day, meal) -> the free minutes to cook it (the person's
+      calendar). A recipe that takes longer isn't cooked there, nor one with
+      no time on an evening under UNKNOWN_TIME_MINUTES; a meal no recipe
+      fits is left empty, for leftovers or a quicker recipe.
     """
     fixed = fixed or {}
     links = links or {}
     choose_from = choose_from or {}
+    minutes = minutes or {}
     by_id = {c.recipe_id: c for found in short.candidates.values() for c in found}
     cook_slots = [s for s in slots if s not in links]
     order = {s: n for n, s in enumerate(slots)}
@@ -996,7 +1016,8 @@ def optimize(
             seen = {c.recipe_id for c in found}
             found += [c for c in by_id.values() if c.recipe_id in prefer
                       and c.recipe_id not in seen]
-        return [c for c in found if c.recipe_id not in avoid]
+        limit = minutes.get((day, kind))
+        return [c for c in found if c.recipe_id not in avoid and fits_time(c, limit)]
 
     def full(plan: list[PlannedMeal]) -> list[PlannedMeal]:
         """The cooked meals and the leftover meals they feed."""
