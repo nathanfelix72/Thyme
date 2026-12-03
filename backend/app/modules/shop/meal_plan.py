@@ -443,10 +443,10 @@ def shortlist(
         have = len(out.candidates.get(meal, []))
         if have == 0:
             notes.append(f"No recipe fits {meal}. Tag some recipes \"{meal}\" on the recipe page.")
-        elif have < count and not req.leftovers:
+        elif have < count:
             notes.append(
                 f"Only {have} recipe{'s' if have != 1 else ''} fit {meal} for {count} "
-                f"meals, so some will repeat."
+                f"meals, so some will repeat or be leftovers."
             )
     if duplicates:
         notes.append(f"{duplicates} duplicate copies of recipes were counted once.")
@@ -455,7 +455,7 @@ def shortlist(
             f"{guessed} recipe{'s have' if guessed != 1 else ' has'} meal types guessed from "
             "the title. Fix them with meal tags on the recipe page."
         )
-    if no_servings and req.leftovers:
+    if no_servings:
         notes.append(
             f"{no_servings} recipe{'s have' if no_servings != 1 else ' has'} no servings, "
             "so leftovers can't be counted for them."
@@ -950,6 +950,44 @@ def best_swaps(
 PREFER_BONUS = 100.0
 
 
+# Dishes that don't keep as leftovers, by their title: leafy salads wilt,
+# fresh rolls dry out, fried and crispy food goes soggy. Salads of pasta,
+# grains, beans and the like keep fine, as do fried rice and stir-fries.
+_LEAFY_SALAD = re.compile(r"\bsalads?\b", re.I)
+_SALAD_KEEPS = re.compile(
+    r"\b(pasta|orzo|tortellini|macaroni|potato|chickpeas?|lentils?|beans?|rice|grains?|"
+    r"quinoa|couscous|farro|kale|coleslaw|slaw)\b", re.I)
+_FRESH_ROLLS = re.compile(r"\b(spring|summer) rolls?\b|\blettuce wraps?\b", re.I)
+_SOGGY = re.compile(
+    r"\b(fries|chips|crispy|crisp|nachos|tostadas?|tempura|nuggets?|fried)\b", re.I)
+_SOGGY_FINE = re.compile(r"\bfried rice\b|\bstir[- ]?fr(y|ied)\b", re.I)
+
+
+def keeps_badly(title: str) -> str | None:
+    """Why a dish doesn't keep as leftovers, or None if it does."""
+    if _FRESH_ROLLS.search(title):
+        return "fresh rolls and lettuce wraps don't keep"
+    if _LEAFY_SALAD.search(title) and not _SALAD_KEEPS.search(title):
+        return "a leafy salad wilts"
+    if _SOGGY.search(_SOGGY_FINE.sub("", title)):
+        return "fried or crispy food goes soggy"
+    return None
+
+
+# A recipe that doesn't say how long it takes is only planned on an evening
+# with at least this much free time (an "Open" evening on the Plan page).
+UNKNOWN_TIME_MINUTES = 60
+
+
+def fits_time(c: MealCandidate, limit: int | None) -> bool:
+    """Whether a recipe fits an evening with `limit` free minutes (None: no limit)."""
+    if limit is None:
+        return True
+    if c.total_time_minutes is None:
+        return limit >= UNKNOWN_TIME_MINUTES
+    return c.total_time_minutes <= limit
+
+
 def optimize(
     slots: list[tuple[int, str]],
     short: MealShortlist,
@@ -961,6 +999,7 @@ def optimize(
     avoid: set[str] | frozenset[str] = frozenset(),
     prefer: set[str] | frozenset[str] = frozenset(),
     choose_from: dict[tuple[int, str], set[str]] | None = None,
+    minutes: dict[tuple[int, str], int] | None = None,
 ) -> list[PlannedMeal]:
     """The plan that scores best by code's measures, within the planner
     agent's instructions.
@@ -973,16 +1012,23 @@ def optimize(
 
     - `fixed`: (day, meal) -> recipe id, kept as is.
     - `links`: (day, meal) -> the earlier (day, meal) it's leftovers of;
-      that meal isn't cooked, and the cooked one is made big enough.
+      that meal isn't cooked, and the cooked one is made big enough. The
+      cooked one is a dish that keeps (see keeps_badly).
     - `avoid`: recipe ids never cooked; `prefer`: recipe ids worth
       PREFER_BONUS more; `choose_from`: (day, meal) -> the only recipe ids
       allowed there.
+    - `minutes`: (day, meal) -> the free minutes to cook it (the person's
+      calendar). A recipe that takes longer isn't cooked there, nor one with
+      no time on an evening under UNKNOWN_TIME_MINUTES; a meal no recipe
+      fits is left empty, for leftovers or a quicker recipe.
     """
     fixed = fixed or {}
     links = links or {}
     choose_from = choose_from or {}
+    minutes = minutes or {}
     by_id = {c.recipe_id: c for found in short.candidates.values() for c in found}
     cook_slots = [s for s in slots if s not in links]
+    sources = set(links.values())
     order = {s: n for n, s in enumerate(slots)}
 
     def options(day: int, kind: str) -> list[MealCandidate]:
@@ -996,7 +1042,10 @@ def optimize(
             seen = {c.recipe_id for c in found}
             found += [c for c in by_id.values() if c.recipe_id in prefer
                       and c.recipe_id not in seen]
-        return [c for c in found if c.recipe_id not in avoid]
+        limit = minutes.get((day, kind))
+        feeds = (day, kind) in sources  # its leftovers are eaten later
+        return [c for c in found if c.recipe_id not in avoid and fits_time(c, limit)
+                and not (feeds and keeps_badly(c.title))]
 
     def full(plan: list[PlannedMeal]) -> list[PlannedMeal]:
         """The cooked meals and the leftover meals they feed."""

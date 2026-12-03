@@ -6,6 +6,7 @@ out when an event or the person says it's a meal out) and the settings the page 
 from __future__ import annotations
 
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
@@ -147,9 +148,13 @@ def confirmed_events(user_id: str, first: date, days: int, timezone_name: str) -
 
 
 def week_overview(user_id: str, first: date, timezone_name: str) -> dict[str, Any]:
-    ev = evenings(user_id, first, 7, timezone_name)
+    # Free time and the meals already planned are separate reads of the
+    # calendar: ask for both at once.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        asked_evenings = pool.submit(evenings, user_id, first, 7, timezone_name)
+        asked_events = pool.submit(confirmed_events, user_id, first, 7, timezone_name)
+        ev, read = asked_evenings.result(), asked_events.result()
     today = datetime.now(ZoneInfo(timezone_name)).date()
-    read = confirmed_events(user_id, first, 7, timezone_name)
     events = read or {}
     dinners = {night: found[0]["meal_name"] for night, found in events.items()}
     kept = {(e["date"], e["slot"]): e for e in extras.between(user_id, first, first + timedelta(days=6))}

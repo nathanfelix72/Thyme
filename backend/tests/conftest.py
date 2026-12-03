@@ -17,6 +17,16 @@ if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
 
+@pytest.fixture(autouse=True)
+def _no_kept_google_tokens():
+    """Google tokens and calendar ids are kept between reads; not between tests."""
+    from app.modules.calendar import google_client
+
+    google_client.forget_cached()
+    yield
+    google_client.forget_cached()
+
+
 @pytest.fixture()
 def tmp_data(tmp_path, monkeypatch):
     """Isolate recipe + chroma storage under a temp directory."""

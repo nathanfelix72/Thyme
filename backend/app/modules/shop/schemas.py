@@ -286,8 +286,6 @@ class MealPlanRequest(BaseModel):
     priorities: list[str] = Field(
         default_factory=lambda: list(PLAN_PRIORITIES), min_length=1, max_length=4
     )
-    # How many times one cooked dish may be eaten again as leftovers; 0 = none.
-    leftovers: int = Field(default=0, ge=0, le=4)
     # For "Fits my calendar": the plan's first day and the person's time zone.
     start_date: date | None = None
     timezone: str | None = Field(default=None, max_length=64)

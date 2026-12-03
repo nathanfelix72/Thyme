@@ -516,3 +516,58 @@ def test_a_tile_of_two_products_is_two_savings_in_one_recipe():
     [ranked] = rank_by_savings([found], savings)
     assert ranked.savings == 2.5
     assert [line.savings for line in ranked.on_sale] == [1.5, 1.0]
+
+
+def test_an_unfinished_pass_carries_on_after_a_restart(client, matcher, tmp_data, monkeypatch):
+    """Each batch's work is saved as it's done: a restart (or a failed
+    batch) doesn't throw away what was already checked."""
+    from app.modules.shop import sale_match
+
+    _save_store()
+    matcher.ingredients = ["item"]
+    matcher.ad = _ad([_item(i, f"Item {i}") for i in range(1, 26)])
+
+    def first_batch_only(prompt):
+        if len(matcher.prompts) > 1:
+            raise RuntimeError("model down")
+        return _all_unmatched(prompt)
+
+    matcher.answer = first_batch_only
+    data = _get(client).json()
+    assert len(matcher.prompts) == 2  # 20 checked, then 5 failed
+    assert sum(m["status"] == "unmatched" for m in data["matches"]) == 20
+    # What was checked is on disk: after a restart, hints use it too.
+    sale_match._memory.clear()
+    saved = sale_match.saved_matches("alice", matcher.ad)
+    assert sum(m.status == "unmatched" for m in saved) == 20
+
+    # After a restart only the 5 left are asked about, right away.
+    monkeypatch.setattr(sale_match, "_memory", {})
+    matcher.answer = _all_unmatched
+    data = _get(client).json()
+    assert len(matcher.prompts) == 3
+    assert matcher.prompts[-1].count(": Item ") == 5
+    assert {m["status"] for m in data["matches"]} == {"unmatched"}
+    assert data["status"] == "done" and data["error"] is None
+    sale_match._memory.clear()
+    assert len(sale_match.saved_matches("alice", matcher.ad)) == 25
+
+
+def test_batches_are_asked_at_the_same_time(client, matcher):
+    """A pass takes about as long as one batch, not all of them in turn."""
+    import threading
+
+    _save_store()
+    matcher.ingredients = ["item"]
+    matcher.ad = _ad([_item(i, f"Item {i}") for i in range(1, 26)])
+    both = threading.Barrier(2, timeout=5)  # times out unless the 2 batches overlap
+
+    def together(prompt):
+        both.wait()
+        return _all_unmatched(prompt)
+
+    matcher.answer = together
+    data = _get(client).json()
+    assert len(matcher.prompts) == 2
+    assert {m["status"] for m in data["matches"]} == {"unmatched"}
+    assert data["error"] is None
