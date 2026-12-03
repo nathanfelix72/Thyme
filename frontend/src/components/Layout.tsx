@@ -6,7 +6,6 @@ import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { apiFetch, PROFILE_UPDATED_EVENT } from "../lib/api";
-import { watchSystemTheme } from "../lib/theme";
 import { CART_CHANGED_EVENT } from "../modules/cart/cartEvents";
 
 const STORAGE_KEY = "thyme-sidebar-collapsed";
@@ -42,8 +41,6 @@ export function Layout() {
   }, [collapsed]);
 
   const iconSize = collapsed ? 28 : 26;
-
-  useEffect(() => watchSystemTheme(), []);
 
   useEffect(() => {
     function onProfileUpdated(event: Event) {

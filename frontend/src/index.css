@@ -1,5 +1,5 @@
-:root,
-[data-theme="light"] {
+:root {
+  color-scheme: light; /* one light theme: native controls stay light too */
   --ink: #1c241c;
   --muted: #5d6b5d;
   --line: rgba(28, 36, 28, 0.16);
@@ -54,48 +54,7 @@
   --sticker-sw: 2.2;
 }
 
-[data-theme="dark"] {
-  --ink: #e6efe4;
-  --muted: #9aab9a;
-  --line: rgba(230, 239, 228, 0.14);
-  --panel: rgba(22, 30, 24, 0.88);
-  --leaf: #7faf7f;
-  --leaf-deep: #a5c89a;
-  --citrus: #c6d96a;
-  /* components/NavIcon.tsx, outside the sidebar (which sets its own). */
-  --ni-fill: #2a3a2a;
-  --ni-accent: #c6d96a;
-  --ni-stroke: #d7e8cf;
-  --ni-sw: 2.4;
-  --success: #bfe0b4;
-  --success-bg: #22381f;
-  --warning: #f2c966;
-  --warning-bg: #3d3212;
-  --danger: #f6ada2;
-  --danger-bg: #48201a;
-  --bar-spent: #b9dcae;
-  --bar-cart: #5f8f62;
-  --bar-stripe: #7f8f34;
-  --bar-track: #2b362c;
-  --wash-a: #1a241c;
-  --wash-b: #243028;
-  --wash-c: #1e2a22;
-  --page-bg: #121812;
-  --shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
-  --input-bg: rgba(18, 24, 18, 0.72);
-  --panel-soft: rgba(18, 24, 18, 0.55);
-  --btn-fg: #121812;
-  --sticker-tile: #121812;
-  --sticker-blob: #22301f;
-  --sticker-ff: #2a3a2a;
-  --sticker-fa: #a9bb4c;
-  --sticker-fs: #d7e8cf;
-  --sticker-st: #d7e8cf;
-  --sticker-sw: 2.2;
-}
-
-/* These surfaces stay light in both themes, so their text must stay dark.
-   (Their Sticker illustrations also use the light values, to match the surface they sit on.) */
+/* Paper-like surfaces with their own, slightly darker text colors. */
 .inline-notice[class*="kind-"],
 .activity-status,
 .index-card,
@@ -202,11 +161,6 @@ a:hover {
   --ni-accent: #c6d96a;
   --ni-stroke: #2a4a30;
   --ni-sw: 2.4;
-}
-
-[data-theme="dark"] .sidebar {
-  --ni-fill: #2a3a2a;
-  --ni-stroke: #d7e8cf;
 }
 
 .sidebar-top {
@@ -1433,11 +1387,6 @@ h1 {
   border-color: var(--leaf);
   outline: none;
   box-shadow: 0 0 0 3px rgba(99, 133, 103, 0.16);
-}
-
-[data-theme="dark"] .settings-form select,
-[data-theme="dark"] .recipe-edit-field select {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20' fill='none'%3E%3Cpath d='m5 7.5 5 5 5-5' stroke='%239aab9a' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
 .settings-actions {
@@ -3330,7 +3279,6 @@ h1 {
 .setup-nav button.setup-secondary { border: 1px solid var(--line); background: transparent; color: var(--ink); }
 .setup-nav button:disabled { opacity: .5; cursor: default; }
 .setup-error { color: #b3402f; }
-[data-theme="dark"] .setup-error { color: #e58b7b; }
 @media (max-width: 40rem) { .setup-nav { gap: .5rem; } .setup-nav button { flex: 1; } }
 
 /* ---- recipe marks: stars, made-it, private notes ---- */
@@ -3722,7 +3670,6 @@ h1 {
 
 .add-detected { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.5rem; }
 .add-pill { padding: 0.2rem 0.7rem; border-radius: var(--radius-pill); background: rgba(63, 107, 69, 0.16); color: var(--leaf-deep); font-size: 0.86rem; font-weight: 600; }
-[data-theme="dark"] .add-pill { background: rgba(165, 200, 154, 0.16); }
 .add-link { padding: 0; border: none; background: transparent; color: var(--leaf-deep); font: inherit; font-size: 0.88rem; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .add-override { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; font-size: 0.88rem; font-weight: 600; }
 .add-override select { padding: 0.4rem 0.6rem; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--input-bg); color: var(--ink); font: inherit; }
@@ -3765,7 +3712,6 @@ h1 {
 .add-chip { padding: 0.15rem 0.6rem; border-radius: var(--radius-sm); background: var(--line); font-size: 0.76rem; }
 .add-chip.is-dup { background: rgba(201, 154, 27, 0.25); }
 .add-chip.is-structured { background: rgba(63, 107, 69, 0.18); color: var(--leaf-deep); font-weight: 600; }
-[data-theme="dark"] .add-chip.is-structured { background: rgba(165, 200, 154, 0.2); }
 .add-preview { margin: 0.6rem 0 0; padding: 0.7rem; max-height: 16rem; overflow: auto; white-space: pre-wrap; border-radius: var(--radius-sm); background: var(--input-bg); font-size: 0.82rem; }
 
 .add-problems summary { cursor: pointer; color: var(--muted); font-weight: 600; }
@@ -3780,7 +3726,6 @@ h1 {
 .pantry-status { font-size: 0.82rem; font-weight: 700; }
 .pantry-status.is-complete { color: var(--leaf-deep); }
 .pantry-status.is-missing { color: #8a5a00; }
-[data-theme="dark"] .pantry-status.is-missing { color: #e0b24a; }
 .pantry-missing-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; font-size: 0.88rem; margin: 0.35rem 0; }
 .pantry-missing-row .field-hint { flex-basis: 100%; }
 
