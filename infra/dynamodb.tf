@@ -103,6 +103,34 @@ resource "aws_dynamodb_table" "recipe_marks" {
   }
 }
 
+# Planning sessions: one item per approved meal plan (meals planned, seconds taken, estimated
+# minutes saved) for the "time saved" stat. session_id is a client-made id, so a retry overwrites.
+resource "aws_dynamodb_table" "planning_sessions" {
+  name         = "${var.project_name}-planning-sessions"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "user_id"
+  range_key    = "session_id"
+
+  attribute {
+    name = "user_id"
+    type = "S"
+  }
+
+  attribute {
+    name = "session_id"
+    type = "S"
+  }
+
+  server_side_encryption {
+    enabled = true
+  }
+
+  tags = {
+    Project = var.project_name
+    Purpose = "per-user-planning-sessions"
+  }
+}
+
 # Per-user Google Drive link state for Smart import: a Drive-only refresh token (encrypted
 # by the API with the same key as other user secrets) and a "stopped using Drive" flag.
 # One small item per user.

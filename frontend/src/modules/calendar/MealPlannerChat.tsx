@@ -3,6 +3,9 @@ import type { FormEvent } from "react";
 import ReactMarkdown from "react-markdown";
 import { apiFetch } from "../../lib/api";
 import { BudgetMeter } from "../budget/BudgetMeter";
+import { TimeSavedNote } from "../budget/TimeSavedNote";
+import { localDate } from "../budget/timeSaved";
+import type { TimeSavedStat } from "../budget/timeSaved";
 import { addedCost, mealOnSale, overBudgetNotice } from "../budget/budgetView";
 import type { PlanBudget } from "../budget/budgetView";
 
@@ -18,7 +21,8 @@ export type MealPlan = {
   total_cooking_minutes: number; meals: PlannedMeal[];
   budget?: PlanBudget; budget_cap?: number;
 };
-type DisplayMessage = ChatMessage & { plan?: MealPlan; lockedPlan?: boolean };
+// startedAt: when the request that produced this plan was sent (edits keep the original time), for the time-saved stat.
+type DisplayMessage = ChatMessage & { plan?: MealPlan; lockedPlan?: boolean; startedAt?: number };
 type AgentChatResponse = { message: string; action: string; data: unknown; decision?: { action?: string }; requires_confirmation: boolean };
 
 function formatDate(value: string) {
@@ -34,8 +38,8 @@ function safeRecipeUrl(value?: string | null) {
 }
 
 // Plan preview and approval. The approval controls are outside the meal loop.
-function MealPlanPreview({ plan, active, onAsk, onScheduled, onMealScheduled, beginScheduling, endScheduling }: {
-  plan: MealPlan; active: boolean; onAsk: (text: string) => void; onScheduled?: () => void;
+function MealPlanPreview({ plan, active, startedAt, onAsk, onScheduled, onMealScheduled, beginScheduling, endScheduling }: {
+  plan: MealPlan; active: boolean; startedAt?: number; onAsk: (text: string) => void; onScheduled?: () => void;
   onMealScheduled?: (day: string) => void;
   beginScheduling: () => boolean; endScheduling: () => void;
 }) {
@@ -43,6 +47,8 @@ function MealPlanPreview({ plan, active, onAsk, onScheduled, onMealScheduled, be
   const [scheduledDates, setScheduledDates] = useState<string[]>([]);
   const [failedDates, setFailedDates] = useState<Record<string, string>>({});
   const [overGuard, setOverGuard] = useState(false);
+  const [timeSaved, setTimeSaved] = useState<TimeSavedStat | null>(null);
+  const planId = useRef<string>(crypto.randomUUID());  // one id per plan, so a retry never double-counts
   const existingCount = plan.meals.filter(m => m.status === "already_scheduled").length;
   const proposed = plan.meals.filter(m => m.status === "proposed");
   const pending = proposed.filter(m => !scheduledDates.includes(m.date));
@@ -60,6 +66,7 @@ function MealPlanPreview({ plan, active, onAsk, onScheduled, onMealScheduled, be
     setScheduling(true);
     setFailedDates({});
     let attempted = false;
+    const added: string[] = [];
     try {
       for (const meal of pending) {
         try {
@@ -74,6 +81,7 @@ function MealPlanPreview({ plan, active, onAsk, onScheduled, onMealScheduled, be
           const data = await response.json().catch(() => null);
           if (!response.ok || !data?.success) throw new Error(typeof data?.detail === "string" ? data.detail : "Could not confirm scheduling. Check your calendar before retrying.");
           setScheduledDates(previous => [...previous, meal.date]);
+          added.push(meal.date);
           onMealScheduled?.(meal.date);
         } catch (err) {
           setFailedDates(previous => ({ ...previous, [meal.date]: err instanceof Error ? err.message : "Scheduling failed. Check your calendar before retrying." }));
@@ -84,6 +92,26 @@ function MealPlanPreview({ plan, active, onAsk, onScheduled, onMealScheduled, be
       endScheduling();
       if (attempted) onScheduled?.();
     }
+    // The whole plan is on the calendar: log how long planning took (request -> approval) for the time-saved stat.
+    if (added.length > 0 && scheduledDates.length + added.length >= proposed.length) void logPlanningSession();
+  }
+
+  async function logPlanningSession() {
+    if (!startedAt) return;
+    try {
+      const response = await apiFetch("/api/budget/planning-sessions", {
+        method: "POST",
+        body: JSON.stringify({
+          client_id: planId.current,
+          meals_planned: proposed.length,
+          seconds_taken: Math.max(0, (Date.now() - startedAt) / 1000),
+          first_meal_date: proposed.map(m => m.date).sort()[0],
+          approved_on: localDate(),
+          priced: plan.budget?.status === "ok",
+        }),
+      });
+      if (response.ok) setTimeSaved(await response.json() as TimeSavedStat);
+    } catch { /* the stat is a nicety; scheduling already succeeded */ }
   }
 
   return (
@@ -127,6 +155,7 @@ function MealPlanPreview({ plan, active, onAsk, onScheduled, onMealScheduled, be
         {proposed.length > 0 && <button type="button" className="thyme-chat-approve-btn" onClick={() => void approvePlan()} disabled={!active || scheduling || allScheduled}>
           {scheduling ? "Scheduling meals..." : allScheduled ? "All meals scheduled" : !active ? "Plan not currently active" : scheduledDates.length ? `Retry ${pending.length} remaining meals` : `Approve & Schedule ${pending.length} ${pending.length === 1 ? "Meal" : "Meals"}`}
         </button>}
+        <TimeSavedNote approved={allScheduled} stat={timeSaved} />
         {scheduledDates.length > 0 && <p className="thyme-chat-schedule-success" role="status">{scheduledDates.length} of {proposed.length} meals successfully added to Google Calendar.</p>}
         <p className="thyme-chat-plan-note">{allScheduled ? "Your cooking events are on your calendar." : scheduling ? "Checking availability and creating events." : !active ? "Only the latest active meal plan can be approved." : Object.keys(failedDates).length ? "Review your calendar and any errors before retrying." : proposed.length ? "Approving this plan will add cooking events to your Google Calendar." : "No cooking events to schedule."}</p>
       </div>
@@ -175,6 +204,7 @@ export function MealPlannerChat({ onScheduled, onPlanChanged, onMealScheduled }:
     }
     setMessages(previous => [...previous, { role: "user", content }]);
     setInput(""); setLoading(true); setError(null);
+    const requestedAt = Date.now();
     try {
       const response = await apiFetch("/api/calendar/chat", { method: "POST", body: JSON.stringify({ message: content, timezone_name: Intl.DateTimeFormat().resolvedOptions().timeZone, history }) });
       const data = await response.json();
@@ -182,7 +212,9 @@ export function MealPlannerChat({ onScheduled, onPlanChanged, onMealScheduled }:
       const result = data as AgentChatResponse;
       const plan = result.action === "generate_plan" && result.data && typeof result.data === "object" && "meals" in result.data && Array.isArray(result.data.meals) ? result.data as MealPlan : undefined;
       const reply = plan ? result.decision?.action === "edit_plan" ? result.message : plan.planned_meals > 0 ? `I found ${plan.planned_meals} ${plan.planned_meals === 1 ? "meal" : "meals"} that fit your schedule. Review the proposed plan below. You can ask me to make changes.` : plan.meals.some(m => m.status === "already_scheduled") ? "Your existing scheduled meals are shown below. No new meals were proposed." : "I couldn't find meals that fit your requested schedule and preferences." : result.message;
-      setMessages(previous => [...previous, { role: "assistant", content: reply, plan }]);
+      // A fresh plan starts the clock at its request; edits to a draft keep the original start.
+      const startedAt = plan && result.decision?.action === "edit_plan" && draft?.startedAt ? draft.startedAt : requestedAt;
+      setMessages(previous => [...previous, { role: "assistant", content: reply, plan, startedAt: plan ? startedAt : undefined }]);
       if (plan) onPlanChanged?.(plan);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
@@ -211,7 +243,7 @@ export function MealPlannerChat({ onScheduled, onPlanChanged, onMealScheduled }:
           <div className="thyme-chat-message-content">
             {message.role === "assistant" ? <ReactMarkdown>{message.content}</ReactMarkdown> : message.content}
           </div>
-          {message.plan && <MealPlanPreview plan={message.plan} active={!loading && index === latestPlanIndex} onAsk={text => void sendMessage(text)} onScheduled={onScheduled} onMealScheduled={onMealScheduled} beginScheduling={() => beginScheduling(index)} endScheduling={endScheduling} />}
+          {message.plan && <MealPlanPreview plan={message.plan} active={!loading && index === latestPlanIndex} startedAt={message.startedAt} onAsk={text => void sendMessage(text)} onScheduled={onScheduled} onMealScheduled={onMealScheduled} beginScheduling={() => beginScheduling(index)} endScheduling={endScheduling} />}
         </div>)}
         {loading && <div className="thyme-chat-message assistant" role="status"><div className="thyme-chat-message-label">Thyme</div><div className="thyme-chat-thinking">Working on your request...</div></div>}
         <div ref={bottomRef} />

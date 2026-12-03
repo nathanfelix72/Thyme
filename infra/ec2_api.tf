@@ -104,6 +104,7 @@ data "aws_iam_policy_document" "api" {
       aws_dynamodb_table.recipe_marks.arn,
       "${aws_dynamodb_table.recipe_marks.arn}/index/*",
       aws_dynamodb_table.google_drive.arn,
+      aws_dynamodb_table.planning_sessions.arn,
     ]
   }
 

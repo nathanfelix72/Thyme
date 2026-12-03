@@ -46,6 +46,7 @@ USER_SECRETS_TABLE = os.getenv("USER_SECRETS_TABLE", "thyme-user-secrets")
 RECIPES_TABLE = os.getenv("RECIPES_TABLE", "thyme-recipes")
 BUDGET_TABLE = os.getenv("BUDGET_TABLE", "thyme-budget-settings")
 RECIPE_MARKS_TABLE = os.getenv("RECIPE_MARKS_TABLE", "thyme-recipe-marks")
+PLANNING_SESSIONS_TABLE = os.getenv("PLANNING_SESSIONS_TABLE", "thyme-planning-sessions")
 GOOGLE_DRIVE_TABLE = os.getenv("GOOGLE_DRIVE_TABLE", "thyme-google-drive")
 # Private S3 bucket for uploaded recipe photos (AWS mode). Locally they live under data/recipe-images/.
 RECIPE_IMAGES_BUCKET = os.getenv("RECIPE_IMAGES_BUCKET", "").strip()

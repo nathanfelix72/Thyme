@@ -26,6 +26,10 @@ output "recipe_marks_table" {
   value = aws_dynamodb_table.recipe_marks.name
 }
 
+output "planning_sessions_table" {
+  value = aws_dynamodb_table.planning_sessions.name
+}
+
 output "google_drive_table" {
   value = aws_dynamodb_table.google_drive.name
 }

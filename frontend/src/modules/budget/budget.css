@@ -42,3 +42,10 @@
 .budget-later { color: var(--muted); font-size: .8rem; margin: 0; }
 .recipe-cost-line { margin: .35rem 0 .6rem; font-size: .85rem; color: var(--muted); }
 .recipe-cost-line strong { color: var(--ink); }
+
+/* Time saved */
+.time-saved-note { margin: .5rem 0 0; font-size: .85rem; color: var(--leaf-deep); font-weight: 600; }
+.time-saved-tip { position: relative; display: inline-block; margin-left: .35rem; font-weight: 400; font-size: .78rem; color: var(--muted); text-decoration: underline dotted; cursor: help; }
+.time-saved-tip-body { display: none; position: absolute; z-index: 20; left: 0; top: 1.4rem; width: min(22rem, 80vw); padding: .7rem .8rem; border: 1px solid var(--line); border-radius: 10px; background: var(--page-bg); color: var(--ink); box-shadow: var(--shadow); font-size: .8rem; line-height: 1.4; text-decoration: none; }
+.time-saved-tip-body ul { margin: .3rem 0 .45rem; padding-left: 1.1rem; }
+.time-saved-tip:hover .time-saved-tip-body, .time-saved-tip:focus .time-saved-tip-body, .time-saved-tip:focus-within .time-saved-tip-body { display: block; }

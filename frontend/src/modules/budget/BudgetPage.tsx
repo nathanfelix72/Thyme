@@ -5,6 +5,9 @@ import { useAuth } from "../../auth/AuthContext";
 import { apiFetch } from "../../lib/api";
 import { AuthGate } from "../rag/AuthGate";
 import { BudgetMeter } from "./BudgetMeter";
+import { MonthTimeSaved, TimeSavedNote } from "./TimeSavedNote";
+import { localMonth } from "./timeSaved";
+import type { MonthTotals, TimeSavedStat } from "./timeSaved";
 import { money } from "./budgetView";
 import type { PlanBudget } from "./budgetView";
 import "./budget.css";
@@ -14,7 +17,7 @@ type WeekEvent = {
   date: string; meal_name: string; recipe_id: string | null; matched_by: "event" | "title" | null;
   cost: number | null; marginal_cost: number | null; on_sale: boolean;
 };
-type Week = { week_start: string; week_end: string; calendar_connected: boolean; events: WeekEvent[]; budget: PlanBudget };
+type Week = { week_start: string; week_end: string; calendar_connected: boolean; events: WeekEvent[]; budget: PlanBudget; time_saved: TimeSavedStat | null };
 
 const WEEKS_PER_MONTH = 4.33;
 
@@ -40,6 +43,7 @@ export function BudgetPage() {
   const [weekStart, setWeekStart] = useState(() => isoDate(sundayOf(new Date())));
   const [week, setWeek] = useState<Week | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [month, setMonth] = useState<MonthTotals | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [amount, setAmount] = useState("");
@@ -58,6 +62,14 @@ export function BudgetPage() {
     if (!res.ok) throw new Error("Could not load this week.");
     setWeek((await res.json()) as Week);
   }, []);
+
+  useEffect(() => {
+    if (!ready || !signedIn) return;
+    apiFetch(`/api/budget/time-saved?month=${localMonth()}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => setMonth(data as MonthTotals | null))
+      .catch(() => undefined);  // an evaluation nicety; the page works without it
+  }, [ready, signedIn]);
 
   useEffect(() => {
     if (!ready || !signedIn) return;
@@ -156,6 +168,7 @@ export function BudgetPage() {
             <Link to="/plan">Plan this week</Link>
           </div>
           {budget ? <BudgetMeter budget={budget} /> : null}
+          <TimeSavedNote approved={Boolean(week?.time_saved)} stat={week?.time_saved} />
           {week && !week.calendar_connected ? (
             <p className="budget-unpriced">{budget?.message} <Link to="/plan">Open Plan</Link></p>
           ) : null}
@@ -228,6 +241,11 @@ export function BudgetPage() {
             </ul>
           </div>
         ) : null}
+
+        <div className="budget-card">
+          <h2>Time saved</h2>
+          <MonthTimeSaved totals={month} />
+        </div>
 
         <p className="budget-later">Bank syncing is coming later.</p>
       </section>

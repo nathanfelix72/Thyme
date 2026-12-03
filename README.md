@@ -67,6 +67,21 @@ Needs a saved budget (**Budget** page or the setup wizard), a Kroger store (**Pr
 - **Events:** approved meals are saved with the recipe id in the event's private properties (`thyme_recipe_id`) so the **Budget** page can price the week. Older events are matched to recipes by meal name.
 - **Budget page:** pick a week to see confirmed meals with costs, the meter, and the combined grocery list. The recipe drawer shows an estimated cost too. The logic lives in `backend/app/modules/budget/` (`planning.py`, `plan_edits.py`, `week.py`); the calendar module only has small hooks.
 
+### Time saved
+
+After you approve a plan, its card says "Thyme planned your week in X min (about Y min saved)", and the Budget page shows the same for that week plus a **Time saved this month** total (handy as evaluation evidence). Every approved plan is also logged per user (meals planned, seconds taken, estimated minutes saved; DynamoDB table `thyme-planning-sessions` on AWS, a JSON file locally).
+
+- **X is measured:** the time from the planning request in Ask Thyme to approving the plan (follow-up edits like "make it cheaper" count, because they are part of getting to a plan you'd approve).
+- **Y is an estimate:** a manual baseline minus X, never below zero. The baseline uses three assumptions, all defined in one place, `backend/app/modules/budget/timesaved.py` (the plan card's "How is this estimated?" tooltip reads them from there):
+
+| Assumption | Minutes | Counted |
+| --- | --- | --- |
+| `MINUTES_PER_MEAL_CHOICE`: browsing, picking a recipe and checking it fits that evening | 10 | per meal |
+| `MINUTES_FOR_GROCERY_LIST`: writing one combined grocery list for the week | 15 | per plan |
+| `MINUTES_FOR_PRICE_CHECK`: looking up prices at your store | 5 | per plan, only if Thyme priced it |
+
+So a priced 5-dinner plan approved after 4 minutes is about 5 × 10 + 15 + 5 − 4 = 66 minutes saved. These are round-number guesses, not measurements; change the constants if your own experience differs.
+
 ## LLM / BYOK
 
 | Mode | Who pays | Setup |
