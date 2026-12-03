@@ -141,6 +141,10 @@ class _Facts:
                     self.ids[self.sid[c.recipe_id]] = c
             self.by_meal[meal] = {c.recipe_id for c in found}
         self.slots = meal_plan.plan_slots(req)
+        # Every slot asked for; `slots` leaves out the ones the planner
+        # skipped (eating out, away): slot -> why.
+        self.all_slots = list(self.slots)
+        self.skipped: dict[tuple[int, str], str] = {}
         self.days = max((d for d, _ in self.slots), default=0)
         # Recipe ids the planner told the app to avoid (its last plan_with).
         self.avoid: set[str] = set()
@@ -449,6 +453,17 @@ def _check(meals: list[_Meal], facts: _Facts) -> tuple[list[PlannedMeal], list[s
     return [out[s] for s in facts.slots if s in out], problems
 
 
+def _warnings(plan: list[PlannedMeal], facts: _Facts) -> list[str]:
+    """What's allowed but probably not wanted: the same main protein too
+    many dinners in a row (unless the person asked for it)."""
+    by_id = {c.recipe_id: c for c in facts.ids.values()}
+    return [
+        f"{name.capitalize()} {len(days)} dinners in a row ({facts.day_label(days[0])} to "
+        f"{facts.day_label(days[-1])}): change one unless the person asked for it."
+        for name, days in meal_plan.protein_streaks(plan, by_id)
+    ]
+
+
 def _fill_gaps(plan: list[PlannedMeal], facts: _Facts) -> list[PlannedMeal]:
     """Fill empty slots with the first unused candidate (only when the
     planner's plan still has gaps after a retry)."""
@@ -488,6 +503,12 @@ class _Link(BaseModel):
         description="The meal it's cooked for that day.")
 
 
+class _Skip(BaseModel):
+    day: int
+    meal: Literal["breakfast", "lunch", "dinner"]
+    reason: str = Field(description="A few words, such as \"eating out\" or \"away\".")
+
+
 class _Only(BaseModel):
     meal: Literal["breakfast", "lunch", "dinner"]
     day: int | None = Field(default=None, description="Leave out for every day of this meal.")
@@ -513,6 +534,10 @@ class plan_with(BaseModel):
     only: list[_Only] = Field(
         default_factory=list,
         description="Limit a meal (one day, or every day) to these recipe ids.")
+    skip: list[_Skip] = Field(
+        default_factory=list,
+        description="Meals not to plan: the person is eating out, away, or asked "
+        "to skip them. Each call replaces this list.")
     focus: list[str] = Field(
         default_factory=list, max_length=4,
         description="The goals the app optimizes, most important first (ids "
@@ -657,13 +682,25 @@ class _Bench:
         if self.draft is None:
             self.draft = card
         self.total = card.total
-        return {"problems": [], "total_change": change, "score": self._card(),
-                "what_it_uses": _what_it_uses(self.plan, self.facts)}
+        out: dict[str, Any] = {"problems": [], "total_change": change, "score": self._card(),
+                               "what_it_uses": _what_it_uses(self.plan, self.facts)}
+        if warnings := _warnings(self.plan, self.facts):
+            out["warnings"] = warnings
+        return out
 
     def _plan_with(self, call: plan_with) -> dict[str, Any]:
         facts = self.facts
-        slots = set(facts.slots)
         errors: list[str] = []
+        skipped: dict[tuple[int, str], str] = {}
+        for k in call.skip:
+            if (k.day, k.meal) not in facts.all_slots:
+                errors.append(f"skip: day {k.day} {k.meal} isn't a meal to plan.")
+            elif (k.day, k.meal) in facts.fixed:
+                errors.append(f"skip: the person is already making day {k.day} {k.meal}.")
+            else:
+                skipped[(k.day, k.meal)] = k.reason.strip() or "skipped"
+        open_slots = [s for s in facts.all_slots if s not in skipped]
+        slots = set(open_slots)
 
         def recipe(rid: str, where: str) -> str | None:
             c = facts.ids.get(rid.strip().casefold())
@@ -708,7 +745,7 @@ class _Bench:
         choose_from: dict[tuple[int, str], set[str]] = {}
         for o in call.only:
             ids = {r for x in o.recipes if (r := recipe(x, "only"))}
-            for day, meal in facts.slots:
+            for day, meal in open_slots:
                 if meal == o.meal and (o.day is None or o.day == day):
                     choose_from[(day, meal)] = ids
         if errors:
@@ -716,6 +753,8 @@ class _Bench:
                     "problems": errors}
 
         facts.avoid = avoid
+        facts.skipped = skipped
+        facts.slots = open_slots
         if focus:
             facts.priorities = focus
         if "cost_per_serving" in facts.priorities:
@@ -735,6 +774,8 @@ class _Bench:
                     if b.perishable and b.left_share >= 0.1]
             if left:
                 out["perishables_left_over"] = left
+            if warnings := _warnings(self.plan, facts):
+                out["warnings"] = warnings
         return out
 
     def _search_recipes(self, call: search_recipes) -> dict[str, Any]:
@@ -866,7 +907,11 @@ def _label(pid: str) -> str:
 
 def _rules() -> str:
     return (
-        "Rules: fill every slot exactly once, with a candidate id. Don't cook "
+        "Skipping: leave a meal out (plan_with's skip) only when the person "
+        "says they're eating out, away or skipping it, or the calendar says "
+        "it looks like a meal out and the person didn't ask for it; say so "
+        "in the summary.\n"
+        "Rules: fill every slot not skipped exactly once, with a candidate id. Don't cook "
         "the same recipe twice.\n"
         "Meal types are your call. Each candidate shows the meals it's tagged "
         "for, and the lists suggest candidates by tag, but any candidate may "
@@ -888,7 +933,10 @@ def _rules() -> str:
         "food: code refuses those (marked \"doesn't keep as leftovers\"). Don't serve the same "
         "dish so often the week feels repetitive. Code makes the cooked recipe "
         "big enough.\n"
-        "Money: when the person mentions cost (cheap, save money, tight week, "
+        "Variety: code warns when the same main protein is eaten "
+        f"{meal_plan.PROTEIN_STREAK} dinners in a row (leftovers count); change "
+        "one unless the person asked for it.\n"
+        "Money:when the person mentions cost (cheap, save money, tight week, "
         "a budget), put cost_per_serving in plan_with's focus. When there's a "
         "budget, call price_plan before finish, and if the plan is over it, "
         "make it cheaper or say so in the trade-offs. Only state a total or a "
@@ -1255,6 +1303,10 @@ def _step_text(name: str, args: dict[str, Any], result: dict[str, Any], facts: _
             return "Tried instructions the app couldn't use: " + " ".join(result["problems"])
         said = []
         titles = {(p.day, p.meal): p.title for p in plan or []}
+        if args.get("skip"):
+            said.append("skipping " + ", ".join(
+                f"{facts.day_label(k['day'])} {k['meal']} ({k.get('reason') or 'skipped'})"
+                for k in args["skip"]))
         if args.get("focus"):
             said.append("the focus on " + ", ".join(
                 _label(f)[:1].lower() + _label(f)[1:] for f in args["focus"]))
@@ -1278,6 +1330,8 @@ def _step_text(name: str, args: dict[str, Any], result: dict[str, Any], facts: _
                 else "Planned the week with the app's best picks") + "."
         if result.get("problems"):
             text += " Problems to fix: " + " ".join(result["problems"])
+        if result.get("warnings"):
+            text += " Worth a look: " + " ".join(result["warnings"])
         return text
     if name == "search_recipes":
         titles = [r["facts"].split(" | ")[0] for r in result.get("recipes", [])]
@@ -1539,6 +1593,9 @@ def _graph(job: _Job) -> Any:
             if bench.problems:
                 plan = _fill_gaps(plan, facts)
         summary = bench.finished.summary.strip() if bench.finished else ""
+        if facts.skipped:
+            notes.append("Not planned: " + ", ".join(
+                f"{facts.day_label(d)} {m} ({why})" for (d, m), why in facts.skipped.items()) + ".")
         priced = _final_cost(facts, plan)
         with _lock:
             chat = list(job.debate.chat)

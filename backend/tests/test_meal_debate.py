@@ -1075,3 +1075,20 @@ def test_without_a_store_there_are_no_prices():
     bench.run("plan_with", {})
     assert bench.run("price_plan", {})["error"].startswith("Prices can't be looked up")
     assert bench.run("finish", {"summary": "Done."}) == {"finished": True}
+
+
+def test_a_skipped_meal_is_left_out_until_the_next_plan_with():
+    bench = _bench(meals={"dinner": 3})
+    out = bench.run("plan_with", {"skip": [{"day": 2, "meal": "dinner", "reason": "eating out"}]})
+    assert out["problems"] == []
+    assert [p.day for p in bench.plan] == [1, 3]
+    assert bench.facts.skipped == {(2, "dinner"): "eating out"}
+    # A hand-written plan needs only the meals left.
+    meals = [{"day": p.day, "meal": p.meal, "recipe": bench.facts.short_id(p.recipe_id),
+              "why": "."} for p in bench.plan]
+    assert bench.run("set_plan", {"meals": meals})["problems"] == []
+    assert bench.run("plan_with", {"skip": [{"day": 9, "meal": "dinner", "reason": "x"}]})[
+        "problems"] == ["skip: day 9 dinner isn't a meal to plan."]
+    # Each call replaces the list.
+    bench.run("plan_with", {})
+    assert [p.day for p in bench.plan] == [1, 2, 3] and not bench.facts.skipped

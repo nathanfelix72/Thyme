@@ -350,3 +350,43 @@ def test_ratings_reach_the_shortlist(library, monkeypatch):
     assert dinners["taco-soup"]["rating"] == 5
     assert dinners["taco-soup"]["picked_for"] == "favorites"
     assert any("left out" in n for n in body["notes"])
+
+
+def test_drinks_basics_and_toast_are_not_guessed_as_dinner():
+    from app.modules.shop.meal_plan import meal_types
+
+    assert meal_types(_recipe("Mango Lassi")) == (["snack"], True)
+    assert meal_types(_recipe("Hard-Boiled Eggs: A No-Fail Method")) == (["side"], True)
+    assert meal_types(_recipe("How to Toast Nuts in the Microwave")) == (["side"], True)
+    assert meal_types(_recipe("Quick Pickles")) == (["side"], True)
+    assert meal_types(_recipe("Cream Cheese & Veggie Toast for One")) == (["breakfast", "lunch"], True)
+    assert meal_types(_recipe("Pumpkin French Toast")) == (["breakfast"], True)
+    assert meal_types(_recipe("Pesto Pasta")) == (["dinner"], True)
+
+
+def _protein_meal(title, ingredients, day, leftovers=None):
+    from app.modules.shop.schemas import MealCandidate, PlannedMeal
+
+    c = MealCandidate(recipe_id=title, title=title, meal_types=["dinner"],
+                      meal_types_guessed=False, ingredients=list(ingredients))
+    return c, PlannedMeal(day=day, meal="dinner", recipe_id=title, title=title,
+                          leftovers_from_day=leftovers)
+
+
+def test_three_dinners_in_a_row_of_one_protein_is_a_streak():
+    from app.modules.shop.meal_plan import protein_streaks, proteins
+
+    a, pa = _protein_meal("Chicken Tacos", ["chicken breast", "tortillas"], 1)
+    b, pb = _protein_meal("Beef Stew", ["chicken broth", "stew beef"], 2)
+    c, pc = _protein_meal("Chicken Curry", ["chicken thighs"], 3)
+    d, pd = _protein_meal("Steak Salad", ["flank steak"], 4)
+    assert proteins(b) == {"beef"} and proteins(d) == {"beef"}
+    by_id = {x.recipe_id: x for x in (a, b, c, d)}
+    assert protein_streaks([pa, pb, pc, pd], by_id) == []  # broth isn't chicken
+    # Leftovers count: they're eaten too.
+    left = pa.model_copy(update={"day": 2, "leftovers_from_day": 1})
+    assert protein_streaks([pa, left, pc, pd], by_id) == [("chicken", [1, 2, 3])]
+    assert protein_streaks([pa, pb, pd.model_copy(update={"day": 3})], by_id) == []
+    assert protein_streaks([pa, pb, pd.model_copy(update={"day": 3}),
+                            pd.model_copy(update={"day": 4, "leftovers_from_day": 3})],
+                           by_id) == [("beef", [2, 3, 4])]

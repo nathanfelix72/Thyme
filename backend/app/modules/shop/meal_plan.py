@@ -71,9 +71,16 @@ AVAILABLE = {p.id for p in PRIORITIES if p.available}
 # Title words -> meal types, checked in order; the first rule that hits wins.
 # Only a guess: the person corrects it with meal tags on the recipe page.
 _TITLE_RULES: list[tuple[tuple[str, ...], tuple[str, ...]]] = [
+    # Drinks, how-tos and things kept on hand: never a meal on their own.
+    (("lassi", "lemonade", "juice", "latte", "milkshake", "cocktail", "mocktail",
+      "hot chocolate", "hot cocoa"), ("snack",)),
+    (("how to", "pickle", "hard-boiled", "hard boiled", "soft-boiled", "soft boiled",
+      "toasted nut", "toast nut", "seasoning", "spice mix", "spice blend", "vinaigrette",
+      "marinade", "stock", "broth"), ("side",)),
     (("breakfast", "pancake", "waffle", "french toast", "oatmeal", "granola",
       "muffin", "cinnamon roll", "smoothie", "omelet", "omelette", "frittata",
       "quiche", "scone", "crepe", "hash brown"), ("breakfast",)),
+    (("toast",), ("breakfast", "lunch")),  # French toast is caught above
     (("shepherd", "pot pie"), ("dinner",)),
     (("cookie", "brownie", "cake", "cupcake", "pie", "treat", "pudding",
       "cobbler", "crisp", "fudge", "candy", "dessert", "ice cream"), ("dessert",)),
@@ -582,6 +589,48 @@ _PROTEINS = {
 }
 
 _Measure = tuple[float | None, str]  # (0-100 or None, the measure in words)
+
+# The same main protein this many dinners in a row is too much of it.
+PROTEIN_STREAK = 3
+STREAK_PENALTY = 20.0  # points off the optimizer's total, per streak
+_SAME_PROTEIN = {"steak": "beef", "ham": "pork", "bacon": "pork", "tilapia": "fish",
+                 "cod": "fish"}
+_NOT_PROTEIN = re.compile(r"\b(broth|stock|bouillon|base|flavou?r|seasoning)\b")
+
+
+def proteins(c: MealCandidate) -> set[str]:
+    """The recipe's main proteins (chicken, beef...), from its ingredients;
+    chicken broth and the like don't count."""
+    found = set()
+    for name in c.ingredients:
+        name = name.casefold()
+        if _NOT_PROTEIN.search(name):
+            continue
+        for w in set(re.findall(r"[a-z]+", name)) & _PROTEINS:
+            found.add(_SAME_PROTEIN.get(w, w))
+    return found
+
+
+def protein_streaks(plan: list[PlannedMeal],
+                    by_id: dict[str, MealCandidate]) -> list[tuple[str, list[int]]]:
+    """(protein, days) for every run of PROTEIN_STREAK or more dinners in a
+    row (leftovers count: they're eaten too) with the same main protein."""
+    eaten: dict[int, set[str]] = {}
+    for p in plan:
+        if p.meal == "dinner" and p.recipe_id in by_id:
+            eaten.setdefault(p.day, set()).update(proteins(by_id[p.recipe_id]))
+    out = []
+    for name in sorted(set().union(*eaten.values()) if eaten else set()):
+        days = sorted(d for d, found in eaten.items() if name in found)
+        run: list[int] = []
+        for d in days + [None]:
+            if d is not None and run and d == run[-1] + 1:
+                run.append(d)
+                continue
+            if len(run) >= PROTEIN_STREAK:
+                out.append((name, run))
+            run = [d] if d is not None else []
+    return out
 
 
 class _Scoring:
@@ -1113,7 +1162,9 @@ def optimize(
         return sorted(out, key=lambda p: order.get((p.day, p.meal), 0))
 
     def total(plan: list[PlannedMeal]) -> float:
-        found = score_plan(full(plan), short, priorities).total or 0.0
+        whole = full(plan)
+        found = score_plan(whole, short, priorities).total or 0.0
+        found -= STREAK_PENALTY * len(protein_streaks(whole, by_id))
         if prefer and plan:
             found += PREFER_BONUS * sum(p.recipe_id in prefer for p in plan) / len(plan)
         return found
