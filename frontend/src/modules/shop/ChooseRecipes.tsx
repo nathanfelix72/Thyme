@@ -952,12 +952,16 @@ function ShoppingList({ debate, start }: { debate: Debate; start: string }) {
     };
   }, [load]);
 
-  // Ingredient -> its state in its batch's order.
+  // Ingredient -> its state in its batch's order. The order shows each
+  // line as "quantity unit name", so match on how it ends.
   const inCart = new Map<string, "added" | "skipped" | "open">();
   for (const b of batches) {
     for (const item of runs[b.id]?.items ?? []) {
+      const line = item.ingredient.toLowerCase();
+      const g = b.items.find((x) => line.endsWith(x.name.toLowerCase()));
+      if (!g) continue;
       inCart.set(
-        item.ingredient.toLowerCase(),
+        g.name.toLowerCase(),
         item.status === "added"
           ? "added"
           : item.status === "skipped"
