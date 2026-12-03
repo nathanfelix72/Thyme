@@ -505,6 +505,25 @@ def schedule_cooking_event(
         event_key.encode("utf-8")
     ).hexdigest()
 
+    # This exact event already there (a retry, or a second "Add to calendar") is a success, not a conflict
+    # with itself.
+    try:
+        same = next((e for e in google_client.list_thyme_cooking_events(
+            settings.google_refresh_token, start=window.start, end=window.end, include_prep=True,
+        ) if e.get("event_id") == event_id), None)
+    except Exception:  # noqa: BLE001 - the checks below still run, and report their own errors
+        same = None
+    if same:
+        return CookingEventResponse(
+            success=True,
+            message=f"{meal_name} is already on your Google Calendar.",
+            event=ScheduledCookingEvent(
+                event_id=event_id, meal_name=meal_name, title=same.get("title") or f"Cook: {meal_name}",
+                start=window.start, end=window.end, duration_minutes=window.duration_minutes,
+                calendar_id="primary", html_link=None,
+            ),
+        )
+
     # Recheck live availability immediately before scheduling.
     buffer = timedelta(minutes=body.buffer_minutes)
 

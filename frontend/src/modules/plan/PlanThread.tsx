@@ -5,6 +5,7 @@ import { BusyDayChoices } from "../calendar/BusyDayChoices";
 import { isPostable, weekdayName } from "../calendar/busyDays";
 import { RecipeImage } from "../rag/RecipeImage";
 import { ShoppingCard } from "./ShoppingCard";
+import { failedLine } from "./addEvents.ts";
 import { budgetBadge, buildRows, nightChoices, planSubtitle, whyBullets } from "./planView.ts";
 import type { MealPlan, Row } from "./planView.ts";
 import type { usePlanFlow } from "./usePlanFlow";
@@ -137,6 +138,12 @@ function Result({ flow, plan }: { flow: Flow; plan: MealPlan }) {
         </details>
       ) : null}
       <Failure flow={flow} />
+      {!added && flow.failedEvents.length ? (
+        <div className="plan-guard" role="alert">
+          <p>{flow.failedEvents.length === 1 ? "This event wasn't" : `These ${flow.failedEvents.length} events weren't`} added to your calendar:</p>
+          <ul>{flow.failedEvents.map((f) => <li key={`${f.date}-${f.title}`}>{failedLine(f)}</li>)}</ul>
+        </div>
+      ) : null}
 
       {added ? (
         <div className="plan-done" role="status">
@@ -159,7 +166,7 @@ function Result({ flow, plan }: { flow: Flow; plan: MealPlan }) {
                 <button type="button" className="plan-btn plan-btn--quiet" disabled={flow.planning} onClick={() => void flow.cheaper()}>Make it cheaper</button>
               ) : null}
               <button type="button" className="plan-btn" disabled={flow.planning || flow.adding || nothing} onClick={() => void flow.addToCalendar(flow.locked)}>
-                {flow.adding ? "Adding…" : flow.locked ? "Try the rest again" : "Add to calendar"}
+                {flow.adding ? "Adding…" : flow.locked ? "Try again" : "Add to calendar"}
               </button>
             </>
           )}

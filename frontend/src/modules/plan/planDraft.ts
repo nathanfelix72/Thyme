@@ -1,5 +1,6 @@
 // The draft plan and its conversation, kept in this browser (per account, per week) until it's added to the
 // calendar or "Start over" is clicked, so leaving the Plan page doesn't lose it. Free of React for `npm test`.
+import type { FailedEvent } from "./addEvents.ts";
 import type { ChatTurn, MealPlan, PlanSettings } from "./planView.ts";
 
 export type Run = {
@@ -23,6 +24,8 @@ export type Draft = {
   posted: string[];
   /** Adding to the calendar has been attempted: the plan can't be edited any more. */
   locked: boolean;
+  /** Events the last attempt couldn't create. */
+  failed?: FailedEvent[];
 };
 
 export type DraftStore = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;

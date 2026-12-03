@@ -541,6 +541,14 @@ def create_cooking_event(
                 "Check your permissions or reconnect Google Calendar."
             )
 
+        # The id is made from the meal and its time, and Google keeps the id of a deleted event: bring that
+        # one back, or the same meal could never be added again.
+        if response.status_code == 409:
+            url = f"{_events_url('primary')}/{event_id}"
+            headers = {"Authorization": f"Bearer {access_token}"}
+            existing = client.get(url, headers=headers)
+            if existing.status_code < 400 and existing.json().get("status") == "cancelled":
+                response = client.put(url, headers=headers, json={**event, "status": "confirmed"})
         # Prevent silently creating duplicate events.
         if response.status_code == 409:
             raise FileExistsError(

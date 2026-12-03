@@ -6,7 +6,8 @@ import { apiFetch } from "../../lib/api";
 import { overBudgetNotice } from "../budget/budgetView";
 import { localDate } from "../budget/timeSaved";
 import type { TimeSavedStat } from "../budget/timeSaved";
-import { eventKey, eventRequest, eventsFor, isPlanned, isPostable, leftoverActions } from "../calendar/busyDays";
+import { eventRequest, eventsFor, isPlanned, isPostable, leftoverActions } from "../calendar/busyDays";
+import { addEvents, noEventLine } from "./addEvents.ts";
 import { getWeek, listRecipes, sendChat, warmUp } from "./planApi";
 import type { PlanRecipe } from "./planApi";
 import { draftKey, draftWeeks, parseDraft, writeDraft } from "./planDraft.ts";
@@ -87,6 +88,7 @@ export function usePlanFlow(weekStart: Date, showWeek: (start: Date) => void) {
   const added = finished?.added ?? null;
   const planning = activity === "planning";
   const adding = activity === "adding";
+  const failedEvents = adding ? [] : shown?.failed ?? [];
 
   // The week strip: each evening's free time and the saved defaults.
   useEffect(() => {
@@ -258,7 +260,7 @@ export function usePlanFlow(weekStart: Date, showWeek: (start: Date) => void) {
     }
   }
 
-  /** Put the plan on the calendar. Over budget, ask first. A failed night can be retried without repeating events. */
+  /** Put the plan on the calendar. Over budget, ask first. What fails is named and can be tried again. */
   async function addToCalendar(skipGuard = false) {
     const held = readDraft(key);
     const current = held?.run.plan;
@@ -270,45 +272,36 @@ export function usePlanFlow(weekStart: Date, showWeek: (start: Date) => void) {
     setOverGuard(false);
     setFailure(null);
     setWorking(key, "adding");
-    const nights = new Set(held.scheduled);
-    const posted = new Set(held.posted);
-    const keep = () => saveDraft(key, { ...held, locked: true, scheduled: [...nights], posted: [...posted] });
-    keep();
-    let problem: string | null = null;
+    let latest: Draft = { ...held, locked: true, failed: [] };
+    const keep = (changes: Partial<Draft>) => saveDraft(key, (latest = { ...latest, ...changes }));
+    keep({});
     const pending = current.meals.filter(isPostable);
     try {
-      for (const meal of pending) {
-        if (nights.has(meal.date)) continue;
-        try {
-          for (const event of eventsFor(meal)) {
-            const id = eventKey(event);
-            if (posted.has(id)) continue;
-            const res = await apiFetch(`/api/calendar/cooking-events?timezone_name=${encodeURIComponent(current.timezone)}`, {
-              method: "POST",
-              body: JSON.stringify(eventRequest(event, {
-                description: meal.source_url ? `Recipe: ${meal.source_url}` : `Prepare ${event.meal_name}.`,
-                buffer_minutes: current.buffer_minutes,
-              })),
-            });
-            const data = await res.json().catch(() => null);
-            if (!res.ok || !data?.success) throw new Error(typeof data?.detail === "string" ? data.detail : "Could not confirm scheduling. Check your calendar before retrying.");
-            posted.add(id);
-            keep();
-          }
-          nights.add(meal.date);
-          keep();
-        } catch (err) {
-          problem = err instanceof Error ? err.message : "Could not add everything to your calendar.";
-        }
-      }
-      if (problem) {
-        setFailure(`${nights.size} of ${pending.length} nights were added. ${problem}`);
+      const result = await addEvents(
+        pending,
+        held.posted,
+        async (event, meal) => {
+          const res = await apiFetch(`/api/calendar/cooking-events?timezone_name=${encodeURIComponent(current.timezone)}`, {
+            method: "POST",
+            body: JSON.stringify(eventRequest(event, {
+              description: meal.source_url ? `Recipe: ${meal.source_url}` : `Prepare ${event.meal_name}.`,
+              buffer_minutes: current.buffer_minutes,
+            })),
+          });
+          const data = await res.json().catch(() => null);
+          if (res.ok && data?.success) return null;
+          return typeof data?.detail === "string" ? data.detail : "Could not confirm it. Check your calendar before retrying.";
+        },
+        ({ nights, posted }) => keep({ scheduled: nights, posted }),
+      );
+      if (result.failed.length) {
+        keep({ scheduled: result.nights, posted: result.posted, failed: result.failed });
         return;
       }
       const stat = await logSession(current, held.planId, held.run.startedAt);
       await settleLeftovers(current, held.planId);
-      const final: Draft = { ...held, locked: true, scheduled: [...nights], posted: [...posted] };
-      setDone({ week: start, draft: final, added: { line: addedLine(nights.size, firstReminder(pending.flatMap(eventsFor))), stat } });
+      const line = [addedLine(result.nights.length, firstReminder(pending.flatMap(eventsFor))), noEventLine(current.meals)].filter(Boolean).join(" ");
+      setDone({ week: start, draft: { ...latest, scheduled: result.nights, posted: result.posted }, added: { line, stat } });
       saveDraft(key, null);
     } finally {
       setWorking(key, null);
@@ -324,7 +317,7 @@ export function usePlanFlow(weekStart: Date, showWeek: (start: Date) => void) {
     prompt, setPrompt, custom, setCustom,
     cells: shownCells, setCells, servings: shownServings, setServings, budget: shownBudget, setBudget,
     maxMinutes, setMaxMinutes, leftovers, setLeftovers, aims: shownAims, setAims, unpicked,
-    run, failure, planning, adding, added, locked, scheduled, overGuard, setOverGuard, planned,
+    run, failure, planning, adding, added, locked, scheduled, failedEvents, overGuard, setOverGuard, planned,
     plan, revise, swap, cheaper, startOver, addToCalendar,
   };
 }

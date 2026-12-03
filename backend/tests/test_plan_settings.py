@@ -235,3 +235,69 @@ def test_warm_up_runs_once_and_never_while_a_plan_is_being_made(monkeypatch):
 def test_the_local_model_stays_loaded_and_its_answers_are_capped(client):
     model = agent.get_agent_model(USER)
     assert model.keep_alive == agent.KEEP_ALIVE and model.num_predict == agent.MAX_ANSWER_TOKENS
+
+
+# ---- Add to calendar ------------------------------------------------------------------------------------------
+
+def test_adding_an_event_thats_already_there_succeeds(client, cal, monkeypatch):
+    from datetime import datetime
+
+    from app.modules.calendar import google_client
+
+    stored = []
+
+    def create(token, **kw):
+        stored.append({"event_id": kw["event_id"], "meal_name": kw["meal_name"], "title": f"Cook: {kw['meal_name']}",
+                       "start": kw["start"].isoformat(), "end": kw["end"].isoformat()})
+        cal.busy[MON] = [("17:00", "18:00")]  # the event itself now makes that hour busy
+        return {"id": kw["event_id"]}
+
+    monkeypatch.setattr(google_client, "create_cooking_event", create)
+    monkeypatch.setattr(google_client, "list_thyme_cooking_events", lambda *a, **k: stored)
+    monkeypatch.setattr("app.modules.calendar.router._require_google_configured", lambda: None)
+    body = {"meal_name": "Tacos", "start": f"{MON}T17:00:00-07:00", "end": f"{MON}T18:00:00-07:00", "confirmed": True}
+    for _ in range(2):
+        res = client.post(f"/api/calendar/cooking-events?timezone_name={TZ}", json=body)
+        assert res.status_code == 201, res.text
+    assert len(stored) == 1
+
+
+def test_a_deleted_events_id_is_brought_back(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    from app.modules.calendar import google_client
+
+    calls = []
+
+    class Resp:
+        def __init__(self, status, body):
+            self.status_code, self.body = status, body
+
+        def json(self):
+            return self.body
+
+    class Client:
+        def __init__(self, **kw):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def post(self, url, **kw):
+            return Resp(409, {})
+
+        def get(self, url, **kw):
+            return Resp(200, {"status": "cancelled"})
+
+        def put(self, url, headers, json):
+            calls.append((url, json["status"]))
+            return Resp(200, {"id": json["id"]})
+
+    monkeypatch.setattr(google_client, "refresh_access_token", lambda token: "access")
+    monkeypatch.setattr(google_client.httpx, "Client", Client)
+    start = datetime.now(timezone.utc) + timedelta(days=1)
+    made = google_client.create_cooking_event("rt", meal_name="Tacos", start=start, end=start + timedelta(hours=1), event_id="abc123")
+    assert made == {"id": "abc123"} and calls[0][0].endswith("/abc123") and calls[0][1] == "confirmed"

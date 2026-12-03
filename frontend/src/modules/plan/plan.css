@@ -143,6 +143,7 @@
 .plan-card__actions { display: flex; justify-content: flex-end; gap: .6rem; flex-wrap: wrap; }
 .plan-guard { display: grid; gap: .5rem; width: 100%; padding: .75rem .9rem; border-radius: 12px; border: 1px solid color-mix(in srgb, #c0562f 55%, transparent); background: color-mix(in srgb, #c0562f 14%, transparent); }
 .plan-guard p { margin: 0; font-weight: 700; }
+.plan-guard ul { margin: 0; padding-left: 1.2rem; display: grid; gap: .25rem; font-size: .88rem; }
 .plan-guard div { display: flex; gap: .6rem; flex-wrap: wrap; }
 .plan-change { display: grid; gap: .3rem; }
 .plan-change label { font-weight: 700; font-size: .88rem; }
