@@ -1729,3 +1729,152 @@
 .choose-buy__have p {
   margin: 0.4rem 0 0;
 }
+
+/* Change something: a small chat. */
+.choose-chat {
+  margin-top: 1.5rem;
+  padding: 1rem 1.15rem;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+}
+
+.choose-chat__head h3 {
+  margin: 0;
+}
+
+.choose-chat__head p {
+  margin: 0.2rem 0 0;
+}
+
+.choose-chat__turns {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0.9rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.choose-chat__turn {
+  max-width: 85%;
+  padding: 0.55rem 0.8rem;
+  border-radius: 14px;
+  font-size: 0.92rem;
+}
+
+.choose-chat__turn p {
+  margin: 0.15rem 0 0;
+}
+
+.choose-chat__person {
+  justify-self: end;
+  background: var(--panel-soft);
+  border: 1px solid var(--line);
+  border-bottom-right-radius: 4px;
+}
+
+.choose-chat__planner {
+  justify-self: start;
+  border: 1px solid var(--leaf);
+  border-bottom-left-radius: 4px;
+}
+
+.choose-chat__who {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.choose-chat__form {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.6rem;
+  margin-top: 0.9rem;
+}
+
+.choose-chat__form textarea {
+  flex: 1;
+  min-height: 2.75rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--input-bg);
+  color: var(--ink);
+  font: inherit;
+  resize: vertical;
+}
+
+/* The shopping list's orders, 40 items each. */
+.choose-orders {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.9rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.choose-orders li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.choose-orders li.is-next {
+  border-color: var(--leaf);
+}
+
+.choose-orders li.is-done {
+  background: var(--panel-soft);
+}
+
+.choose-orders li > div {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.choose-orders span {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.choose-buy__num {
+  width: 2.5rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.choose-buy__batch th {
+  padding-top: 1rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--leaf-deep);
+}
+
+.choose-buy__table tr.is-added th,
+.choose-buy__table tr.is-added td {
+  color: var(--muted);
+}
+
+.choose-buy__cart {
+  margin-left: 0.4rem;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  border: 1px solid var(--leaf);
+  color: var(--leaf-deep);
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: none;
+}
+
+.choose-buy__cart.is-skipped {
+  border-color: var(--line);
+  color: var(--muted);
+}

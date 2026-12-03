@@ -1,8 +1,9 @@
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { useAuth } from "../../auth/AuthContext";
 import { apiFetch } from "../../lib/api";
 import type { Recipe } from "../rag/types";
 import { OrderDialog } from "./OrderDialog";
+import { rememberedRun, shopRequest, type Run } from "./orderApi";
 import { money } from "./saleItem";
 
 type Meal = "breakfast" | "lunch" | "dinner";
@@ -892,37 +893,128 @@ function RecipePicker({
   );
 }
 
-/** The plan's shopping list, with a way to order it. */
+/** Most items one order can take (the order window's limit). */
+const ORDER_SIZE = 40;
+
+/** A short, stable hash, so a changed list starts a new order. */
+function listKey(names: string[]): string {
+  let h = 0;
+  for (const ch of names.join("|")) h = (h * 31 + ch.charCodeAt(0)) | 0;
+  return (h >>> 0).toString(36);
+}
+
+type Batch = {
+  n: number;
+  from: number; // 1-based, for "items 1–40"
+  items: Grocery[];
+  id: string; // the order flow's key for this batch
+};
+
+/** The plan's shopping list, ordered up to 40 items at a time. */
 function ShoppingList({ debate, start }: { debate: Debate; start: string }) {
-  const [ordering, setOrdering] = useState(false);
   const toBuy = debate.groceries.filter((g) => g.buy);
   const covered = debate.groceries.filter((g) => !g.buy);
-  // The order flow takes a recipe: the list as one.
-  const list: Recipe = {
-    recipe_id: `plan-${debate.debate_id}`,
-    title: `Meal plan, week of ${dayLabel(1, start)}`,
-    source: "upload",
-    raw_text: debate.plan.map((p) => `${p.meal}: ${p.title}`).join("\n"),
-    ingredient_keywords: toBuy.map((g) => g.name),
-    ingredients: toBuy.map((g) => ({
-      name: g.name,
-      quantity: g.buy,
-      unit: null,
-      ingredient_id: null,
-      category: null,
-    })),
-    ingredient_ids: [],
-    allergens: [],
-    needs_check: [],
-    steps: [],
-    difficulty: null,
-    total_time_minutes: null,
-    servings: null,
-    cuisine: null,
-    tags: [],
-    source_url: null,
-    source_doc: null,
-  };
+  const batches: Batch[] = [];
+  for (let i = 0; i < toBuy.length; i += ORDER_SIZE) {
+    const items = toBuy.slice(i, i + ORDER_SIZE);
+    batches.push({
+      n: batches.length + 1,
+      from: i + 1,
+      items,
+      id: `plan-${debate.debate_id}-${batches.length + 1}-${listKey(items.map((g) => g.name))}`,
+    });
+  }
+  const [open, setOpen] = useState<Batch | null>(null);
+  // Each batch's order, when one was started: what's in the cart.
+  const [runs, setRuns] = useState<Record<string, Run | null>>({});
+  const batchIds = batches.map((b) => b.id).join(",");
+
+  const load = useCallback(async () => {
+    const ids = batchIds.split(",").filter(Boolean);
+    const found = await Promise.all(
+      ids.map(async (id) => {
+        const runId = rememberedRun(id);
+        return runId
+          ? await shopRequest<Run>(`/api/shop/runs/${runId}`).catch(() => null)
+          : null;
+      }),
+    );
+    return Object.fromEntries(ids.map((id, i) => [id, found[i]]));
+  }, [batchIds]);
+
+  useEffect(() => {
+    let live = true;
+    void load().then((found) => {
+      if (live) setRuns(found);
+    });
+    return () => {
+      live = false;
+    };
+  }, [load]);
+
+  // Ingredient -> its state in its batch's order.
+  const inCart = new Map<string, "added" | "skipped" | "open">();
+  for (const b of batches) {
+    for (const item of runs[b.id]?.items ?? []) {
+      inCart.set(
+        item.ingredient.toLowerCase(),
+        item.status === "added"
+          ? "added"
+          : item.status === "skipped"
+            ? "skipped"
+            : "open",
+      );
+    }
+  }
+
+  function batchState(b: Batch): { label: string; done: boolean; started: boolean } {
+    const run = runs[b.id];
+    if (!run) return { label: "Not ordered yet", done: false, started: false };
+    const added = run.items.filter((i) => i.status === "added").length;
+    const settled = run.items.filter(
+      (i) => i.status === "added" || i.status === "skipped",
+    ).length;
+    if (run.items.length && settled === run.items.length) {
+      return { label: `Done: ${added} added to your cart`, done: true, started: true };
+    }
+    return {
+      label: `${added} of ${run.items.length} added so far`,
+      done: false,
+      started: true,
+    };
+  }
+
+  // The order flow takes a recipe: each batch as one.
+  function asRecipe(b: Batch): Recipe {
+    const part = batches.length > 1 ? ` (${b.n} of ${batches.length})` : "";
+    return {
+      recipe_id: b.id,
+      title: `Meal plan, week of ${dayLabel(1, start)}${part}`,
+      source: "upload",
+      raw_text: debate.plan.map((p) => `${p.meal}: ${p.title}`).join("\n"),
+      ingredient_keywords: b.items.map((g) => g.name),
+      ingredients: b.items.map((g) => ({
+        name: g.name,
+        quantity: g.buy,
+        unit: null,
+        ingredient_id: null,
+        category: null,
+      })),
+      ingredient_ids: [],
+      allergens: [],
+      needs_check: [],
+      steps: [],
+      difficulty: null,
+      total_time_minutes: null,
+      servings: null,
+      cuisine: null,
+      tags: [],
+      source_url: null,
+      source_doc: null,
+    };
+  }
+
+  const next = batches.find((b) => !batchState(b).done);
   return (
     <section className="choose-buy">
       <div className="choose-buy__head">
@@ -933,61 +1025,113 @@ function ShoppingList({ debate, start }: { debate: Debate; start: string }) {
             sizes are typical, not your store's.
           </p>
         </div>
-        {toBuy.length ? (
-          <button
-            type="button"
-            className="choose-btn"
-            onClick={() => setOrdering(true)}
-          >
-            Shop this list
-          </button>
-        ) : null}
       </div>
+
+      {batches.length ? (
+        <ol className="choose-orders">
+          {batches.map((b) => {
+            const state = batchState(b);
+            const to = b.from + b.items.length - 1;
+            return (
+              <li
+                key={b.id}
+                className={state.done ? "is-done" : b === next ? "is-next" : ""}
+              >
+                <div>
+                  <strong>
+                    {batches.length > 1
+                      ? `Order ${b.n}: items ${b.from}–${to}`
+                      : `All ${b.items.length} items`}
+                  </strong>
+                  <span>{state.label}</span>
+                </div>
+                <button
+                  type="button"
+                  className={
+                    b === next ? "choose-btn" : "choose-btn choose-btn--quiet"
+                  }
+                  onClick={() => setOpen(b)}
+                >
+                  {state.done ? "Review" : state.started ? "Continue" : "Shop these"}
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      ) : null}
+      {batches.length > 1 ? (
+        <p className="choose-hint">
+          Kroger orders take {ORDER_SIZE} items at a time, so the list is
+          split. Each order remembers what's already in your cart.
+        </p>
+      ) : null}
+
       {toBuy.length ? (
         <table className="choose-buy__table">
           <thead>
             <tr>
+              <th scope="col" className="choose-buy__num">#</th>
               <th scope="col">Item</th>
               <th scope="col">Buy</th>
               <th scope="col">For</th>
             </tr>
           </thead>
-          <tbody>
-            {toBuy.map((g) => (
-              <tr key={g.name}>
-                <th scope="row">
-                  {g.name}
-                  {g.on_sale ? (
-                    <span className="choose-chip--sale" title={g.on_sale}>
-                      on sale
-                    </span>
-                  ) : null}
-                </th>
-                <td>
-                  {g.buy}
-                  {g.have ? <small>you have {g.have}</small> : null}
-                  {g.left ? <small>{g.left} left over</small> : null}
-                </td>
-                <td className="choose-buy__for">{g.recipes.join(", ")}</td>
-              </tr>
-            ))}
-          </tbody>
+          {batches.map((b) => (
+            <tbody key={b.id}>
+              {batches.length > 1 ? (
+                <tr className="choose-buy__batch">
+                  <th colSpan={4} scope="rowgroup">
+                    Order {b.n}
+                  </th>
+                </tr>
+              ) : null}
+              {b.items.map((g, i) => {
+                const cart = inCart.get(g.name.toLowerCase());
+                return (
+                  <tr key={g.name} className={cart === "added" ? "is-added" : ""}>
+                    <td className="choose-buy__num">{b.from + i}</td>
+                    <th scope="row">
+                      {g.name}
+                      {g.on_sale ? (
+                        <span className="choose-chip--sale" title={g.on_sale}>
+                          on sale
+                        </span>
+                      ) : null}
+                      {cart === "added" ? (
+                        <span className="choose-buy__cart">in cart</span>
+                      ) : cart === "skipped" ? (
+                        <span className="choose-buy__cart is-skipped">skipped</span>
+                      ) : null}
+                    </th>
+                    <td>
+                      {g.buy}
+                      {g.have ? <small>you have {g.have}</small> : null}
+                      {g.left ? <small>{g.left} left over</small> : null}
+                    </td>
+                    <td className="choose-buy__for">{g.recipes.join(", ")}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          ))}
         </table>
       ) : null}
       {covered.length ? (
         <details className="choose-buy__have">
-          <summary>
-            Already in your pantry ({covered.length})
-          </summary>
+          <summary>Already in your pantry ({covered.length})</summary>
           <p>{covered.map((g) => g.name).join(", ")}</p>
         </details>
       ) : null}
-      {ordering ? (
+      {open ? (
         <OrderDialog
-          recipe={list}
-          ingredients={list.ingredients}
+          key={open.id}
+          recipe={asRecipe(open)}
+          ingredients={asRecipe(open).ingredients}
           servings={null}
-          onClose={() => setOrdering(false)}
+          onClose={() => {
+            setOpen(null);
+            void load().then(setRuns);
+          }}
         />
       ) : null}
     </section>
@@ -1133,23 +1277,28 @@ function DebateView({
         </ul>
       ) : null}
 
-      {debate.groceries.length ? (
-        <ShoppingList debate={debate} start={start} />
-      ) : null}
-
       <section className="choose-chat">
-        <h3>Change something</h3>
+        <div className="choose-chat__head">
+          <h3>Change something</h3>
+          <p className="choose-hint">
+            Tell the planner in your own words. It replans and explains what
+            changed.
+          </p>
+        </div>
         {debate.chat.length ? (
           <ol className="choose-chat__turns">
             {debate.chat.map((turn, n) => (
-              <li key={n} className={`choose-chat__${turn.role}`}>
-                <strong>{turn.role === "person" ? "You" : "Planner"}:</strong>{" "}
-                {turn.text}
+              <li key={n} className={`choose-chat__turn choose-chat__${turn.role}`}>
+                <span className="choose-chat__who">
+                  {turn.role === "person" ? "You" : "AI planner"}
+                </span>
+                <p>{turn.text}</p>
               </li>
             ))}
           </ol>
         ) : null}
         <form
+          className="choose-chat__form"
           onSubmit={(e) => {
             e.preventDefault();
             const text = message.trim();
@@ -1162,22 +1311,30 @@ function DebateView({
               .finally(() => setSending(false));
           }}
         >
-          <label className="choose-field">
-            <span>Tell the planner what to change</span>
-            <textarea
-              value={message}
-              maxLength={500}
-              rows={2}
-              placeholder="Swap Thursday for something with chicken"
-              onChange={(e) => setMessage(e.target.value)}
-            />
+          <label className="visually-hidden" htmlFor="choose-chat-message">
+            Tell the planner what to change
           </label>
+          <textarea
+            id="choose-chat-message"
+            value={message}
+            maxLength={500}
+            rows={2}
+            placeholder="Swap Thursday for something with chicken"
+            onChange={(e) => setMessage(e.target.value)}
+            onKeyDown={(e) => {
+              // Enter sends; Shift+Enter starts a new line.
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }
+            }}
+          />
           <button
             type="submit"
-            className="choose-btn choose-btn--quiet"
+            className="choose-btn"
             disabled={sending || !message.trim()}
           >
-            {sending ? "Sending…" : "Ask the planner"}
+            {sending ? "Sending…" : "Send"}
           </button>
         </form>
       </section>
@@ -1198,6 +1355,10 @@ function DebateView({
           ))}
         </ol>
       </details>
+      {debate.groceries.length ? (
+        <ShoppingList debate={debate} start={start} />
+      ) : null}
+
       {debate.cost ? (
         <p className="choose-cost">
           This plan cost about {(debate.cost * 100).toFixed(1)}¢ in AI.
