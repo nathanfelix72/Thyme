@@ -67,6 +67,8 @@ def update_settings(
         current.shopping_preference = body.shopping_preference
     if body.default_servings is not None:
         current.default_servings = body.default_servings
+    if body.dinner_time is not None:
+        current.dinner_time = body.dinner_time
     if body.inactive_calendar_ids is not None:
         current.inactive_calendar_ids = [
             item.strip()

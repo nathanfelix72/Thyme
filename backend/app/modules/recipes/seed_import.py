@@ -22,14 +22,18 @@ from typing import Any, Callable
 
 from app.modules.ingredients.service import add_substitute_ids
 from app.modules.recipes.allergen_rules import find_allergens
+from app.modules.recipes import catalog_instructions, prep_style
+from app.modules.recipes import servings as servings_mod
+from app.modules.recipes.ids import shared_recipe_id
 from app.modules.recipes.ingredients import (
     load_ingredient_table,
     normalize_quantity,
     resolve_ingredient_id,
 )
 from app.modules.recipes.normalize import _resolve_ingredient_lines
-from app.modules.recipes.schemas import Ingredient, IngredientAlternative, Recipe
+from app.modules.recipes.schemas import Ingredient, IngredientAlternative, Recipe, clean_image_url
 from app.modules.recipes.service import _index_many
+from app.modules.recipes.structured import parse_servings
 from app.modules.recipes.store import RecipeStore, get_recipe_store
 
 CSV_PATH = Path(__file__).resolve().parent / "data" / "recipes_cleaned.csv"
@@ -81,6 +85,19 @@ def seed_meal_types_by_title() -> dict[str, list[str]]:
 
 ProgressFn = Callable[[dict[str, Any]], None] | None
 
+# Bump this whenever the catalog's SHAPE changes (new tags, images, fields). On startup the
+# shared library reseeds itself if what is stored is older (see shared_library.ensure_shared_catalog).
+# Ids are deterministic, so ratings, marks and "Make it my own" links survive a reseed.
+#   1 = original catalog (recipes stored before this field existed count as 0)
+#   2 = meal_type/category become tags; image_url is read from the CSV
+#   3 = instructions are merged in from the local catalog_instructions.json when it exists
+#       (see catalog_instructions.py), so every library reseeds once to pick them up
+#   4 = source_name is stored on each recipe (attribution in the drawer)
+#   5 = prep_styles / hands_on_minutes are derived for busy-day planning (see prep_style.py)
+#   6 = missing servings are filled from each page's recipeYield (local catalog_instructions.json)
+#   7 = yield_text keeps the yield's wording, so "24 cookies" isn't mistaken for 24 people (servings.py)
+CATALOG_VERSION = 7
+
 
 def _split_lines(raw: str) -> list[str]:
     return [p.strip() for p in (raw or "").split(";") if p.strip()]
@@ -90,6 +107,19 @@ def _parse_int(text: str | None) -> int | None:
     text = (text or "").strip()
     match = re.search(r"\d+", text)
     return int(match.group()) if match else None
+
+
+def _catalog_tags(row: dict[str, str]) -> list[str]:
+    """CSV tags, plus the catalog's meal_type and category values, lowercased and de-duplicated
+    ("Appetizer; Main Course" -> "appetizer", "main course"). The UI uses these first to pick a
+    placeholder picture."""
+    tags: list[str] = []
+    for column in ("tags", "meal_type", "category"):
+        for part in (row.get(column) or "").split(";"):
+            tag = re.sub(r"\s+", " ", part).strip().lower()
+            if tag and tag not in tags:
+                tags.append(tag)
+    return tags
 
 
 def _build_raw_text(title: str, description: str, lines: list[str], instructions: str) -> str:
@@ -184,9 +214,20 @@ def import_seed_catalog(
     store: RecipeStore | None = None,
     on_progress: ProgressFn = None,
     replace_existing: bool = False,
+    shared: bool = False,
 ) -> list[Recipe]:
+    """Import the starter catalog into user_id's library.
+
+    shared=True stores it once under the reserved shared owner with deterministic
+    "thyme-<catalog id>" recipe ids (idempotent; ratings survive a reseed).
+    """
     store = store or get_recipe_store()
     rows = list(csv.DictReader(CSV_PATH.read_text(encoding="utf-8").splitlines()))
+    # Instructions scraped from each recipe's own page live in a LOCAL, gitignored file (never in the
+    # CSV). Only the shared library uses them; recipes without an entry stay exactly as they are.
+    scraped_steps = catalog_instructions.load_steps() if shared else {}
+    # The same local file may carry each page's recipeYield. It only fills in servings the CSV doesn't have.
+    scraped_yields = catalog_instructions.load_yields() if shared else {}
 
     stamp = datetime.now(timezone.utc).isoformat()
     recipes: list[Recipe] = []
@@ -200,17 +241,36 @@ def import_seed_catalog(
         )
         title = (row.get("name") or "").strip() or "Untitled recipe"
         instructions = (row.get("instructions") or "").strip()
-        tags = [t.strip() for t in (row.get("tags") or "").split(";") if t.strip()]
-        tags += [t for t in seed_meal_tags(row.get("meal_type")) if t not in tags]
+        merged_steps = None if instructions else scraped_steps.get((row.get("recipe_id") or "").strip())
+        if merged_steps:
+            instructions = catalog_instructions.render_steps(merged_steps)
+        tags = _catalog_tags(row)
+        tags += [t for t in seed_meal_tags(row.get("meal_type")) if t not in tags]  # the meal tags Choose recipes reads
+        # Servings: the CSV's own column; else its yield column ("24; 24 squares"); else the page's recipeYield.
+        # When it comes from a yield, keep the wording: "24 cookies" is not 24 people (see servings.py).
+        scraped_yield = scraped_yields.get((row.get("recipe_id") or "").strip())
+        if _parse_int(row.get("servings")):
+            servings, yield_text = _parse_int(row.get("servings")), None
+        elif _parse_int(row.get("yield")):
+            servings, yield_text = _parse_int(row.get("yield")), servings_mod.csv_yield_text(row.get("yield"))
+        else:
+            servings = parse_servings(scraped_yield)
+            yield_text = str(scraped_yield).strip()[: servings_mod.MAX_YIELD_CHARS] if servings and scraped_yield else None
+        prep = prep_style.derive(
+            title=title, tags=tags, text=instructions,
+            prep_minutes=_parse_int(row.get("prep_time")), cook_minutes=_parse_int(row.get("cook_time")),
+            total_minutes=_parse_int(row.get("total_time")),
+        )
 
         recipe = Recipe(
             user_id=user_id,
-            recipe_id=str(uuid.uuid4()),
+            recipe_id=shared_recipe_id(row["recipe_id"]) if shared else str(uuid.uuid4()),
             source="upload",
             title=title,
             raw_text=_build_raw_text(title, (row.get("description") or "").strip(), lines, instructions),
             total_time_minutes=_parse_int(row.get("total_time")),
-            servings=_parse_int(row.get("servings")) or _parse_int(row.get("yield")),
+            servings=servings,
+            yield_text=yield_text,
             cuisine=(row.get("cuisine") or "").strip() or None,
             tags=tags,
             ingredient_keywords=[ing.name.lower() for ing in ingredients[:12]],
@@ -218,9 +278,14 @@ def import_seed_catalog(
             ingredient_ids=ingredient_ids,
             allergens=allergens,
             needs_check=needs_check,
-            steps=[instructions] if instructions else [],
+            steps=merged_steps or ([instructions] if instructions else []),
             source_doc="recipes_cleaned.csv",
             source_url=(row.get("source_url") or "").strip() or None,
+            source_name=(row.get("source_name") or "").strip() or None,
+            image_url=clean_image_url(row.get("image_url")),
+            prep_styles=prep.prep_styles,
+            hands_on_minutes=prep.hands_on_minutes,
+            catalog_version=CATALOG_VERSION if shared else None,
             created_at=stamp,
             updated_at=stamp,
         )

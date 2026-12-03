@@ -200,3 +200,17 @@ def set_user_admin(
         created_at=created.isoformat() if created else None,
         is_admin=body.is_admin,
     )
+
+
+class ReseedSharedResponse(BaseModel):
+    recipes: int
+
+
+@router.post("/reseed-shared", response_model=ReseedSharedResponse)
+async def reseed_shared_library(_admin: AuthUser = Depends(require_admin)) -> ReseedSharedResponse:
+    """Re-import the bundled starter catalog into the shared Thyme library."""
+    from fastapi.concurrency import run_in_threadpool
+
+    from app.modules.recipes.shared_library import reseed_shared_catalog
+
+    return ReseedSharedResponse(recipes=await run_in_threadpool(reseed_shared_catalog))

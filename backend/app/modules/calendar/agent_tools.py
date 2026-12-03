@@ -273,3 +273,34 @@ def get_recipe_details(
         "raw_text": recipe.raw_text,
         "source_url": recipe.source_url,
     }
+
+
+# ==================================================
+# TOOLS 4 & 5: BUDGET (logic lives in budget/planning.py)
+# ==================================================
+
+def estimate_plan_cost(user_id: str, meals: list[dict], cap: float | None = None) -> dict:
+    """Estimated grocery cost of a plan's meals (pantry excluded, shared ingredients
+    priced once), or an "unavailable" summary when prices can't be looked up."""
+    from app.modules.budget import planning
+
+    return planning.estimate_plan_cost(user_id, meals, cap=cap)
+
+
+def find_cheaper_swap(user_id: str, plan: dict, day: str, timezone_name: str, limit: int = 5) -> list[dict]:
+    """Cheaper replacements for one day of a draft plan: recipes that fit that day's time
+    and the plan's filters, cheapest-to-add first. Empty when prices are unavailable."""
+    from datetime import date as _date
+
+    from app.modules.budget import planning
+
+    session, _reason = planning.open_session(user_id)
+    if session is None:
+        return []
+    found = [
+        i for i, m in enumerate(plan.get("meals", []))
+        if _date.fromisoformat(m["date"]).strftime("%A").casefold() == day.casefold()
+    ]
+    if len(found) != 1:
+        raise ValueError("Choose a weekday that occurs exactly once in the draft.")
+    return planning.cheaper_alternatives(user_id, plan, found[0], limit, timezone_name, session=session)

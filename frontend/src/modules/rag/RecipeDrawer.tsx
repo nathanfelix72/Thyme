@@ -1,3 +1,5 @@
+import { RecipeMarksPanel } from "./RecipeMarks";
+import { RecipeHero } from "./RecipePhoto";
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../../lib/api";
 import { OrderDialog } from "../shop/OrderDialog";
@@ -9,6 +11,16 @@ import {
 } from "./helpers";
 import { RecipeIngredientSelect } from "./RecipeIngredientSelect";
 import { useIngredientOptions } from "./IngredientTypeahead";
+import { LibrarySourceNote } from "./LibrarySourceNote";
+import { PrepStylesEditor } from "./PrepStylesEditor";
+import { RecipeComments } from "../comments/RecipeComments";
+import { hasComments } from "../comments/commentRules";
+import type { PrepDraft } from "./PrepStylesEditor";
+import { draftFromPlanning, planningPayload } from "./prepStyles";
+import { scaleFactor, scaleIngredient } from "./scaling";
+import { ServingsScaler } from "./ServingsScaler";
+import { useHousehold } from "./useHousehold";
+import { RecipeCostLine } from "../budget/RecipeCostLine";
 import type { Recipe, RecipeIngredientAlternative } from "./types";
 
 type PriceMatch = {
@@ -41,6 +53,7 @@ type EditDraft = {
   ingredients: IngredientDraft[];
   steps: string[];
   raw_text: string;
+  prep: PrepDraft;
 };
 
 type Props = {
@@ -54,6 +67,16 @@ type Props = {
   deleting?: boolean;
   saving?: boolean;
   saved?: boolean;
+  /** Show rating / made-it / private notes (saved library recipes only). */
+  marksEnabled?: boolean;
+  /** Whose recipe the marks belong to ("shared" = Thyme library). */
+  marksOwner?: "me" | "shared";
+  /** Thyme-library recipe: no edit button; offer onMakeMine instead. */
+  readOnly?: boolean;
+  onMakeMine?: (recipe: Recipe) => void;
+  makingMine?: boolean;
+  /** Open straight into the editor (e.g. right after "Make it my own"). */
+  startInEdit?: boolean;
 };
 
 function EditIcon() {
@@ -139,6 +162,7 @@ function toDraft(recipe: Recipe): EditDraft {
           })),
     steps: recipe.steps.length > 0 ? [...recipe.steps] : [""],
     raw_text: recipe.raw_text || "",
+    prep: draftFromPlanning(recipe.planning),
   };
 }
 
@@ -170,6 +194,12 @@ export function RecipeDrawer({
   deleting = false,
   saving = false,
   saved = false,
+  marksEnabled = false,
+  marksOwner = "me",
+  readOnly = false,
+  onMakeMine,
+  makingMine = false,
+  startInEdit = false,
 }: Props) {
   const canPersist = persistEdits ?? Boolean(onDelete);
   const ingredientOptions = useIngredientOptions();
@@ -193,7 +223,7 @@ export function RecipeDrawer({
     setMeasurementChoice({});
     setSourceOpen(false);
     setCopied(false);
-    setEditing(false);
+    setEditing(Boolean(startInEdit && recipe && !readOnly));
     setDraft(recipe ? toDraft(recipe) : null);
     setEditBusy(false);
     setEditError(null);
@@ -223,6 +253,19 @@ export function RecipeDrawer({
   const lines = useMemo(
     () => (recipe ? ingredientLines(recipe) : []),
     [recipe],
+  );
+
+  // Household scaling: display only. Starts at the household's size for recipes whose servings count people.
+  const household = useHousehold();
+  const baseServings = recipe?.servings ?? null;
+  const servingsArePeople = recipe?.servings_are_people !== false;
+  const defaultServings = baseServings && servingsArePeople && household ? household : baseServings;
+  const [servingsTarget, setServingsTarget] = useState<number | null>(null);
+  useEffect(() => { setServingsTarget(defaultServings); }, [recipe?.recipe_id, defaultServings]);
+  const servingsFactor = scaleFactor(servingsTarget ?? defaultServings, baseServings);
+  const scaledIngredients = useMemo(
+    () => (recipe ? recipe.ingredients.map((ing) => scaleIngredient(ing, servingsFactor)) : []),
+    [recipe, servingsFactor],
   );
 
   if (!recipe || !draft) return null;
@@ -324,6 +367,7 @@ export function RecipeDrawer({
       ingredients,
       steps,
       raw_text: editDraft.raw_text,
+      ...planningPayload(editDraft.prep),
     };
 
     try {
@@ -405,15 +449,17 @@ export function RecipeDrawer({
             <div className="recipe-drawer-title-row">
               <h2 id="recipe-drawer-title">{active.title}</h2>
               <div className="recipe-drawer-icon-actions">
-                <button
-                  type="button"
-                  className="icon-btn"
-                  aria-label="Edit recipe"
-                  title="Edit"
-                  onClick={startEdit}
-                >
-                  <EditIcon />
-                </button>
+                {readOnly ? null : (
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label="Edit recipe"
+                    title="Edit"
+                    onClick={startEdit}
+                  >
+                    <EditIcon />
+                  </button>
+                )}
                 <button
                   type="button"
                   className="icon-btn"
@@ -438,7 +484,7 @@ export function RecipeDrawer({
 
           {!editing ? (
             <p className="recipe-meta">
-              {active.source}
+              {readOnly ? "Thyme library · read-only" : active.source}
               {meta ? ` · ${meta}` : ""}
             </p>
           ) : null}
@@ -469,6 +515,16 @@ export function RecipeDrawer({
               </>
             ) : (
               <>
+                {readOnly && onMakeMine ? (
+                  <button
+                    type="button"
+                    className="drawer-action-btn"
+                    disabled={makingMine}
+                    onClick={() => onMakeMine(active)}
+                  >
+                    {makingMine ? "Copying…" : "Make it my own"}
+                  </button>
+                ) : null}
                 {lines.length > 0 ? (
                   <button
                     type="button"
@@ -495,6 +551,9 @@ export function RecipeDrawer({
         </header>
 
         <div className="recipe-drawer-body">
+          {!editing ? <RecipeHero recipe={active} editable={canPersist && !readOnly && Boolean(onUpdated)} onChanged={(next) => onUpdated?.(next)} /> : null}
+          {marksEnabled && !editing ? <RecipeMarksPanel recipeId={active.recipe_id} owner={marksOwner} recipe={active} /> : null}
+          {!editing ? <RecipeCostLine recipeId={active.recipe_id} /> : null}
           {editing ? (
             <>
               <section className="cook-section">
@@ -590,6 +649,7 @@ export function RecipeDrawer({
                     placeholder="weeknight, pasta"
                   />
                 </label>
+                <PrepStylesEditor value={draft.prep} onChange={(prep) => setDraft({ ...draft, prep })} />
               </section>
 
               <section className="cook-section">
@@ -861,9 +921,10 @@ export function RecipeDrawer({
               {lines.length > 0 ? (
                 <section className="cook-section">
                   <h3>Ingredients</h3>
+                  <ServingsScaler base={baseServings} target={servingsTarget ?? defaultServings} people={servingsArePeople} yieldText={active.yield_text} onChange={setServingsTarget} />
                   <ul className="cook-checklist">
                     {lines.map((line, idx) => {
-                      const ingredient = active.ingredients[idx];
+                      const ingredient = scaledIngredients[idx];
                       const alternatives = ingredient?.alternatives || [];
                       const selectedOption = ingredientChoice[idx] ?? -1;
                       const alternate = selectedOption >= 0 ? alternatives[selectedOption] : null;
@@ -996,6 +1057,8 @@ export function RecipeDrawer({
                 </section>
               ) : null}
 
+              {marksOwner === "shared" ? <LibrarySourceNote recipe={active} /> : null}
+
               {active.steps.length > 0 ? (
                 <section className="cook-section">
                   <h3>Steps</h3>
@@ -1050,6 +1113,8 @@ export function RecipeDrawer({
               !active.raw_text?.trim() ? (
                 <p className="lede">This recipe has no cookable content yet.</p>
               ) : null}
+
+              {hasComments(active.recipe_id) ? <RecipeComments recipeId={active.recipe_id} /> : null}
             </>
           )}
         </div>

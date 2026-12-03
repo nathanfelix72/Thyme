@@ -69,6 +69,10 @@ def index_recipes(user_id: str, recipes: list[Recipe]) -> int:
     return len(ids)
 
 
+def index_count(user_id: str) -> int:
+    return int(_collection(user_id).count())
+
+
 def index_recipe(user_id: str, recipe: Recipe) -> None:
     index_recipes(user_id, [recipe])
 

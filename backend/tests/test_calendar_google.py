@@ -117,6 +117,94 @@ def test_callback_saves_refresh_token(client, google_env, monkeypatch):
     assert status["email"] == "me@example.com"
 
 
+def _state_return_to(url: str) -> str:
+    from app.modules.calendar.oauth_state import decode_oauth_payload
+
+    return decode_oauth_payload(parse_qs(urlparse(url).query)["state"][0])["return_to"]
+
+
+def test_auth_url_return_to_defaults_to_plan(client, google_env):
+    url = client.get("/api/calendar/google/auth-url").json()["url"]
+    assert _state_return_to(url) == "plan"
+
+
+def test_auth_url_return_to_setup(client, google_env):
+    url = client.get(
+        "/api/calendar/google/auth-url", params={"return_to": "setup"}
+    ).json()["url"]
+    assert _state_return_to(url) == "setup"
+
+
+@pytest.mark.parametrize(
+    "bad", ["https://evil.example/x", "//evil.example", "/profile", "SETUP", ""]
+)
+def test_auth_url_return_to_rejects_unknown(client, google_env, bad):
+    url = client.get(
+        "/api/calendar/google/auth-url", params={"return_to": bad}
+    ).json()["url"]
+    assert _state_return_to(url) == "plan"
+
+
+def test_decode_oauth_state_still_returns_user_id(google_env):
+    from app.modules.calendar.oauth_state import decode_oauth_state, encode_oauth_state
+
+    assert decode_oauth_state(encode_oauth_state("u1", "setup")) == "u1"
+    assert decode_oauth_state(encode_oauth_state("u2")) == "u2"
+
+
+def test_callback_success_returns_to_setup(client, google_env, monkeypatch):
+    from app.modules.calendar import google_client
+    from app.modules.calendar.oauth_state import encode_oauth_state
+
+    monkeypatch.setattr(
+        google_client,
+        "exchange_code",
+        lambda code: {"refresh_token": "r", "access_token": "a"},
+    )
+    monkeypatch.setattr(google_client, "fetch_user_email", lambda _t: "me@example.com")
+    res = client.get(
+        "/api/calendar/google/callback",
+        params={"code": "c", "state": encode_oauth_state("local-dev", "setup")},
+        follow_redirects=False,
+    )
+    assert res.status_code == 302
+    assert res.headers["location"] == "http://localhost:5173/setup?google=connected"
+
+
+def test_callback_failure_after_state_returns_to_setup(client, google_env, monkeypatch):
+    from app.modules.calendar import google_client
+    from app.modules.calendar.oauth_state import encode_oauth_state
+
+    def boom(_code):
+        raise RuntimeError("nope")
+
+    monkeypatch.setattr(google_client, "exchange_code", boom)
+    res = client.get(
+        "/api/calendar/google/callback",
+        params={"code": "c", "state": encode_oauth_state("local-dev", "setup")},
+        follow_redirects=False,
+    )
+    loc = res.headers["location"]
+    assert loc.startswith("http://localhost:5173/setup?")
+    assert "token_exchange_failed" in loc
+
+
+def test_callback_errors_without_valid_state_fall_back_to_plan(client, google_env):
+    res = client.get(
+        "/api/calendar/google/callback",
+        params={"error": "access_denied"},
+        follow_redirects=False,
+    )
+    assert res.headers["location"].startswith("http://localhost:5173/plan?")
+    res = client.get(
+        "/api/calendar/google/callback",
+        params={"code": "c", "state": "garbage"},
+        follow_redirects=False,
+    )
+    assert res.headers["location"].startswith("http://localhost:5173/plan?")
+    assert "invalid_state" in res.headers["location"]
+
+
 def test_week_returns_events(client, google_env, monkeypatch):
     from app.modules.calendar import google_client
     from app.modules.settings.store import get_store

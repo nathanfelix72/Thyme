@@ -23,7 +23,7 @@ from app.modules.recipes.schemas import (
     UploadResponse,
 )
 from app.modules.recipes.resolve_gaps import rematch_library, resolve_remaining_with_ai
-from app.modules.recipes.seed_import import import_seed_catalog, reseed_recipe_database
+from app.modules.recipes.ids import is_shared_id
 from app.modules.recipes.service import (
     delete_recipe,
     get_recipe,
@@ -34,13 +34,21 @@ from app.modules.recipes.service import (
     list_summaries,
     update_recipe,
 )
-from app.modules.recipes.web import UrlFetchError, recipe_text_from_url
+from app.modules.recipes.web import UrlFetchError, recipe_page_from_url
 from app.modules.settings.store import get_store
 from app.modules.shared.auth import get_current_user_id
 from app.modules.shared.llm import build_chat_model
 from app.modules.shared.schemas import StubStatus
 
 router = APIRouter(prefix="/api/recipes", tags=["recipes"])
+
+
+def _reject_shared_write(recipe_id: str) -> None:
+    if is_shared_id(recipe_id):
+        raise HTTPException(
+            status_code=403,
+            detail='Thyme library recipes are read-only. Use "Make it my own" to edit a copy.',
+        )
 
 
 class PasteRequest(BaseModel):
@@ -116,8 +124,10 @@ async def preview_url_recipe(
     if not body.url.strip():
         raise HTTPException(status_code=400, detail="Empty URL")
     try:
-        final_url, text, _method = await run_in_threadpool(recipe_text_from_url, body.url)
-        return ingest_from_url(user_id, source_url=final_url, text=text, persist=False)
+        page = await run_in_threadpool(recipe_page_from_url, body.url)
+        return ingest_from_url(
+            user_id, source_url=page.final_url, text=page.text, persist=False, image_url=page.image_url
+        )
     except UrlFetchError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
@@ -225,47 +235,18 @@ async def upload_from_url(
         raise HTTPException(status_code=400, detail="Empty URL")
     try:
         # Blocking network I/O — keep it off the event loop.
-        final_url, text, _method = await run_in_threadpool(recipe_text_from_url, body.url)
+        page = await run_in_threadpool(recipe_page_from_url, body.url)
     except UrlFetchError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     try:
-        recipes = ingest_from_url(user_id, source_url=final_url, text=text)
+        recipes = ingest_from_url(
+            user_id, source_url=page.final_url, text=page.text, image_url=page.image_url
+        )
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return UploadResponse(
         uploaded=len(recipes),
         recipes=[r.summary() for r in recipes],
-    )
-
-
-@router.post("/import-seed-catalog", response_model=UploadResponse)
-async def import_seed_catalog_endpoint(
-    user_id: str = Depends(get_current_user_id),
-) -> UploadResponse:
-    """Import the bundled starter recipe set (recipes/data/recipes_cleaned.csv)
-    into the caller's own library. Purely deterministic — see seed_import.py."""
-    try:
-        recipes = await run_in_threadpool(import_seed_catalog, user_id)
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return UploadResponse(
-        uploaded=len(recipes),
-        recipes=[r.summary() for r in recipes],
-    )
-
-
-@router.post("/reseed-database", response_model=UploadResponse)
-async def reseed_database_endpoint(
-    user_id: str = Depends(get_current_user_id),
-) -> UploadResponse:
-    """Replace the caller's recipe library with the bundled starter seed."""
-    try:
-        recipes = await run_in_threadpool(reseed_recipe_database, user_id)
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return UploadResponse(
-        uploaded=len(recipes),
-        recipes=[recipe.summary() for recipe in recipes],
     )
 
 
@@ -381,6 +362,7 @@ def put_recipe(
     user_id: str = Depends(get_current_user_id),
 ) -> Recipe:
     """Update a library recipe and reindex embeddings for search."""
+    _reject_shared_write(recipe_id)
     updates = body.model_dump(exclude_unset=True)
     if not updates:
         recipe = get_recipe(user_id, recipe_id)
@@ -401,6 +383,7 @@ def remove_recipe(
     recipe_id: str,
     user_id: str = Depends(get_current_user_id),
 ) -> dict[str, bool | str]:
+    _reject_shared_write(recipe_id)
     if not delete_recipe(user_id, recipe_id):
         raise HTTPException(status_code=404, detail="Recipe not found")
     return {"deleted": True, "recipe_id": recipe_id}

@@ -19,6 +19,7 @@ import ipaddress
 import json
 import re
 import socket
+from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
@@ -203,14 +204,62 @@ def visible_text(soup: BeautifulSoup) -> str:
     return re.sub(r"\n{3,}", "\n\n", text)
 
 
-def recipe_text_from_url(url: str) -> tuple[str, str, str]:
-    """Return (final_url, text, method) where method is 'jsonld' or 'page_text'."""
+def _image_candidates(value: Any) -> list[str]:
+    """schema.org `image` is a URL string, an ImageObject ({"url": ...}), or a list of either."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return _image_candidates(value.get("url") or value.get("contentUrl"))
+    if isinstance(value, list):
+        return [url for item in value for url in _image_candidates(item)]
+    return []
+
+
+def _usable_image(raw: str, base_url: str) -> str | None:
+    """Absolute https link for an image reference, or None. Relative links are resolved against
+    the page; only http(s) is accepted (http is upgraded), so data:/javascript: never pass."""
+    from app.modules.recipes.schemas import clean_image_url
+
+    raw = (raw or "").strip()
+    if not raw or raw.lower().startswith(("data:", "javascript:", "blob:")):
+        return None
+    absolute = urljoin(base_url, raw)
+    if urlparse(absolute).scheme not in ("http", "https"):
+        return None
+    return clean_image_url(absolute)
+
+
+def recipe_image_from_page(soup: BeautifulSoup, node: dict | None, base_url: str) -> str | None:
+    """The recipe's picture: JSON-LD Recipe `image` first, then og:image / twitter:image."""
+    for raw in _image_candidates(node.get("image")) if node else []:
+        url = _usable_image(raw, base_url)
+        if url:
+            return url
+    for attrs in ({"property": "og:image"}, {"property": "og:image:secure_url"}, {"name": "twitter:image"}):
+        tag = soup.find("meta", attrs=attrs)
+        url = _usable_image(str(tag.get("content") or ""), base_url) if tag else None
+        if url:
+            return url
+    return None
+
+
+@dataclass
+class RecipePage:
+    final_url: str
+    text: str
+    method: str  # 'jsonld' or 'page_text'
+    image_url: str | None = None  # the page's own picture, as a link only
+
+
+def recipe_page_from_url(url: str) -> RecipePage:
+    """Fetch a recipe page once: its text, how it was read, and its image (never downloaded)."""
     final_url, html = fetch_html(url.strip())
     soup = BeautifulSoup(html, "html.parser")
 
     node = find_recipe_jsonld(soup)
+    image_url = recipe_image_from_page(soup, node, final_url)
     if node:
-        return final_url, jsonld_to_text(node), "jsonld"
+        return RecipePage(final_url, jsonld_to_text(node), "jsonld", image_url)
 
     text = visible_text(soup)
     if len(text) < 200:
@@ -218,4 +267,10 @@ def recipe_text_from_url(url: str) -> tuple[str, str, str]:
             "Couldn't find recipe content on that page (it may load content with JavaScript). "
             "Try pasting the recipe text instead."
         )
-    return final_url, text, "page_text"
+    return RecipePage(final_url, text, "page_text", image_url)
+
+
+def recipe_text_from_url(url: str) -> tuple[str, str, str]:
+    """Return (final_url, text, method) where method is 'jsonld' or 'page_text'."""
+    page = recipe_page_from_url(url)
+    return page.final_url, page.text, page.method

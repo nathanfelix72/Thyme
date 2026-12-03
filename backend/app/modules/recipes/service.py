@@ -7,7 +7,9 @@ import re
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from app.modules.recipes.extract import extract_lines
+from app.modules.recipes import prep_style
+from app.modules.recipes.extract import DocLine, extract_lines
+from app.modules.recipes.ids import SHARED_USER_ID, is_shared_id
 from app.modules.recipes.normalize import (
     normalize_document,
     recipes_from_web_snippets as normalize_web,
@@ -30,16 +32,23 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _require_ingredient_refs(recipes: list[Recipe]) -> None:
+def _require_ingredient_refs(recipes: list[Recipe], *, allow_unresolved: bool = False) -> None:
+    """Every ingredient id must exist. allow_unresolved lets lines with NO id through
+    (they are flagged in needs_check and fixed later by resolve-gaps); an id that is set
+    but unknown is still refused."""
     from app.modules.ingredients.service import get_ingredient
 
     for recipe in recipes:
         for ingredient in recipe.ingredients:
+            if allow_unresolved and not ingredient.ingredient_id:
+                continue
             if not ingredient.ingredient_id or not get_ingredient(ingredient.ingredient_id):
                 raise ValueError(
                     f"Ingredient '{ingredient.name}' must exist in the ingredient database before saving."
                 )
             for alternative in ingredient.alternatives:
+                if allow_unresolved and not alternative.ingredient_id:
+                    continue
                 if not alternative.ingredient_id or not get_ingredient(alternative.ingredient_id):
                     raise ValueError(
                         f"Alternative '{alternative.name}' must exist in the ingredient database before saving."
@@ -90,11 +99,23 @@ def _from_segment(
     source: RecipeSource,
     source_doc: str | None = None,
     source_url: str | None = None,
+    image_url: str | None = None,
 ) -> Recipe:
     stamp = _now()
+    # Busy-day planning info: the AI's suggestion (already validated) merged with the deterministic rules.
+    prep = prep_style.merge_ai(
+        prep_style.derive(
+            title=segment.title, tags=meta.tags, dish_type=meta.dish_type,
+            text="\n".join(meta.steps) or segment.raw_text, total_minutes=meta.total_time_minutes,
+        ),
+        meta.prep_styles, meta.hands_on_minutes, meta.total_time_minutes,
+    )
     return Recipe(
         user_id=user_id,
         recipe_id=str(uuid.uuid4()),
+        prep_styles=prep.prep_styles,
+        hands_on_minutes=prep.hands_on_minutes,
+        yield_text=meta.yield_text,
         source=source,
         title=segment.title.strip() or "Untitled recipe",
         raw_text=segment.raw_text.strip(),
@@ -113,6 +134,8 @@ def _from_segment(
         source_doc=source_doc,
         source_page_start=segment.source_page_start,
         source_page_end=segment.source_page_end,
+        dish_type=meta.dish_type,
+        image_url=image_url,
         created_at=stamp,
         updated_at=stamp,
     )
@@ -138,6 +161,32 @@ def ingest_upload(
             }
         )
     lines = extract_lines(filename, data)
+    return ingest_lines(
+        user_id,
+        lines,
+        filename=filename,
+        store=store,
+        on_progress=on_progress,
+        persist=persist,
+    )
+
+
+def ingest_lines(
+    user_id: str,
+    lines: list[DocLine],
+    *,
+    filename: str,
+    hint: str | None = None,
+    store: RecipeStore | None = None,
+    on_progress: ProgressFn = None,
+    persist: bool = True,
+) -> list[Recipe]:
+    """Text lines (from any converter) -> verbatim segments + metadata -> recipes.
+
+    `filename` becomes source_doc; `hint` (default: filename) only seeds the title
+    fallback. Shared by uploads and smart import so there is one parsing path.
+    """
+    store = store or get_recipe_store()
     text = "\n".join(ln.text for ln in lines)
     if not text.strip():
         return []
@@ -151,7 +200,7 @@ def ingest_upload(
         )
 
     pairs = normalize_document(
-        user_id, text, lines=lines, hint=filename, on_progress=on_progress
+        user_id, text, lines=lines, hint=hint or filename, on_progress=on_progress
     )
     for segment, _meta in pairs:
         _backfill_segment_pages(segment, lines)
@@ -221,8 +270,10 @@ def ingest_from_url(
     store: RecipeStore | None = None,
     on_progress: ProgressFn = None,
     persist: bool = True,
+    image_url: str | None = None,
 ) -> list[Recipe]:
-    """Normalize text already fetched from a single recipe page (see recipes/web.py)."""
+    """Normalize text already fetched from a single recipe page (see recipes/web.py).
+    image_url is the page's own picture, kept as a link (never downloaded)."""
     store = store or get_recipe_store()
     pairs = normalize_document(
         user_id, text, hint=source_url, on_progress=on_progress
@@ -234,6 +285,7 @@ def ingest_from_url(
             meta,
             source="web",
             source_url=source_url,
+            image_url=image_url,
         )
         for seg, meta in pairs
     ]
@@ -269,6 +321,7 @@ def persist_recipes(
     recipes: list[Recipe],
     *,
     store: RecipeStore | None = None,
+    allow_unresolved: bool = False,
 ) -> list[Recipe]:
     if not recipes:
         return []
@@ -278,8 +331,12 @@ def persist_recipes(
         data = recipe.model_dump()
         data["user_id"] = user_id
         data["source"] = data.get("source") or "web"
+        # Never trust these from a client: a stored-photo key would let someone point at (and later
+        # delete) another user's files, and catalog_version belongs to the shared library only.
+        data["image_key"] = None
+        data["catalog_version"] = None
         stamped.append(Recipe.model_validate(data))
-    _require_ingredient_refs(stamped)
+    _require_ingredient_refs(stamped, allow_unresolved=allow_unresolved)
     store.put_many(stamped)
     _index_many(user_id, stamped)
     return stamped
@@ -309,6 +366,10 @@ def get_recipe(
     store: RecipeStore | None = None,
 ) -> Recipe | None:
     store = store or get_recipe_store()
+    # Thyme-library ids resolve to the shared catalog for every reader (shop,
+    # budget, calendar and pantry matching all come through here).
+    if is_shared_id(recipe_id):
+        return store.get(SHARED_USER_ID, recipe_id)
     return store.get(user_id, recipe_id)
 
 
@@ -318,11 +379,15 @@ def delete_recipe(
     store: RecipeStore | None = None,
 ) -> bool:
     store = store or get_recipe_store()
+    existing = store.get(user_id, recipe_id)
     deleted = store.delete(user_id, recipe_id)
     if deleted:
         from app.modules.rag.index import delete_from_index
+        from app.modules.recipes import prep_style, images
 
         delete_from_index(user_id, recipe_id)
+        if existing is not None:
+            images.delete_files(user_id, existing.image_key)  # its uploaded photo goes too
     return deleted
 
 

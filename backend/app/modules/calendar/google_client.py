@@ -23,6 +23,8 @@ CALENDAR_WRITE_SCOPE = "https://www.googleapis.com/auth/calendar.events.owned"
 GOOGLE_CALENDAR_SCOPES = (
     f"{CALENDAR_READONLY_SCOPE} {CALENDAR_WRITE_SCOPE}"
 )
+# Requested only when a user clicks "Connect Google Drive" (Smart import); never with Calendar.
+DRIVE_READONLY_SCOPE = "https://www.googleapis.com/auth/drive.readonly"
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 GOOGLE_CALENDAR_LIST_URL = (
@@ -43,7 +45,10 @@ def redirect_uri() -> str:
     return config.GOOGLE_REDIRECT_URI
 
 
-def build_auth_url(state: str) -> str:
+def build_auth_url(state: str, scopes: str | None = None) -> str:
+    """scopes defaults to the Calendar scopes. include_granted_scopes=true makes Google
+    return everything the user already granted too, so connecting one feature never
+    drops another."""
     creds = get_credentials()
     if not creds:
         raise RuntimeError("Google OAuth is not configured")
@@ -51,7 +56,7 @@ def build_auth_url(state: str) -> str:
         "client_id": creds.client_id,
         "redirect_uri": redirect_uri(),
         "response_type": "code",
-        "scope": GOOGLE_CALENDAR_SCOPES,
+        "scope": scopes or GOOGLE_CALENDAR_SCOPES,
         "access_type": "offline",
         "prompt": "consent",
         "include_granted_scopes": "true",
@@ -81,7 +86,8 @@ def exchange_code(code: str) -> dict[str, Any]:
         return resp.json()
 
 
-def refresh_access_token(refresh_token: str) -> str:
+def token_response(refresh_token: str) -> dict[str, Any]:
+    """Refresh grant. The response carries `scope`: what this token can actually do."""
     creds = get_credentials()
     if not creds:
         raise RuntimeError("Google OAuth is not configured")
@@ -98,10 +104,13 @@ def refresh_access_token(refresh_token: str) -> str:
         if resp.status_code >= 400:
             raise RuntimeError(f"Google token refresh failed: {resp.text}")
         data = resp.json()
-        access = data.get("access_token")
-        if not access:
+        if not data.get("access_token"):
             raise RuntimeError("Google token refresh returned no access_token")
-        return str(access)
+        return data
+
+
+def refresh_access_token(refresh_token: str) -> str:
+    return str(token_response(refresh_token)["access_token"])
 
 
 def fetch_user_email(access_token: str) -> str | None:
@@ -460,6 +469,11 @@ def create_cooking_event(
     end: datetime,
     event_id: str,
     description: str = "",
+    recipe_id: str | None = None,
+    title: str | None = None,
+    event_type: str = "cooking",
+    serves_date: str | None = None,
+    batch: str | None = None,
 ) -> dict[str, Any]:
 
     # Validate the requested cooking session.
@@ -482,7 +496,8 @@ def create_cooking_event(
     # Build the Google Calendar event.
     event = {
         "id": event_id,
-        "summary": f"Cook: {meal_name}",
+        # `title` is used as written (busy-day steps: "Prep X (20 min)", "Cook X (double batch)").
+        "summary": (title or "").strip() or f"Cook: {meal_name}",
         "description": (
             f"Meal planned with Thyme.\n\n{description}"
         ).strip(),
@@ -496,7 +511,14 @@ def create_cooking_event(
         "extendedProperties": {
             "private": {
                 "source": "thyme",
-                "event_type": "cooking",
+                # "cooking" = the meal itself (one per day); "prep" = a step before it (busy days), which
+                # never counts as the day's meal. serves_date is the dinner a prep step is for.
+                "event_type": event_type,
+                "thyme_meal_name": meal_name,
+                # Which recipe this meal is, so the Budget page can price it later.
+                **({"thyme_recipe_id": recipe_id} if recipe_id else {}),
+                **({"thyme_serves_date": serves_date} if serves_date else {}),
+                **({"thyme_batch": batch} if batch else {}),
             }
         },
     }
@@ -536,8 +558,9 @@ def create_cooking_event(
 
 
 
-def list_thyme_cooking_events(refresh_token: str, *, start: datetime, end: datetime) -> list[dict[str, Any]]:
-    """Read tagged cooking events from the primary calendar; fail closed on errors."""
+def list_thyme_cooking_events(refresh_token: str, *, start: datetime, end: datetime, include_prep: bool = False) -> list[dict[str, Any]]:
+    """Read tagged cooking events from the primary calendar; fail closed on errors.
+    Prep steps (busy days) are left out unless include_prep, so "one meal per day" checks ignore them."""
     window = TimeWindow(start, end)
     token = refresh_access_token(refresh_token)
     events = []
@@ -548,7 +571,7 @@ def list_thyme_cooking_events(refresh_token: str, *, start: datetime, end: datet
                 'timeMin': window.start.astimezone(timezone.utc).isoformat(),
                 'timeMax': window.end.astimezone(timezone.utc).isoformat(),
                 'singleEvents': 'true', 'showDeleted': 'false', 'maxResults': '250',
-                'privateExtendedProperty': ['source=thyme', 'event_type=cooking'],
+                'privateExtendedProperty': ['source=thyme'] if include_prep else ['source=thyme', 'event_type=cooking'],
             }
             if page:
                 params['pageToken'] = page
@@ -558,7 +581,8 @@ def list_thyme_cooking_events(refresh_token: str, *, start: datetime, end: datet
             data = response.json()
             for item in data.get('items', []):
                 private = (item.get('extendedProperties') or {}).get('private') or {}
-                if item.get('status') == 'cancelled' or private.get('source') != 'thyme' or private.get('event_type') != 'cooking':
+                kind = private.get('event_type')
+                if item.get('status') == 'cancelled' or private.get('source') != 'thyme' or kind not in (('cooking', 'prep') if include_prep else ('cooking',)):
                     continue
                 title = str(item.get('summary') or 'Cooking session')
                 raw_start = (item.get('start') or {}).get('dateTime')
@@ -566,7 +590,10 @@ def list_thyme_cooking_events(refresh_token: str, *, start: datetime, end: datet
                 if not raw_start or not raw_end:
                     raise RuntimeError('A Thyme cooking event has no valid timed interval. Check Google Calendar.')
                 event_window = TimeWindow(datetime.fromisoformat(raw_start.replace('Z', '+00:00')), datetime.fromisoformat(raw_end.replace('Z', '+00:00')))
-                events.append({'meal_name': title.removeprefix('Cook: '), 'start': event_window.start.isoformat(), 'end': event_window.end.isoformat()})
+                events.append({'meal_name': private.get('thyme_meal_name') or title.removeprefix('Cook: '), 'start': event_window.start.isoformat(), 'end': event_window.end.isoformat(),
+                               'event_id': item.get('id'), 'recipe_id': private.get('thyme_recipe_id') or None,
+                               'event_type': kind, 'serves_date': private.get('thyme_serves_date') or None, 'batch': private.get('thyme_batch') or None,
+                               'title': title})
             page = data.get('nextPageToken')
             if not page:
                 break

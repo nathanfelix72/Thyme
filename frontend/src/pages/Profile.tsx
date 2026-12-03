@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { Navigate, useLocation, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { apiFetch, PROFILE_UPDATED_EVENT } from "../lib/api";
+import { DEFAULT_DINNER_TIME, dinnerTimeOptions } from "../lib/dinnerTime";
+import { AllergenChecklist } from "../components/AllergenChecklist";
+import { StarterCopyCleanup } from "../components/StarterCopyCleanup";
 import { SettingsTabs } from "../components/SettingsTabs";
-import { errorDetail } from "../modules/rag/helpers";
 import {
   applyTheme,
   type ThemePreference,
@@ -17,8 +19,6 @@ type ShoppingPreference =
   | "name_brand"
   | "store_brand";
 
-type AllergenOption = { id: string; label: string };
-
 type ProfileState = {
   display_name: string;
   theme: ThemePreference;
@@ -27,6 +27,7 @@ type ProfileState = {
   allergies: string[];
   shopping_preference: ShoppingPreference;
   always_exclude_ingredients: string[];
+  dinner_time: string;
 };
 
 const empty: ProfileState = {
@@ -37,7 +38,17 @@ const empty: ProfileState = {
   allergies: [],
   shopping_preference: "cheapest",
   always_exclude_ingredients: [],
+  dinner_time: DEFAULT_DINNER_TIME,
 };
+
+/** True while the setup wizard is open on its "Your store" step (see pages/Setup.tsx). */
+function setupWaitingOnKrogerStep(): boolean {
+  try {
+    return JSON.parse(sessionStorage.getItem("thyme.setup") || "null")?.step === "store";
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Kroger sends sign-ins back to /profile (the URL registered with Kroger).
@@ -47,7 +58,10 @@ export function Profile() {
   const location = useLocation();
   const params = new URLSearchParams(location.search);
   if (params.has("code") || params.has("error")) {
-    return <Navigate to={`/kroger-settings${location.search}`} replace />;
+    // If the setup wizard sent them to Kroger, finish the link back inside the wizard
+    // (its store step mounts the same Kroger component and completes the connection).
+    const target = setupWaitingOnKrogerStep() ? "/setup" : "/kroger-settings";
+    return <Navigate to={`${target}${location.search}`} replace />;
   }
   return <ProfileSettings />;
 }
@@ -58,10 +72,8 @@ function ProfileSettings() {
   const activeTab = searchParams.get("tab") === "preferences" ? "preferences" : "system";
   const [profile, setProfile] = useState<ProfileState>(empty);
   const [alwaysExclude, setAlwaysExclude] = useState("");
-  const [allergenOptions, setAllergenOptions] = useState<AllergenOption[]>([]);
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [seeding, setSeeding] = useState(false);
 
   async function load() {
     const res = await apiFetch("/api/settings");
@@ -75,6 +87,7 @@ function ProfileSettings() {
       allergies: data.allergies || [],
       shopping_preference: data.shopping_preference || "cheapest",
       always_exclude_ingredients: data.always_exclude_ingredients || [],
+      dinner_time: data.dinner_time || DEFAULT_DINNER_TIME,
     };
     setProfile(next);
     setAlwaysExclude(next.always_exclude_ingredients.join(", "));
@@ -83,20 +96,7 @@ function ProfileSettings() {
 
   useEffect(() => {
     load().catch((err: Error) => setStatus(err.message));
-    apiFetch("/api/ingredients/allergens")
-      .then((res) => (res.ok ? res.json() : []))
-      .then((options) => setAllergenOptions(options || []))
-      .catch(() => setAllergenOptions([]));
   }, []);
-
-  function toggleAllergen(id: string) {
-    setProfile((prev) => ({
-      ...prev,
-      allergies: prev.allergies.includes(id)
-        ? prev.allergies.filter((a) => a !== id)
-        : [...prev.allergies, id],
-    }));
-  }
 
   async function onSave(event: FormEvent) {
     event.preventDefault();
@@ -112,6 +112,7 @@ function ProfileSettings() {
           default_servings: profile.default_servings,
           allergies: profile.allergies,
           shopping_preference: profile.shopping_preference,
+          dinner_time: profile.dinner_time,
           always_exclude_ingredients: alwaysExclude
             .split(/[,;\n]+/)
             .map((s) => s.trim())
@@ -128,6 +129,7 @@ function ProfileSettings() {
         allergies: data.allergies || [],
         shopping_preference: data.shopping_preference || "cheapest",
         always_exclude_ingredients: data.always_exclude_ingredients || [],
+        dinner_time: data.dinner_time || DEFAULT_DINNER_TIME,
       };
       setProfile(next);
       setAlwaysExclude(next.always_exclude_ingredients.join(", "));
@@ -142,28 +144,6 @@ function ProfileSettings() {
       setStatus(err instanceof Error ? err.message : "Save failed");
     } finally {
       setBusy(false);
-    }
-  }
-
-  async function onReseedDatabase() {
-    const confirmed = window.confirm(
-      "This will delete every recipe in your library and replace it with the bundled starter collection. Continue?",
-    );
-    if (!confirmed) return;
-    setSeeding(true);
-    setStatus("Re-seeding your recipe database…");
-    try {
-      const res = await apiFetch("/api/recipes/reseed-database", {
-        method: "POST",
-        body: JSON.stringify({}),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(errorDetail(data, "Could not re-seed the database"));
-      setStatus(`Database re-seeded with ${data.uploaded ?? 0} starter recipes.`);
-    } catch (err) {
-      setStatus(err instanceof Error ? err.message : "Could not re-seed the database");
-    } finally {
-      setSeeding(false);
     }
   }
 
@@ -252,26 +232,26 @@ function ProfileSettings() {
               </span>
             </label>
 
-            <fieldset className="settings-fieldset">
-              <legend>Allergies</legend>
-              <div className="allergen-grid">
-                {allergenOptions.map((option) => (
-                  <label key={option.id} className="allergen-option">
-                    <input
-                      type="checkbox"
-                      checked={profile.allergies.includes(option.id)}
-                      onChange={() => toggleAllergen(option.id)}
-                    />
-                    {option.label}
-                  </label>
+            <label>
+              Usual dinner time
+              <select
+                value={profile.dinner_time}
+                onChange={(e) => setProfile({ ...profile, dinner_time: e.target.value })}
+              >
+                {dinnerTimeOptions(profile.dinner_time).map((o) => (
+                  <option key={o.value} value={o.value}>{o.label}</option>
                 ))}
-              </div>
+              </select>
               <span className="field-hint">
-                Resolved against every ingredient tagged with that allergen, so
-                matching recipes are excluded from search exactly — not by
-                guessing at word matches.
+                The meal planner aims to have dinner ready then. A time you give in chat
+                (&ldquo;dinner at 7&rdquo;) wins for that request.
               </span>
-            </fieldset>
+            </label>
+
+            <AllergenChecklist
+              value={profile.allergies}
+              onChange={(allergies) => setProfile((prev) => ({ ...prev, allergies }))}
+            />
 
             <label>
               Other ingredients to always exclude
@@ -322,19 +302,18 @@ function ProfileSettings() {
 
       {activeTab === "system" ? (
         <div className="stub-box" style={{ marginTop: "1.25rem" }}>
-          <p className="stub-label">Starter data</p>
+          <p className="stub-label">Setup</p>
           <p>
-            Replace your recipe library with the bundled starter collection.
-            This removes recipes you have added; the shared ingredient catalog stays in place.
+            Walk through the setup wizard again to review your preferences,
+            calendar, budget and pantry.
           </p>
-          <div className="settings-actions">
-            <button type="button" disabled={seeding} onClick={() => void onReseedDatabase()}>
-              {seeding ? "Re-seeding…" : "Re-seed Database"}
-            </button>
-          </div>
+          <p>
+            <Link to="/setup">Run setup again</Link>
+          </p>
         </div>
       ) : null}
 
+      {activeTab === "system" ? <StarterCopyCleanup /> : null}
     </section>
   );
 }

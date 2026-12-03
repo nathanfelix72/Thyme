@@ -38,3 +38,6 @@ Thumbs.db
 desktop.ini
 .idea/
 .vscode/
+
+# Instructions scraped from the catalog's source pages: local only, never committed (the repo is public).
+backend/data/catalog_instructions.json

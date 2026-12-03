@@ -100,7 +100,30 @@ data "aws_iam_policy_document" "api" {
     resources = [
       aws_dynamodb_table.recipes.arn,
       aws_dynamodb_table.user_secrets.arn,
+      aws_dynamodb_table.budget_settings.arn,
+      aws_dynamodb_table.recipe_marks.arn,
+      "${aws_dynamodb_table.recipe_marks.arn}/index/*",
+      aws_dynamodb_table.google_drive.arn,
+      aws_dynamodb_table.planning_sessions.arn,
+      aws_dynamodb_table.recipe_comments.arn,
+      "${aws_dynamodb_table.recipe_comments.arn}/index/*",
     ]
+  }
+
+  statement {
+    sid = "RecipePhotos"
+    actions = [
+      "s3:PutObject",
+      "s3:GetObject",
+      "s3:DeleteObject",
+    ]
+    resources = ["${aws_s3_bucket.recipe_images.arn}/*"]
+  }
+
+  statement {
+    sid       = "RecipePhotosList"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.recipe_images.arn]
   }
 
   statement {

@@ -22,7 +22,13 @@ from app.modules.calendar.app_credentials import (
     clear_stored_credentials,
     save_stored_credentials,
 )
-from app.modules.calendar.oauth_state import decode_oauth_state, encode_oauth_state
+from app.modules.calendar.oauth_state import (
+    DEFAULT_RETURN_TO,
+    RETURN_TARGETS,
+    decode_oauth_payload,
+    encode_oauth_state,
+    normalize_return_to,
+)
 from app.modules.calendar.schemas import (
     CalendarEvent,
     GoogleAppCredentialsUpdate,
@@ -94,9 +100,15 @@ def delete_google_app_credentials(
 
 
 @router.get("/google/auth-url", response_model=GoogleAuthUrl)
-def google_auth_url(user_id: str = Depends(get_current_user_id)) -> GoogleAuthUrl:
+def google_auth_url(
+    return_to: str | None = Query(
+        default=None,
+        description="Where the callback sends the browser afterwards: 'plan' (default) or 'setup'.",
+    ),
+    user_id: str = Depends(get_current_user_id),
+) -> GoogleAuthUrl:
     _require_google_configured()
-    state = encode_oauth_state(user_id)
+    state = encode_oauth_state(user_id, normalize_return_to(return_to))
     return GoogleAuthUrl(url=google_client.build_auth_url(state))
 
 
@@ -107,7 +119,7 @@ def google_callback(
     error: str | None = None,
 ) -> RedirectResponse:
     """Browser redirect from Google — no Cognito header; user_id is in state."""
-    frontend = f"{config.FRONTEND_ORIGIN}/plan"
+    frontend = f"{config.FRONTEND_ORIGIN}{RETURN_TARGETS[DEFAULT_RETURN_TO]}"
 
     if error:
         qs = urlencode({"google": "error", "detail": error})
@@ -118,10 +130,15 @@ def google_callback(
         return RedirectResponse(url=f"{frontend}?{qs}", status_code=302)
 
     try:
-        user_id = decode_oauth_state(state)
+        payload = decode_oauth_payload(state)
     except ValueError:
         qs = urlencode({"google": "error", "detail": "invalid_state"})
         return RedirectResponse(url=f"{frontend}?{qs}", status_code=302)
+
+    user_id = payload["user_id"]
+    # The state is signed, so its return_to is trusted; every outcome from here
+    # on (success or failure) goes back to where the user started the flow.
+    frontend = f"{config.FRONTEND_ORIGIN}{RETURN_TARGETS[payload['return_to']]}"
 
     if not google_client.google_configured():
         qs = urlencode({"google": "error", "detail": "not_configured"})
@@ -132,6 +149,13 @@ def google_callback(
     except Exception:  # noqa: BLE001 — surface as redirect, not JSON 500
         qs = urlencode({"google": "error", "detail": "token_exchange_failed"})
         return RedirectResponse(url=f"{frontend}?{qs}", status_code=302)
+
+    # A Drive-only grant (no Calendar scope) is kept out of the Calendar settings so Plan
+    # doesn't look connected; a combined grant falls through and is stored as usual.
+    from app.modules.drive import access as drive_access
+
+    if drive_access.record_grant(user_id, tokens):
+        return RedirectResponse(url=f"{frontend}?{urlencode({'google': 'connected'})}", status_code=302)
 
     refresh = tokens.get("refresh_token")
     access = tokens.get("access_token")
@@ -165,6 +189,10 @@ def google_callback(
 def google_disconnect(user_id: str = Depends(get_current_user_id)) -> GoogleStatus:
     store = get_store()
     settings = store.get(user_id)
+    # If this token also carries Drive, keep Drive working on its own.
+    from app.modules.drive import access as drive_access
+
+    drive_access.adopt_if_drive(user_id, settings.google_refresh_token)
     settings.google_refresh_token = None
     settings.google_calendar_email = None
     store.save(settings)
@@ -542,7 +570,7 @@ def schedule_cooking_event(
             detail="Unable to verify whether a meal is already scheduled. No new event was created.",
         ) from exc
 
-    if already_scheduled:
+    if already_scheduled and body.event_type == "cooking":  # prep steps aren't a day's meal
         raise HTTPException(
             status_code=409,
             detail="A Thyme meal is already scheduled for this day. Change it in Google Calendar first.",
@@ -557,6 +585,11 @@ def schedule_cooking_event(
             end=window.end,
             event_id=event_id,
             description=body.description,
+            **({"recipe_id": body.recipe_id} if body.recipe_id else {}),
+            **({"title": body.title} if body.title else {}),
+            **({"event_type": body.event_type} if body.event_type != "cooking" else {}),
+            **({"serves_date": body.serves_date.isoformat()} if body.serves_date else {}),
+            **({"batch": body.batch} if body.batch else {}),
         )
 
     except PermissionError as exc:

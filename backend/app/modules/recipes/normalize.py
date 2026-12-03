@@ -1034,6 +1034,9 @@ def apply_fields(
     data.total_time_minutes = got.total_time_minutes or meta.total_time_minutes
     data.servings = got.servings or meta.servings
     data.cuisine = got.cuisine or meta.cuisine
+    data.dish_type = got.dish_type or meta.dish_type
+    data.prep_styles = got.prep_styles or meta.prep_styles
+    data.hands_on_minutes = got.hands_on_minutes or meta.hands_on_minutes
     data.difficulty = got.difficulty or meta.difficulty
     return data
 

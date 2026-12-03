@@ -1,3 +1,4 @@
+import { ThymeMark } from "./ThymeMark";
 import { useEffect, useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
@@ -7,7 +8,7 @@ import { watchSystemTheme } from "../lib/theme";
 const STORAGE_KEY = "thyme-sidebar-collapsed";
 
 const mainLinks = [
-  { to: "/find", label: "Find", icon: "◎" },
+  { to: "/explore", label: "Explore", icon: "◎" },
   { to: "/library", label: "Library", icon: "▤" },
   { to: "/plan", label: "Plan", icon: "▦" },
   { to: "/shop", label: "Shop", icon: "▣" },
@@ -71,7 +72,7 @@ export function Layout() {
         <div className="atmosphere" aria-hidden="true" />
         <header className="public-header">
           <NavLink to="/" className="brand" end>
-            <span className="brand-mark" aria-hidden="true" />
+            <ThymeMark />
             <span className="brand-name">Thyme</span>
           </NavLink>
           <NavLink className="public-header-link" to="/login">
@@ -90,8 +91,8 @@ export function Layout() {
       <div className="atmosphere" aria-hidden="true" />
       <aside className="sidebar" aria-label="Primary">
         <div className="sidebar-top">
-          <NavLink to="/" className="brand" end>
-            <span className="brand-mark" aria-hidden="true" />
+          <NavLink to="/explore" className="brand">
+            <ThymeMark />
             <span className="brand-name">Thyme</span>
           </NavLink>
           <button

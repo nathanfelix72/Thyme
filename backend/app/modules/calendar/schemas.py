@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, time
+from typing import Literal
 from pydantic import BaseModel, Field, AwareDatetime
 class GoogleStatus(BaseModel):
     configured: bool
@@ -111,6 +112,14 @@ class CookingEventRequest(BaseModel):
     description: str = Field(default="", max_length=5000)
     buffer_minutes: int = Field(default=15, ge=0, le=120)
     confirmed: bool = False
+    # The recipe this meal is (stored on the event so Budget can price it); optional for older callers.
+    recipe_id: str | None = Field(default=None, max_length=200, pattern=r"^[\w.#:-]+$")
+    # Busy-day steps: a custom title ("Prep Chili (20 min)"), whether this is the day's meal ("cooking") or a
+    # step before it ("prep", which doesn't count as a meal), the dinner it serves, and a double batch.
+    title: str | None = Field(default=None, max_length=200)
+    event_type: Literal["cooking", "prep"] = "cooking"
+    serves_date: date | None = None
+    batch: Literal["double"] | None = None
 
 
 # Represent a cooking event that has been

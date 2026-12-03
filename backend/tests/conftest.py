@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+
+# Tests must not parse + embed the ~300-recipe starter catalog on every app start.
+os.environ.setdefault("THYME_SEED_SHARED_LIBRARY", "false")
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:

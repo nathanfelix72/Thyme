@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ReportedComments } from "../modules/comments/ReportedComments";
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { apiFetch } from "../lib/api";
@@ -18,6 +19,24 @@ export function Admin() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [busyUser, setBusyUser] = useState<string | null>(null);
+  const [reseeding, setReseeding] = useState(false);
+  const [reseedStatus, setReseedStatus] = useState<string | null>(null);
+
+  async function onReseedShared() {
+    if (!window.confirm("Re-import the starter catalog into the shared Thyme library for everyone?")) return;
+    setReseeding(true);
+    setReseedStatus(null);
+    try {
+      const res = await apiFetch("/api/admin/reseed-shared", { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || "Reseed failed");
+      setReseedStatus(`Thyme library reseeded: ${data.recipes} recipes.`);
+    } catch (err) {
+      setReseedStatus(err instanceof Error ? err.message : "Reseed failed");
+    } finally {
+      setReseeding(false);
+    }
+  }
 
   useEffect(() => {
     if (!ready || !signedIn || !isAdmin) return;
@@ -116,6 +135,22 @@ export function Admin() {
         Everyone registered in the Thyme Cognito user pool. Grant or revoke
         admin access for other accounts.
       </p>
+
+      <div className="stub-box" style={{ marginBottom: "1.25rem" }}>
+        <p className="stub-label">Thyme library</p>
+        <p>
+          The shared starter catalog loads automatically on first start. Reseeding re-imports it
+          from the bundled CSV; ratings and users' copies stay attached.
+        </p>
+        <div className="settings-actions">
+          <button type="button" disabled={reseeding} onClick={() => void onReseedShared()}>
+            {reseeding ? "Reseeding…" : "Reseed Thyme library"}
+          </button>
+        </div>
+        {reseedStatus ? <p className="settings-status">{reseedStatus}</p> : null}
+      </div>
+
+      <ReportedComments />
 
       {loading ? <p className="settings-status">Loading users…</p> : null}
       {error ? <p className="settings-status">{error}</p> : null}

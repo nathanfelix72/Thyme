@@ -11,8 +11,11 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.modules.rag.index import index_recipe, search_recipes
 from app.modules.rag.schemas import ChatResponse, RecommendResponse, SearchHit, SearchRequest, SearchResponse
+from app.modules.rag.rating_weights import is_excluded, rating_adjustment, rating_reason
 from app.modules.rag.web_search import build_web_query, tavily_extract_recipe_pages, tavily_search
-from app.modules.recipes.ingredients import load_ingredient_table, resolve_ingredient_id
+from app.modules.recipes.ids import SHARED_USER_ID
+from app.modules.recipes.marks import ratings_for_user, recipe_ref
+from app.modules.recipes.shared_library import copied_shared_ids
 from app.modules.recipes.schemas import Recipe
 from app.modules.recipes.service import (
     get_recipe,
@@ -22,74 +25,23 @@ from app.modules.recipes.store import get_recipe_store
 from app.modules.settings.store import get_store
 from app.modules.shared.llm import build_chat_model
 from app.modules import pantry as pantry_store
+from app.modules.pantry_match import (
+    pantry_coverage,  # public: the shop planner imports it from here
+    pantry_ingredient_ids,
+    recipe_pantry_coverage,
+)
 
 ProgressFn = Callable[[dict[str, Any]], None] | None
 
 _FUZZY_RATIO = 0.78
-_INGREDIENT_ALIASES = {
-    "garbanzo bean": "chickpea",
-    "green onion": "scallion",
-    "spring onion": "scallion",
-}
+
+
+# How many index hits to consider when the pantry-only filter will throw most of them away.
+PANTRY_ONLY_CANDIDATES = 150
 
 
 def _norm(s: str) -> str:
     return "".join(ch for ch in s.lower() if ch.isalnum() or ch.isspace()).strip()
-
-
-def _ingredient_tokens(value: str) -> list[str]:
-    words = re.findall(r"[a-z0-9]+", value.lower())
-    normalized: list[str] = []
-    for word in words:
-        if len(word) > 4 and word.endswith("ies"):
-            word = word[:-3] + "y"
-        elif len(word) > 4 and word.endswith(("ches", "shes", "xes", "zes", "oes")):
-            word = word[:-2]
-        elif len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
-            word = word[:-1]
-        normalized.append(word)
-    phrase = " ".join(normalized)
-    for alias, canonical in _INGREDIENT_ALIASES.items():
-        phrase = phrase.replace(alias, canonical)
-    return phrase.split()
-
-
-def _ingredient_matches(left: str, right: str) -> bool:
-    left_words = _ingredient_tokens(left)
-    right_words = _ingredient_tokens(right)
-    if not left_words or not right_words:
-        return False
-    if len(left_words) == 1 or len(right_words) == 1:
-        return left_words == right_words
-    return any(
-        right_words[index:index + len(left_words)] == left_words
-        for index in range(len(right_words) - len(left_words) + 1)
-    ) or any(
-        left_words[index:index + len(right_words)] == right_words
-        for index in range(len(left_words) - len(right_words) + 1)
-    )
-
-
-def pantry_coverage(
-    recipe: Recipe,
-    pantry_items: list[dict],
-    pantry_ids: dict[str, str | None],
-) -> list[str]:
-    recipe_ids = set(recipe.ingredient_ids)
-    recipe_names = [
-        ingredient.name for ingredient in recipe.ingredients if ingredient.name.strip()
-    ] + [name for name in recipe.ingredient_keywords if name.strip()]
-    matches: list[str] = []
-    for item in pantry_items:
-        name = str(item.get("name", "")).strip()
-        if not name:
-            continue
-        ingredient_id = pantry_ids.get(name.casefold())
-        if (ingredient_id and ingredient_id in recipe_ids) or any(
-            _ingredient_matches(name, recipe_name) for recipe_name in recipe_names
-        ):
-            matches.append(name)
-    return list(dict.fromkeys(matches))
 
 
 def _fuzzy_in_blob(needle: str, blob: str) -> bool:
@@ -175,14 +127,19 @@ def _build_semantic_query(req: SearchRequest) -> str:
     return " ".join(parts) if parts else "recipe dinner"
 
 
-def _reason(recipe: Recipe, score: float, origin: str) -> str:
+def _reason(recipe: Recipe, score: float, origin: str, rating: int | None = None) -> str:
     bits: list[str] = []
-    bits.append("from web search" if origin == "web" else "from your library")
+    bits.append(
+        {"web": "from web search", "shared": "from the Thyme library"}.get(origin, "from your library")
+    )
     if recipe.difficulty:
         bits.append(recipe.difficulty)
     if recipe.total_time_minutes is not None:
         bits.append(f"{recipe.total_time_minutes} min")
     bits.append(f"match {score:.0%}")
+    rated = rating_reason(rating)
+    if rated:
+        bits.append(rated)
     return " · ".join(bits)
 
 
@@ -196,6 +153,8 @@ def reject_reason(
     allergies: list[str] | None = None,
     pantry_matches: list[str] | None = None,
     require_pantry_match: bool = False,
+    pantry_missing: list[str] | None = None,
+    pantry_missing_max: int = 0,
 ) -> str | None:
     blob = recipe.filter_blob()
     recipe_ingredient_ids = set(recipe.ingredient_ids)
@@ -210,6 +169,8 @@ def reject_reason(
         return f"contains allergen {', '.join(sorted(hit_allergens))}"
     if require_pantry_match and not pantry_matches:
         return "does not use an ingredient from your pantry"
+    if pantry_missing is not None and len(pantry_missing) > pantry_missing_max:
+        return f"missing {len(pantry_missing)} pantry ingredient(s): {', '.join(pantry_missing[:4])}"
     for item in include:
         if not _fuzzy_in_blob(_norm(item), blob):
             return f"missing “{item}”"
@@ -220,6 +181,17 @@ def reject_reason(
         if recipe.total_time_minutes > max_time:
             return f"takes {recipe.total_time_minutes} min (max {max_time})"
     return None
+
+
+def _pantry_missing(recipe: Recipe, req: SearchRequest, pantry_items, pantry_ids) -> list[str] | None:
+    """What the pantry lacks for this recipe, when the pantry-only filter is on (else None).
+    A recipe with no ingredients to check can't be vouched for, so it counts as missing everything."""
+    if not req.pantry_only:
+        return None
+    coverage = recipe_pantry_coverage(recipe, pantry_items, pantry_ids)
+    if not coverage.known:
+        return ["its ingredients"] * (req.pantry_missing_max + 1)
+    return coverage.missing
 
 
 def search(
@@ -241,16 +213,16 @@ def search(
     excludes = merge_excludes(user_settings.always_exclude_ingredients, req.exclude_ingredients)
     allergies = user_settings.allergies or []
     pantry_items = pantry_store.list_items(user_id)
-    ingredient_table = load_ingredient_table() if pantry_items else {}
-    pantry_ids = {
-        str(item.get("name", "")).strip().casefold(): resolve_ingredient_id(
-            str(item.get("name", "")), ingredient_table
-        )
-        for item in pantry_items
-        if str(item.get("name", "")).strip()
-    }
+    pantry_ids = pantry_ingredient_ids(pantry_items)
+    if req.pantry_only and not pantry_items:
+        # Nothing can be "made from the pantry" yet; say so instead of searching.
+        return SearchResponse(results=[], pantry_empty=True)
     semantic_q = _build_semantic_query(req)
     local_results: list[SearchHit] = []
+    # Unclamped score + rating adjustment, used only for ordering so a 5-star
+    # recipe can't tie with an unrated one at the 1.0 display cap.
+    rank_scores: dict[str, float] = {}
+    ratings = ratings_for_user(user_id)
     seen: set[str] = set()
     activity: list[dict[str, Any]] = []
 
@@ -265,25 +237,44 @@ def search(
                 "message": f"Embedding search over library (query: {semantic_q!r})…",
             }
         )
-        hits = search_recipes(
-            user_id,
-            query=semantic_q,
-            n_results=max(
-                req.limit * (5 if pantry_items else 3),
-                40 if pantry_items else 24,
-            ),
-            difficulty=req.difficulty,
-            cuisine=req.cuisine,
+        n_results = max(
+            req.limit * (5 if pantry_items else 3),
+            40 if pantry_items else 24,
         )
-        for hit in hits:
-            recipe = store.get(user_id, hit["recipe_id"])
+        if req.pantry_only:
+            n_results = max(n_results, PANTRY_ONLY_CANDIDATES)  # a strict filter needs a deeper pool
+        # Two indexes, one pipeline: the user's own recipes ("me") and the shared
+        # Thyme library ("shared"). Scores are comparable (same model + metric), so
+        # hits from both go through identical filters and are ranked together.
+        sources: list[tuple[str, str]] = [("me", user_id)]
+        if req.include_shared:
+            sources.append(("shared", SHARED_USER_ID))
+        my_copies: set[str] | None = None  # shared ids the user already copied
+        candidates: list[tuple[str, dict[str, Any]]] = []
+        for owner, index_owner in sources:
+            for hit in search_recipes(
+                index_owner,
+                query=semantic_q,
+                n_results=n_results,
+                difficulty=req.difficulty,
+                cuisine=req.cuisine,
+            ):
+                candidates.append((owner, hit))
+        for owner, hit in candidates:
+            recipe = store.get(user_id if owner == "me" else SHARED_USER_ID, hit["recipe_id"])
             if not recipe:
                 continue
+            if owner == "shared":
+                if my_copies is None:
+                    my_copies = copied_shared_ids(user_id, store)
+                if recipe.recipe_id in my_copies:
+                    continue  # the user's own copy wins; don't show both
             pantry_matches = pantry_coverage(recipe, pantry_items, pantry_ids)
+            pantry_missing = _pantry_missing(recipe, req, pantry_items, pantry_ids)
             why = reject_reason(
                 recipe, req.include_ingredients, excludes, req.max_time_minutes,
                 req.include_ingredient_ids, req.exclude_ingredient_ids, allergies,
-                pantry_matches, req.require_pantry_match,
+                pantry_matches, req.require_pantry_match, pantry_missing, req.pantry_missing_max,
             )
             if why or not _passes_tags(recipe, req.tags):
                 note(
@@ -295,22 +286,37 @@ def search(
                     }
                 )
                 continue
+            ref = recipe_ref(owner, recipe.recipe_id)
+            rating = ratings.get(ref)
+            if is_excluded(rating, recipe.title, req.query):
+                note(
+                    {
+                        "stage": "filter",
+                        "message": f"Skipped “{recipe.title}” — you marked it not for me",
+                        "rejected": True,
+                        "title": recipe.title,
+                    }
+                )
+                continue
             seen.add(recipe.recipe_id)
-            score = min(
-                1.0,
-                float(hit["score"]) + min(0.10, 0.025 * len(pantry_matches)),
-            )
+            base = float(hit["score"]) + min(0.10, 0.025 * len(pantry_matches))
+            rank_scores[ref] = base + rating_adjustment(rating)
+            score = min(1.0, max(0.0, rank_scores[ref]))
             local_results.append(
                 SearchHit(
                     recipe=recipe,
                     score=score,
-                    reason=_reason(recipe, score, "local"),
+                    reason=_reason(recipe, score, "shared" if owner == "shared" else "local", rating),
                     origin="local",
+                    recipe_owner=owner,
                     pantry_matches=pantry_matches,
+                    pantry_missing=pantry_missing,
                 )
             )
         local_results = sorted(
-            local_results, key=lambda h: h.score, reverse=True
+            local_results,
+            key=lambda h: rank_scores.get(recipe_ref(h.recipe_owner, h.recipe.recipe_id), h.score),
+            reverse=True,
         )[: req.limit]
         note(
             {
@@ -393,10 +399,11 @@ def search(
             )
             for recipe in candidates:
                 pantry_matches = pantry_coverage(recipe, pantry_items, pantry_ids)
+                pantry_missing = _pantry_missing(recipe, req, pantry_items, pantry_ids)
                 why = reject_reason(
                     recipe, req.include_ingredients, excludes, req.max_time_minutes,
                     req.include_ingredient_ids, req.exclude_ingredient_ids, allergies,
-                    pantry_matches, req.require_pantry_match,
+                    pantry_matches, req.require_pantry_match, pantry_missing, req.pantry_missing_max,
                 )
                 if why or not _passes_tags(recipe, req.tags):
                     note(
@@ -420,6 +427,7 @@ def search(
                         reason=_reason(recipe, score, "web"),
                         origin="web",
                         pantry_matches=pantry_matches,
+                        pantry_missing=pantry_missing,
                     )
                 )
             web_previews = len(web_results)
@@ -635,13 +643,24 @@ def recommend(user_id: str, message: str, filters: SearchRequest, *, limit: int 
     response = search(user_id, filters)
     matches = response.results[: filters.limit]
     if not matches:
+        answer = "I couldn't find a match in the selected sources. Try broadening your request or changing the filters."
+        if response.pantry_empty:
+            answer = "Your pantry is empty, so there's nothing to match yet. Add what you have on the Pantry page, then try again."
+        elif filters.pantry_only:
+            allowed = filters.pantry_missing_max
+            answer = (
+                "Nothing in your library or the Thyme library can be made from your pantry "
+                + ("with everything on hand" if allowed == 0 else f"missing at most {allowed} item{'s' if allowed != 1 else ''}")
+                + ". Try allowing more missing items, or add more to your pantry."
+            )
         return RecommendResponse(
-            answer="I couldn't find a match in the selected sources. Try broadening your request or changing the filters.",
+            answer=answer,
             matches=[],
             web_queried=response.web_queried,
             web_query=response.web_query,
             activity=response.activity,
             pantry_updates=pantry_updates,
+            pantry_empty=response.pantry_empty,
         )
     settings = get_store().get(user_id)
     model = build_chat_model(

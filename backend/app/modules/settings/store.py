@@ -87,6 +87,21 @@ def _normalize_servings(raw: object) -> int:
     return max(1, min(48, value))
 
 
+DEFAULT_DINNER_TIME = "18:00"
+
+
+def normalize_dinner_time(value) -> str:
+    """"HH:MM" on a 15-minute step (the Plan page's default meal time); anything else -> 6:00 PM."""
+    try:
+        hour, minute = str(value).strip().split(":")[:2]
+        hour, minute = int(hour), int(minute)
+    except (TypeError, ValueError):
+        return DEFAULT_DINNER_TIME
+    if not (0 <= hour <= 23 and minute in (0, 15, 30, 45)):
+        return DEFAULT_DINNER_TIME
+    return f"{hour:02d}:{minute:02d}"
+
+
 @dataclass
 class UserSettings:
     user_id: str
@@ -109,6 +124,7 @@ class UserSettings:
     kroger_refresh_token: str | None = None
     kroger_store: dict[str, str] | None = None
     shopping_preference: ShoppingPreference = "cheapest"
+    dinner_time: str = DEFAULT_DINNER_TIME  # "HH:MM", the usual dinner time the planner defaults to
 
     def provider_for(self, task: LlmTask | None = None) -> Provider:
         """Resolve the provider for a task, falling back to the default."""
@@ -140,6 +156,7 @@ class UserSettings:
             "units": self.units,
             "default_servings": self.default_servings,
             "shopping_preference": self.shopping_preference,
+            "dinner_time": normalize_dinner_time(self.dinner_time),
             "inactive_calendar_ids": list(self.inactive_calendar_ids or []),
         }
 
@@ -185,6 +202,7 @@ class UserSettings:
             shopping_preference=_normalize_preference(
                 payload.get("shopping_preference")
             ),
+            dinner_time=normalize_dinner_time(payload.get("dinner_time")),
         )
 
     def secret_payload(self) -> dict:
@@ -210,6 +228,7 @@ class UserSettings:
             "kroger_refresh_token": self.kroger_refresh_token,
             "kroger_store": self.kroger_store,
             "shopping_preference": self.shopping_preference,
+            "dinner_time": normalize_dinner_time(self.dinner_time),
         }
 
 
