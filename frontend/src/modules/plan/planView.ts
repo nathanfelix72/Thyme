@@ -293,6 +293,8 @@ export type PlanSettings = {
   /** Recipes the person is making on a given night. */
   fixed?: { date: string; recipe_id: string }[];
   aims?: string[];
+  busy_style?: "auto" | "slow_make_ahead" | "leftovers" | "quick";
+  lunches?: boolean;
 };
 
 // ---------------------------------------------------------------------------------------- the planner's answer

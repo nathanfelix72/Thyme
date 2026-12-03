@@ -13,11 +13,8 @@ import type { BudgetWeek } from "./weekView.ts";
 import type { PlanRecipe } from "./planApi";
 import { draftKey, draftWeeks, parseDraft, writeDraft } from "./planDraft.ts";
 import type { Draft, Run } from "./planDraft.ts";
-import {
-  addDays, addedLine, cellsFromPrompt, chatHistory, customSettings, defaultAims, defaultCells, dinnerDates, firstReminder, isoDate, joinNames,
-  parseDate, parsePrompt, passedNights, planFrom, replyNote, stripMeals, sundayOf, swapMessage, unpickedCount, wantsNextWeek, PLAIN_REQUEST,
-} from "./planView.ts";
-import type { AimId, Cell, MealPlan, PlanSettings, PlannedMeal, WeekOverview } from "./planView.ts";
+import { addedLine, chatHistory, firstReminder, isoDate, parseDate, planFrom, replyNote, swapMessage } from "./planView.ts";
+import type { MealPlan, PlanSettings, PlannedMeal, WeekOverview } from "./planView.ts";
 
 export type { Run };
 
@@ -58,14 +55,6 @@ export function usePlanFlow(weekStart: Date, showWeek: (start: Date) => void) {
   const start = isoDate(weekStart);
   const [loaded, setLoaded] = useState<{ start: string; week: WeekOverview } | null>(null);
   const [recipes, setRecipes] = useState<PlanRecipe[]>([]);
-  const [prompt, setPrompt] = useState("");
-  const [custom, setCustom] = useState(false);
-  const [cells, setCells] = useState<Record<string, Cell> | null>(null);
-  const [servings, setServings] = useState<number | null>(null);
-  const [budget, setBudget] = useState<string | null>(null);
-  const [maxMinutes, setMaxMinutes] = useState("");
-  const [leftovers, setLeftovers] = useState(true);
-  const [aims, setAims] = useState<AimId[] | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   /** The plan just added, still on screen (its draft is gone: the calendar has it now). */
   const [done, setDone] = useState<{ week: string; draft: Draft; added: Added } | null>(null);
@@ -130,79 +119,35 @@ export function usePlanFlow(weekStart: Date, showWeek: (start: Date) => void) {
 
   const week = loaded?.week ?? null;
   const days = useMemo(() => (loaded?.start === start ? loaded.week.days : []), [loaded, start]);
-  const weeklyBudget = week?.defaults.weekly_budget ?? null;
-  const calendarOn = week?.calendar_connected ?? false;
-  // What's shown in Customize: the person's edits, else the calendar-based defaults.
-  const shownCells = cells ?? defaultCells(days);
-  const shownServings = servings ?? week?.defaults.household ?? 4;
-  const shownBudget = budget ?? (weeklyBudget ? String(Math.round(weeklyBudget)) : "");
-  const shownAims = aims ?? defaultAims({ calendar: calendarOn, budget: weeklyBudget });
-  const titles = useMemo(() => new Map(recipes.map((r) => [r.title.toLowerCase(), r.recipe_id])), [recipes]);
-  const unpicked = custom ? unpickedCount(shownCells, new Set(titles.keys())) : 0;
-
   function reset() {
     setFailure(null);
     setDone(null);
     setOverGuard(false);
   }
 
-  /** Plan my week. */
-  async function plan() {
-    if (working.has(key) || !days.length) return;
-    let busyKey = key;
-    setWorking(busyKey, "planning");
+  /** Plan my week, with what the popup collected. Replaces any draft; nights with meals aren't in `settings`. */
+  async function planWith(settings: PlanSettings, message: string, said: string) {
+    if (working.has(key)) return;
+    setWorking(key, "planning");
     reset();
-    const startedAt = Date.now();
     try {
-      const typed = parsePrompt(prompt);
-      let first = start;
-      let nights = days;
-      // "next week" while this week is on screen: move the strip along and plan that one.
-      if (!custom && wantsNextWeek(prompt) && start === isoDate(sundayOf(new Date()))) {
-        first = addDays(start, 7);
-        const r = await getWeek(first, timezone);
-        if (!r.ok) return setFailure(r.text);
-        nights = r.body.days;
-        setWorking(busyKey, null);
-        busyKey = draftKey(user, first);
-        setWorking(busyKey, "planning");
-        showWeek(parseDate(first));
-      }
-      const chosen: PlanSettings | null = custom
-        ? customSettings({ start: first, cells: shownCells, servings: shownServings, budget: shownBudget, maxMinutes, leftovers, aims: shownAims, recipeIds: titles })
-        : null;
-      const dates = chosen ? chosen.dates : dinnerDates(cellsFromPrompt(nights, typed), first);
-      const passed = custom ? [] : passedNights(nights, typed);
-      if (!dates.length) {
-        return setFailure(passed.length
-          ? `${joinNames(passed)} ${passed.length === 1 ? "has" : "have"} already passed. Move to next week, or name other days.`
-          : "There's no dinner to plan. Pick at least one night.");
-      }
-      const settings: PlanSettings = chosen
-        ?? { dates, ...(typed.servings ? { servings: typed.servings } : {}), ...(typed.budget ? { budget: typed.budget } : {}) };
-      const message = prompt.trim() || PLAIN_REQUEST;
-      const said = prompt.trim() || `Plan ${dates.length} dinner${dates.length === 1 ? "" : "s"}.`;
       const fresh: Draft = {
-        run: { said, plan: null, turns: [], settings, note: null, startedAt },
+        run: { said, plan: null, turns: [], settings, note: null, startedAt: Date.now() },
         planId: crypto.randomUUID(), scheduled: [], posted: [], locked: false,
       };
-      saveDraft(busyKey, fresh);
+      saveDraft(key, fresh);
       const r = await sendChat(message, timezone, [], settings);
       const found = r.ok ? planFrom(r.body) : null;
       if (!r.ok || !found) {
-        saveDraft(busyKey, null);
+        saveDraft(key, null);
         return setFailure(r.ok ? r.body.message : r.text);
       }
-      const skipped = passed.length ? `${joinNames(passed)} ${passed.length === 1 ? "has" : "have"} passed, so I planned the rest.` : null;
-      saveDraft(busyKey, {
+      saveDraft(key, {
         ...fresh,
-        run: {
-          ...fresh.run, plan: found, note: [skipped, replyNote(r.body)].filter(Boolean).join(" ") || null,
-          turns: [{ role: "user", content: message }, { role: "assistant", content: r.body.message }],
-        },
+        run: { ...fresh.run, plan: found, note: replyNote(r.body), turns: [{ role: "user", content: message }, { role: "assistant", content: r.body.message }] },
       });
     } finally {
-      setWorking(busyKey, null);
+      setWorking(key, null);
     }
   }
 
@@ -238,7 +183,6 @@ export function usePlanFlow(weekStart: Date, showWeek: (start: Date) => void) {
   function startOver() {
     reset();
     saveDraft(key, null);
-    setPrompt("");
   }
 
   const draftCount = () => draftWeeks(window.localStorage, user, isoDate(new Date())).length;
@@ -332,15 +276,9 @@ export function usePlanFlow(weekStart: Date, showWeek: (start: Date) => void) {
     }
   }
 
-  /** Meals for the week strip: dashed while a draft, solid once on the calendar. */
-  const planned = useMemo(() => stripMeals(run?.plan ?? null, scheduled, days), [run, scheduled, days]);
-
   return {
-    timezone, start, week, recipes, days,
-    prompt, setPrompt, custom, setCustom,
-    cells: shownCells, setCells, servings: shownServings, setServings, budget: shownBudget, setBudget,
-    maxMinutes, setMaxMinutes, leftovers, setLeftovers, aims: shownAims, setAims, unpicked,
-    run, failure, planning, adding, added, locked, scheduled, failedEvents, overGuard, setOverGuard, planned,
-    plan, revise, swap, cheaper, startOver, addToCalendar, draftCount, cleared, budgetWeek,
+    timezone, start, week, recipes, days, budgetWeek,
+    run, failure, planning, adding, added, locked, scheduled, failedEvents, overGuard, setOverGuard,
+    planWith, revise, swap, cheaper, startOver, addToCalendar, draftCount, cleared,
   };
 }

@@ -8,7 +8,8 @@ import { GoogleSetupGuide } from "./GoogleSetupGuide";
 import { eventsFor, isPostable } from "./busyDays";
 import { PlanThread } from "../plan/PlanThread";
 import { ClearPlans } from "../plan/ClearPlans";
-import { PromptBox } from "../plan/PromptBox";
+import { PlanWizard } from "../plan/PlanWizard";
+import { toRequest } from "../plan/wizard.ts";
 import { DayCards, EmptyWeek, SummaryBar, WeekHeader } from "../plan/WeekCards";
 import { buildCards, hasPlanned } from "../plan/weekView.ts";
 import { isoDate } from "../plan/planView.ts";
@@ -250,7 +251,7 @@ export function CalendarPage() {
   const [weekStart, setWeekStart] = useState(() => sundayOf(new Date()));
   const flow = usePlanFlow(weekStart, setWeekStart);
   const [showFull, setShowFull] = useState(false);
-  const [planOpen, setPlanOpen] = useState(false);
+  const [planOpen, setPlanOpen] = useState<HTMLElement | null>(null);
   const [opened, setOpened] = useState<Recipe | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -578,10 +579,12 @@ export function CalendarPage() {
 
   const today = isoDate(new Date());
   const cards = buildCards({ start: flow.start, days: flow.days, plan: flow.run?.plan ?? null, added: flow.scheduled, budget: flow.budgetWeek, today, timezone: flow.timezone });
-  const empty = flow.days.length > 0 && !hasPlanned(cards) && !flow.run && !planOpen;
+  const empty = flow.days.length > 0 && !hasPlanned(cards) && !flow.run;
   const planButton = (
-    <button type="button" className="plan-btn plan-btn--big" disabled={flow.planning || flow.adding} onClick={() => setPlanOpen(true)}>
-      Plan my week
+    <button type="button" className="plan-btn plan-btn--big" onClick={(e) => setPlanOpen(e.currentTarget)}
+      disabled={flow.planning || flow.adding || !connected || !flow.days.some((d) => d.label !== "past")}
+      title={connected ? undefined : "Connect your calendar first"}>
+      {flow.run?.plan && !flow.added ? "Plan again" : "Plan my week"}
     </button>
   );
 
@@ -770,7 +773,24 @@ export function CalendarPage() {
           </SummaryBar>
           {empty ? <EmptyWeek actions={planButton} /> : null}
           <DayCards cards={cards} recipes={flow.recipes} onOpen={(id) => void openRecipe(id)} />
-          {flow.run ? <PlanThread flow={flow} /> : planOpen ? <PromptBox flow={flow} /> : null}
+          {flow.failure && !flow.run ? <p className="plan-notice" role="alert">{flow.failure}</p> : null}
+          {flow.run ? <PlanThread flow={flow} /> : null}
+          {planOpen && flow.days.length ? (
+            <PlanWizard
+              days={flow.days}
+              defaults={{ household: flow.week?.defaults.household ?? 4, weeklyBudget: flow.week?.defaults.weekly_budget ?? null,
+                spent: flow.budgetWeek?.budget?.estimated_total ?? 0, calendar: connected }}
+              recipes={flow.recipes}
+              returnTo={planOpen}
+              onClose={() => setPlanOpen(null)}
+              onSubmit={(choices) => {
+                setPlanOpen(null);
+                const ids = new Map(flow.recipes.map((r) => [(r as { title: string }).title.toLowerCase(), r.recipe_id]));
+                const { settings, message: text, said } = toRequest(choices, flow.days, ids);
+                void flow.planWith(settings, text, said);
+              }}
+            />
+          ) : null}
           {connected ? (
             <ClearPlans timezone={flow.timezone} drafts={flow.draftCount} disabled={flow.planning || flow.adding}
               onCleared={() => { flow.cleared(); void load(); }} />
