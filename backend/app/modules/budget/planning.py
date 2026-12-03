@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 import random
+import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any, Callable
@@ -46,6 +47,33 @@ LOOKUP_WORKERS = 5
 MIN_SAVING = 0.50  # a swap must save at least this much to count as "cheaper"
 ALTERNATIVES_SEARCH_LIMIT = 20
 
+# ---- double batches ("make a double batch" for leftovers) ----------------------------------
+# Prices here are one full package per ingredient, so a double batch is modelled as a SECOND package
+# of each BULK ingredient (meat and other proteins, fresh produce, dairy, canned goods, pasta / rice /
+# grains, bread and tortillas). Everything in these categories is NOT doubled: you already have
+# enough, or a double batch doesn't use twice as much (spices, dried herbs, seasoning packets,
+# oils, vinegars, condiments and sauces, baking staples, other pantry staples).
+NON_DOUBLED_CATEGORIES = frozenset({
+    "spice", "seasoning", "herb", "oil", "acid", "condiment", "sauce", "dipping_sauce", "dressing_sauce",
+    "dressing", "spread", "spreads", "nut_butter", "baking", "sweetener", "starch", "beverages", "curry",
+})
+# For ingredients with no (or a muddled) catalog category: names that are never doubled.
+NON_DOUBLED_NAME_PATTERN = re.compile(
+    r"^(?:salt|pepper|sugar|flour|water|honey|yeast)$"
+    r"|\b(?:black pepper|kosher salt|sea salt|baking powder|baking soda|cornstarch|vinegar|extract|vanilla|seasoning|spices?"
+    r"|cumin|paprika|oregano|cinnamon|nutmeg|cayenne|garlic powder|onion powder|chili powder|italian seasoning"
+    r"|ketchup|mustard|mayo|mayonnaise|worcestershire|sauce|dressing|syrup|olive oil|vegetable oil|cooking oil|oil|dried [a-z]+)\b",
+    re.I,
+)
+
+
+def doubles_in_double_batch(name: str, category: str | None, pantry_staple: bool = False) -> bool:
+    """Whether a double batch buys a second package of this ingredient."""
+    if pantry_staple or (category or "").strip().lower() in NON_DOUBLED_CATEGORIES:
+        return False
+    return not NON_DOUBLED_NAME_PATTERN.search(name.strip().lower())
+
+
 REASON_NOT_CONFIGURED = "not_configured"
 REASON_NO_STORE = "no_store"
 REASON_LOOKUP_FAILED = "lookup_failed"
@@ -74,6 +102,7 @@ class Need:
     ingredient_id: str
     name: str
     term: str
+    doubles: bool = False  # a double batch buys a second package of it (see doubles_in_double_batch)
 
 
 @dataclass
@@ -120,7 +149,10 @@ def recipe_needs(user_id: str, recipe_id: str, pantry_items: list[dict], pantry_
         if entry is None:
             result.unmatched.append((name, "Ingredient not found in the catalog"))
             continue
-        result.needs.append(Need(ingredient.ingredient_id, name, kroger_search_term(entry.id, entry.aliases)))
+        result.needs.append(Need(
+            ingredient.ingredient_id, name, kroger_search_term(entry.id, entry.aliases),
+            doubles=doubles_in_double_batch(name, getattr(entry, "category", None), bool(getattr(entry, "pantry_staple", False))),
+        ))
     return result
 
 
@@ -240,6 +272,15 @@ class Session:
             return 0.0
         return max(0.0, min(1.0, 1.0 - extra / alone))
 
+    def double_extra(self, recipe_id: str) -> float:
+        """What a double batch of this recipe adds: a second package of each bulk ingredient."""
+        needs = self.needs(recipe_id)
+        if needs is None:
+            return 0.0
+        bulk = [n for n in needs.needs if n.doubles]
+        self.prefetch(bulk)
+        return round(sum(self.price_of(n) or 0.0 for n in bulk), 2)
+
     def drop_saving(self, recipe_id: str, plan_ids: list[str]) -> float | None:
         """What you'd save by removing this meal from the plan (leave-one-out marginal cost)."""
         rest = list(plan_ids)
@@ -351,10 +392,14 @@ def estimate_plan_cost(
     needs_by_meal = [session.needs(rid) if rid else None for rid in ids]
     unique: dict[str, Need] = {}
     uses: dict[str, int] = {}
-    for rn in needs_by_meal:
-        for need in (rn.needs if rn else []):
+    packages: dict[str, int] = {}  # packages to buy: 2 when a double batch needs a bulk ingredient
+    for meal, rn in zip(meals, needs_by_meal):
+        if meal.get("leftovers_of") or rn is None:
+            continue  # leftovers add nothing: the earlier double batch already covers them
+        for need in rn.needs:
             unique.setdefault(need.ingredient_id, need)
             uses[need.ingredient_id] = uses.get(need.ingredient_id, 0) + 1
+            packages[need.ingredient_id] = max(packages.get(need.ingredient_id, 1), 2 if meal.get("batch") == "double" and need.doubles else 1)
     session.prefetch(list(unique.values()))
 
     if unique and session.errors and not any(isinstance(session._prices.get(i), Priced) for i in unique):
@@ -368,6 +413,10 @@ def estimate_plan_cost(
     pantry: dict[str, list[str]] = {}
     for meal, rn in zip(meals, needs_by_meal):
         label = meal.get("meal_name") or (rn.title if rn else "Meal")
+        if meal.get("leftovers_of"):
+            out_meals.append({"date": meal.get("date"), "recipe_id": meal.get("recipe_id"), "meal_name": label, "cost": 0.0,
+                              "marginal_cost": 0.0, "on_sale": False, "sale_items": [], "leftovers": True})
+            continue
         if rn is None:
             out_meals.append({"date": meal.get("date"), "recipe_id": meal.get("recipe_id"), "cost": None, "marginal_cost": None, "on_sale": False, "sale_items": []})
             unpriced.append({"name": label, "reason": "Recipe isn't in your library, so it can't be priced"})
@@ -380,14 +429,18 @@ def estimate_plan_cost(
             if not isinstance(priced, Priced):
                 unpriced.append({"name": need.name, "reason": priced, "meal": label})
                 continue
-            cost += priced.price
+            copies = 2 if meal.get("batch") == "double" and need.doubles else 1
+            cost += priced.price * copies
             if uses[need.ingredient_id] == 1:
-                marginal += priced.price
+                marginal += priced.price * copies
             if priced.on_sale:
                 meal_sales.append(need.name)
+            count = packages[need.ingredient_id]
             line = grocery.setdefault(need.ingredient_id, {
                 "ingredient_id": need.ingredient_id, "name": need.name, "product": priced.product, "size": priced.size,
-                "price": priced.price, "regular_price": priced.regular_price, "on_sale": priced.on_sale, "meals": [],
+                "price": round(priced.price * count, 2), "unit_price": priced.price, "multiplier": count,
+                "regular_price": round(priced.regular_price * count, 2) if priced.regular_price else None,
+                "on_sale": priced.on_sale, "meals": [],
             })
             line["meals"].append(label)
         for name, why in rn.unmatched:
@@ -399,6 +452,7 @@ def estimate_plan_cost(
             "date": meal.get("date"), "recipe_id": meal.get("recipe_id"), "meal_name": label,
             "cost": round(cost, 2), "marginal_cost": round(marginal, 2),
             "on_sale": bool(meal_sales), "sale_items": meal_sales,
+            **({"batch": "double"} if meal.get("batch") == "double" else {}),
         })
 
     total = round(sum(g["price"] for g in grocery.values()), 2)
@@ -432,8 +486,10 @@ def plan_cap(plan: dict[str, Any]) -> float | None:
 def attach(plan: dict[str, Any], user_id: str, *, session: Session | None = None) -> dict[str, Any]:
     """Add/refresh plan["budget"]. Never raises: planning must work without it."""
     try:
-        proposed = [m for m in plan.get("meals", []) if m.get("status") == "proposed"]
-        plan["budget"] = estimate_plan_cost(user_id, proposed, cap=plan_cap(plan), session=session)
+        from app.modules.calendar import busy_days
+
+        # Normal meals, plus the busy-day choices that cook something (leftovers ride on the earlier double batch).
+        plan["budget"] = estimate_plan_cost(user_id, busy_days.cost_meals(plan), cap=plan_cap(plan), session=session)
     except Exception:  # noqa: BLE001
         log.warning("could not estimate plan cost", exc_info=True)
         plan["budget"] = unavailable(REASON_LOOKUP_FAILED, cap=plan_cap(plan))

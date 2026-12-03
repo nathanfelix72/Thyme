@@ -67,7 +67,7 @@ def week_summary(user_id: str, start: date | None, timezone_name: str) -> dict[s
     begin = datetime.combine(week_start, time.min, tzinfo=zone)
     end = datetime.combine(week_end, time.min, tzinfo=zone)
     try:
-        events = google_client.list_thyme_cooking_events(settings.google_refresh_token, start=begin, end=end)
+        events = google_client.list_thyme_cooking_events(settings.google_refresh_token, start=begin, end=end, include_prep=True)
     except Exception as exc:  # noqa: BLE001
         log.warning("could not read cooking events for the budget week", exc_info=True)
         return {**base, "calendar_connected": False, "budget": planning.unavailable("no_calendar") | {"message": f"Couldn't read your calendar: {exc}"}}
@@ -79,15 +79,26 @@ def week_summary(user_id: str, start: date | None, timezone_name: str) -> dict[s
         if not recipe_id:
             recipe_id = match_recipe_by_title(user_id, event["meal_name"])
             matched_by = "title" if recipe_id else None
+        # A busy-day prep step (and a make-ahead's reheat) is part of the dinner it serves: one meal, on that date.
+        day = event.get("serves_date") or datetime.fromisoformat(event["start"]).astimezone(zone).date().isoformat()
+        key = (day, recipe_id or event["meal_name"].casefold())
+        existing = next((m for m in meals if m["_key"] == key), None)
+        if existing:
+            existing["batch"] = existing.get("batch") or event.get("batch")
+            continue
         meals.append({
-            "date": datetime.fromisoformat(event["start"]).astimezone(zone).date().isoformat(),
+            "_key": key,
+            "date": day,
             "meal_name": event["meal_name"],
             "start": event["start"],
             "end": event["end"],
             "recipe_id": recipe_id,
             "matched_by": matched_by,
+            "batch": event.get("batch"),
         })
 
+    for meal in meals:
+        meal.pop("_key", None)
     summary = planning.estimate_plan_cost(user_id, [m for m in meals if m["recipe_id"]])
     by_recipe = {m["recipe_id"]: m for m in summary.get("meals", [])}
     for meal in meals:

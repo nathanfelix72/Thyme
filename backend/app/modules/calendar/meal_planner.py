@@ -77,10 +77,12 @@ def scheduled_meals_by_date(user_id: str, request: AvailabilityRequest) -> dict[
     start = datetime.combine(request.start_date, time.min, tzinfo=zone)
     end = datetime.combine(request.start_date + timedelta(days=request.days), time.min, tzinfo=zone)
     result = {}
-    for event in list_thyme_cooking_events(settings.google_refresh_token, start=start, end=end):
+    for event in list_thyme_cooking_events(settings.google_refresh_token, start=start, end=end, include_prep=True):
         local = datetime.fromisoformat(event['start']).astimezone(zone)
-        if start <= local < end:
-            result.setdefault(local.date().isoformat(), []).append(event)
+        # A prep step belongs to the dinner it serves (a busy day), not the day it happens on.
+        day = event.get('serves_date') or local.date().isoformat()
+        if start <= local < end or (event.get('serves_date') and start.date().isoformat() <= day < end.date().isoformat()):
+            result.setdefault(day, []).append(event)
     return result
 
 
@@ -130,6 +132,11 @@ def generate_meal_plan(user_id: str, request: AvailabilityRequest, query: str = 
             used_recipe_ids.add(proposal['recipe_id'])
         proposals.append(proposal)
     proposals.sort(key=lambda p: p['date'])
+    # Busy days (no or too little time) get options -- slow cooker, leftovers, make-ahead, quick, skip -- instead of
+    # being dropped. A no-op unless some day found no meal; see calendar/busy_days.py.
+    from app.modules.calendar import busy_days
+    proposals = busy_days.add_busy_day_options(user_id, request, proposals, prefs={
+        'query': query, 'include_ingredients': include_ingredients or [], 'exclude_ingredients': exclude_ingredients or []})
     planned_meals = sum(p['status'] == 'proposed' for p in proposals)
     result = {
         'timezone': calendar['timezone'], 'start_date': request.start_date.isoformat(),
@@ -141,4 +148,4 @@ def generate_meal_plan(user_id: str, request: AvailabilityRequest, query: str = 
         'total_cooking_minutes': sum(p.get('duration_minutes', 0) for p in proposals),
         'requires_confirmation': bool(planned_meals), 'calendar_events_created': 0, 'meals': proposals,
     }
-    return budget_planning.attach(result, user_id)
+    return budget_planning.attach(busy_days.finalize(result), user_id)

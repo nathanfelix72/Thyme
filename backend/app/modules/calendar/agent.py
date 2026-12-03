@@ -796,6 +796,8 @@ def _budgeted(user_id, response, refresh=True):
     data = response.get("data") if isinstance(response, dict) else None
     if isinstance(data, dict) and isinstance(data.get("meals"), list) and (refresh or "budget" not in data):
         from app.modules.budget import planning as budget_planning
+        from app.modules.calendar import busy_days
+        busy_days.finalize(data)
         budget_planning.attach(data, user_id)
     return response
 
@@ -1352,6 +1354,12 @@ def run_agent(
         if current_editable_plan(history, timezone_name):
             return edit_result("Start a new chat to plan this homemade meal without replacing your existing draft.")
         pending_decision = direct_custom
+    # Busy-day choices on an existing draft ("make Tuesday leftovers", "slow cooker for Friday", "skip Wednesday").
+    if pending_decision is None:
+        from app.modules.calendar import busy_days
+        busy_edit = busy_days.handle(user_id, message, timezone_name, current_editable_plan(history, timezone_name))
+        if busy_edit is not None:
+            return _budgeted(user_id, edit_result(busy_edit.message, busy_edit.plan))
     # Budget requests on an existing draft ("make it cheaper", "keep it under $N", "swap Tuesday for
     # something cheaper"). Handled in budget/plan_edits.py; anything else falls through below.
     if pending_decision is None:

@@ -570,7 +570,7 @@ def schedule_cooking_event(
             detail="Unable to verify whether a meal is already scheduled. No new event was created.",
         ) from exc
 
-    if already_scheduled:
+    if already_scheduled and body.event_type == "cooking":  # prep steps aren't a day's meal
         raise HTTPException(
             status_code=409,
             detail="A Thyme meal is already scheduled for this day. Change it in Google Calendar first.",
@@ -586,6 +586,10 @@ def schedule_cooking_event(
             event_id=event_id,
             description=body.description,
             **({"recipe_id": body.recipe_id} if body.recipe_id else {}),
+            **({"title": body.title} if body.title else {}),
+            **({"event_type": body.event_type} if body.event_type != "cooking" else {}),
+            **({"serves_date": body.serves_date.isoformat()} if body.serves_date else {}),
+            **({"batch": body.batch} if body.batch else {}),
         )
 
     except PermissionError as exc:

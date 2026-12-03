@@ -564,7 +564,7 @@ def test_new_events_store_the_recipe_id(tmp_data, monkeypatch):
     start = datetime.now(ZoneInfo(TZ)) + timedelta(days=2)
     google_client.create_cooking_event("rt", meal_name="Alpha", start=start, end=start + timedelta(hours=1),
                                        event_id="e1", recipe_id="thyme-123")
-    assert sent["extendedProperties"]["private"] == {"source": "thyme", "event_type": "cooking", "thyme_recipe_id": "thyme-123"}
+    assert sent["extendedProperties"]["private"] == {"source": "thyme", "event_type": "cooking", "thyme_meal_name": "Alpha", "thyme_recipe_id": "thyme-123"}
     sent.clear()
     google_client.create_cooking_event("rt", meal_name="Alpha", start=start, end=start + timedelta(hours=1), event_id="e2")
     assert "thyme_recipe_id" not in sent["extendedProperties"]["private"]
