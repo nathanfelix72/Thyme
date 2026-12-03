@@ -38,11 +38,20 @@ CATALOG = [
 
 
 class ScriptedModel:
-    """Replies in order; the last reply repeats. Records what it was sent."""
+    """Replies in order; the last reply repeats. Records what it was sent.
 
-    def __init__(self, *replies):
+    `need` is what the need node gets back: a dict, None for no need, an
+    exception, or a list with one of those per attempt.
+    """
+
+    def __init__(self, *replies, need=None):
         self.replies = list(replies)
         self.prompts = []
+        self.need = need
+        self.need_prompts = []
+
+    def bind_tools(self, tools):
+        return Planner(self) if tools == [shop.state_need] else self
 
     def invoke(self, messages):
         self.prompts.append(messages)
@@ -52,6 +61,22 @@ class ScriptedModel:
         if isinstance(reply, Exception):
             raise reply
         return reply
+
+
+class Planner:
+    """The model as the need node sees it."""
+
+    def __init__(self, model):
+        self.model = model
+
+    def invoke(self, messages):
+        self.model.need_prompts.append(messages)
+        need = self.model.need
+        if isinstance(need, list):
+            need = need.pop(0) if len(need) > 1 else need[0]
+        if isinstance(need, Exception):
+            raise need
+        return AIMessage("") if need is None else calls(("state_need", need))
 
 
 def calls(*pairs):
@@ -94,8 +119,8 @@ def kroger(monkeypatch):
     return searches
 
 
-def run(*replies, **ctx):
-    model = ScriptedModel(*replies)
+def run(*replies, need=None, **ctx):
+    model = ScriptedModel(*replies, need=need)
     context = shop.ShopContext(location_id="STORE", **ctx)
     graph = shop.build_agent(model, context, InMemorySaver())
     result = shop.start(graph, "t", Ingredient(name="cream", quantity="1", unit="cup"))
@@ -144,7 +169,6 @@ def test_context_tools(kroger):
 
 def test_there_is_no_cart_tool():
     assert set(shop.TOOLS) == {
-        "state_need",
         "search_products",
         "get_product_details",
         "get_recipe_context",
@@ -394,21 +418,49 @@ def test_house_brand(brand, expected):
 
 
 def need(**kw):
-    return calls(("state_need", {"food": "heavy cream", **kw}))
+    return {"food": "heavy cream", **kw}
 
 
-def run_for(ingredient, *replies, **ctx):
-    model = ScriptedModel(*replies)
+def run_for(ingredient, *replies, need=None, **ctx):
+    model = ScriptedModel(*replies, need=need)
     context = shop.ShopContext(location_id="STORE", **ctx)
     graph = shop.build_agent(model, context, InMemorySaver())
     result = shop.start(graph, "t", ingredient, preference=context.shopping_preference)
     return result, model, graph
 
 
-def test_need_is_kept_and_is_not_a_lookup(kroger):
-    result, _, graph = run(need(form="fresh"), search(), propose())
+def test_need_is_stated_before_the_agent_starts(kroger):
+    result, model, graph = run(search(), propose(), need=need(form="fresh"))
     assert result["need"]["form"] == "fresh"
-    assert graph.get_state(shop._config("t")).values["lookups"] == 1
+    assert '"form": "fresh"' in model.prompts[0][-1].content
+    values = graph.get_state(shop._config("t")).values
+    assert (values["lookups"], values["turns"]) == (1, 2)
+
+
+def test_need_node_reads_the_recipe(kroger):
+    _, model, _ = run(NO_MATCH, need=need(), recipe_title="Alfredo")
+    assert "Alfredo" in model.need_prompts[0][1].content
+
+
+def test_need_failure_does_not_stop_the_agent(kroger):
+    result, _, _ = run(search(), propose(), need=RuntimeError("down"))
+    assert (result["status"], result["need"]) == ("proposed", None)
+
+
+def test_retry_restates_the_need_with_the_note(kroger):
+    needs = [need(form="fresh"), need(form="frozen")]
+    _, model, graph = run(search(), propose(), propose(B, [A]), need=needs)
+    result = shop.retry(graph, "t", "frozen please")
+    assert result["need"]["form"] == "frozen"
+    asked = model.need_prompts[1][1].content
+    assert "frozen please" in asked and '"form": "fresh"' in asked
+    assert '"form": "frozen"' in model.prompts[-1][-1].content
+
+
+def test_retry_keeps_the_old_need_if_restating_fails(kroger):
+    needs = [need(form="fresh"), RuntimeError("down")]
+    _, _, graph = run(search(), propose(), need=needs)
+    assert shop.retry(graph, "t", "again")["need"]["form"] == "fresh"
 
 
 def test_skipping_the_need_still_works(kroger):
@@ -422,7 +474,7 @@ def test_skipping_the_need_still_works(kroger):
 )
 def test_sloppy_need_is_tolerated(kroger, amount, expected):
     sent = need(amount=amount, must_have="unsalted", unit=None, form="x" * 500)
-    result, _, _ = run(sent, search(), propose())
+    result, _, _ = run(search(), propose(), need=sent)
     assert errors(result) == []
     assert result["need"]["amount"] == expected
     assert result["need"]["must_have"] == ["unsalted"]
@@ -458,14 +510,14 @@ def test_retry_may_nudge_again(kroger):
 
 def test_model_cannot_shrink_a_stated_amount(kroger):
     small = need(amount=1, unit="tbsp")
-    result, _, _ = run_for(QUART, small, search(), propose())
+    result, _, _ = run_for(QUART, search(), propose(), need=small)
     assert result["coverage"]["need"] == "32 fl oz"
     assert result["coverage"]["estimate"] is False
 
 
 def test_estimate_is_labelled_when_the_recipe_has_no_amount(kroger):
     result, _, _ = run_for(
-        Ingredient(name="cream"), need(amount=1, unit="cup"), search(), propose()
+        Ingredient(name="cream"), search(), propose(), need=need(amount=1, unit="cup")
     )
     assert result["coverage"]["need"] == "8 fl oz"
     assert result["coverage"]["estimate"] is True

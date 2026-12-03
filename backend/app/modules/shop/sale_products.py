@@ -38,7 +38,13 @@ from pydantic import BaseModel, Field
 
 from app.modules.shared import config
 from app.modules.shop import kroger_client
-from app.modules.shop.schemas import KrogerProduct, SaleItem, SaleMatch, WeeklyAd
+from app.modules.shop.schemas import (
+    KrogerProduct,
+    RecipeOnSale,
+    SaleItem,
+    SaleMatch,
+    WeeklyAd,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -409,11 +415,15 @@ def _lookup_all(
 
 
 def _products(
-    location_id: str, ad: WeeklyAd, wanted: dict[int, tuple[SaleItem, str | None]]
+    location_id: str,
+    ad: WeeklyAd,
+    wanted: dict[int, tuple[SaleItem, str | None]],
+    also: list[tuple[SaleItem, str]] = (),
 ) -> tuple[dict[int, list[KrogerProduct]], bool]:
     """The best few products for each wanted (item, AI term or None), by
     item id, and whether more are still being looked up. Starts lookups
-    as needed."""
+    as needed. `also` are more (item, AI term) to look up and save, for
+    ingredients bought as another product on the tile; not returned."""
     if not kroger_client.configured():
         return {}, False
     key = _lookup_key(ad, location_id)
@@ -434,6 +444,11 @@ def _products(
                 picked = []  # the tile's products may be the wrong ones
             if picked:
                 out[item_id] = picked[:PER_DEAL]
+        for item, term in also:
+            found = run.found.get(str(item.id))
+            # No record yet: the tile's own lookup comes first.
+            if found is not None and _for_term(item, found, term) is None:
+                todo.append((item, term))
         # After a failed lookup, wait before asking Kroger again.
         due = not run.failed or time.monotonic() >= run.last_attempt + _RETRY_SECONDS
         start = bool(todo) and not run.running and due
@@ -449,12 +464,18 @@ def products_for(
     location_id: str, ad: WeeklyAd, matches: list[SaleMatch]
 ) -> tuple[dict[int, list[KrogerProduct]], bool]:
     """Kroger products for each matched deal, the ones fitting the
-    recipe's product first."""
-    return _products(location_id, ad, {
-        m.item.id: (m.item, m.search_term)
-        for m in matches
-        if m.status == "matched" and m.search_term
-    })
+    recipe's product first. Ingredients bought as another product on the
+    tile have their own terms looked up too, for saved_products."""
+    matched = [m for m in matches if m.status == "matched" and m.search_term]
+    also = [
+        (m.item, term)
+        for m in matched
+        for term in dict.fromkeys(m.terms.values())
+        if term and term != m.search_term
+    ]
+    return _products(
+        location_id, ad, {m.item.id: (m.item, m.search_term) for m in matched}, also
+    )
 
 
 def products_for_ad(
@@ -472,6 +493,15 @@ def saved_products(
     """products_for from saved results only: no Kroger search, nothing
     started. A deal whose saved products don't fit the recipe's product
     gets none (rather than the tile's other products)."""
+    found = term_products(location_id, ad, [(m.item, m.search_term) for m in matches])
+    return {item_id: products for (item_id, _t), products in found.items()}
+
+
+def term_products(
+    location_id: str, ad: WeeklyAd, wanted: list[tuple[SaleItem, str]]
+) -> dict[tuple[int, str], list[KrogerProduct]]:
+    """The best few saved products for each (item, search term), by (item
+    id, term). Nothing is searched; terms not looked up yet are left out."""
     key = _lookup_key(ad, location_id)
     with _lock:
         run = _memory.get(key)
@@ -479,12 +509,72 @@ def saved_products(
     if found is None:
         found = _read_cache(key)
     out = {}
-    for m in matches:
-        saved = found.get(str(m.item.id))
-        picked = _for_term(m.item, saved, m.search_term) if saved else None
+    for item, term in wanted:
+        saved = found.get(str(item.id))
+        picked = _for_term(item, saved, term) if saved else None
         if picked:
-            out[m.item.id] = picked[:PER_DEAL]
+            out[(item.id, term)] = picked[:PER_DEAL]
     return out
+
+
+def deal_name(item: SaleItem, term: str) -> str:
+    """The product a search term is for, as the ad names it: on "Jif Peanut
+    Butter" with details "28 oz or Orville Redenbacher's Popcorn, 6 ct",
+    "orville redenbacher popcorn" -> "Orville Redenbacher's Popcorn". The
+    ad item's name when the term fits no single part better."""
+    want = _plain_words(term)
+    in_name = [p.strip() for p in re.split(r"\bor\b|,", item.name, flags=re.I)]
+    in_details = [
+        re.split(r"[,;]", p)[0].strip()
+        for p in re.split(r"\bor\b", item.details, flags=re.I)[1:]
+    ]
+    shared = lambda part: len(_plain_words(part) & want)  # noqa: E731
+    best = max(in_name + in_details, key=shared, default="")
+    if not best or shared(best) <= shared(item.name) or best in in_name:
+        # A product the name lists shares the tile's brand; one after "or"
+        # in the details has its own.
+        return item.name
+    return best
+
+
+def price_lines(
+    location_id: str, ad: WeeklyAd, recipes: list[RecipeOnSale]
+) -> tuple[list[RecipeOnSale], dict[tuple[int, str], float]]:
+    """Each recipe line's first deal described for its own product (name and
+    picture), and the dollars saved per (item id, term), for rank_by_savings."""
+    items = {i.id: i for i in ad.items}
+    keys = dict.fromkeys(
+        (i, t)
+        for recipe in recipes
+        for line in recipe.on_sale
+        for i, t in zip(line.item_ids, line.terms)
+        if i in items
+    )
+    found = term_products(location_id, ad, [(items[i], t) for i, t in keys])
+    savings = {}
+    for (item_id, term), products in found.items():
+        saved = item_savings(items[item_id], products[0])
+        if saved is not None:
+            savings[(item_id, term)] = saved
+    out = []
+    for recipe in recipes:
+        lines = []
+        for line in recipe.on_sale:
+            first = next(
+                ((items[i], t) for i, t in zip(line.item_ids, line.terms) if i in items),
+                None,
+            )
+            if first is not None:
+                item, term = first
+                products = found.get((item.id, term))
+                line = line.model_copy(update={
+                    "deal_name": deal_name(item, term),
+                    "image_url": (products[0].image_url if products else None)
+                    or item.image_url,
+                })
+            lines.append(line)
+        out.append(recipe.model_copy(update={"on_sale": lines}))
+    return out, savings
 
 
 SHOP_LIMIT = 24

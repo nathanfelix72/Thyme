@@ -116,13 +116,27 @@ class SaleMatch(BaseModel):
     status: Literal["pending", "matched", "unmatched", "failed"] = "pending"
     ingredients: list[str] = Field(default_factory=list)  # recipe ingredient names
     search_term: str = ""  # for finding the product at Kroger
+    # Ingredient name -> the term for the product it is bought as, when the
+    # ad item names several ("Jif Peanut Butter or Orville Redenbacher's
+    # Popcorn": peanut butter and popcorn need different searches).
+    terms: dict[str, str] = Field(default_factory=dict)
+
+    def term_for(self, ingredient: str) -> str:
+        return self.terms.get(ingredient) or self.search_term
 
 
 class IngredientOnSale(BaseModel):
     ingredient: str  # the line as the recipe words it
     item_ids: list[int]  # ad items (SaleMatch.item.id) it can be bought as
+    # The search term for this line's product on each of those items, in
+    # the same order (an item can name several products).
+    terms: list[str] = Field(default_factory=list)
     # Dollars saved buying it on sale (the best of its deals); None = unknown.
     savings: float | None = None
+    # The first deal as it applies to this line: the product it names
+    # ("Orville Redenbacher's Popcorn" on a Jif tile) and its picture.
+    deal_name: str = ""
+    image_url: str | None = None
 
 
 class RecipeOnSale(BaseModel):

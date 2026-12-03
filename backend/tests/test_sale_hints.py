@@ -129,3 +129,45 @@ def test_sale_label_marks_deal_products_only():
     assert sale_label(product("Tillamook Sharp Cheddar", brand="Tillamook", size="8 oz"),
                       deals) is None
     assert sale_label(product("Kroger Cheese Block", brand="Kroger", size="32 oz"), deals) is None
+
+
+def test_each_ingredient_gets_its_own_product_on_an_or_deal(monkeypatch):
+    """One tile, two products: popcorn must not be sent to search for Jif."""
+    from app.modules.recipes.schemas import Ingredient
+    from app.modules.shop import flipp, sale_hints, sale_match, sale_products
+    from app.modules.shop.schemas import KrogerProduct, SaleItem, SaleMatch, WeeklyAd
+
+    item = SaleItem(id=1, name="Jif Peanut Butter", brand="Jif", has_details=True,
+                    details="28 oz or Orville Redenbacher's Popcorn, 6 ct", price=2.99)
+    ad = WeeklyAd(flyer_id=7, merchant="Smith's", valid_from="", valid_to="", items=[item])
+    match = SaleMatch(item=item, status="matched",
+                      ingredients=["creamy peanut butter", "microwave popcorn"],
+                      search_term="jif peanut butter",
+                      terms={"microwave popcorn": "orville redenbacher popcorn"})
+    settings = SimpleNamespace(kroger_store={
+        "location_id": "loc", "name": "Smith's", "address": "1 Main St, Salt Lake City, UT 84101",
+    })
+    asked = []
+    monkeypatch.setattr(sale_hints, "get_store",
+                        lambda: SimpleNamespace(get=lambda _uid: settings))
+    monkeypatch.setattr(flipp, "saved_ad", lambda _zip, _name: ad)
+    monkeypatch.setattr(sale_match, "saved_matches", lambda _uid, _ad: [match])
+    monkeypatch.setattr(sale_products, "saved_products",
+                        lambda _loc, _ad, ms: asked.append([m.search_term for m in ms]) or {})
+
+    sales = sale_hints.for_order("u1", [
+        Ingredient(name="creamy peanut butter"), Ingredient(name="microwave popcorn"),
+    ])
+    butter, popcorn = sales.by_pos[0], sales.by_pos[1]
+    assert 'Search "jif peanut butter"' in butter.note
+    assert 'Search "orville redenbacher popcorn"' in popcorn.note
+    assert "or Orville Redenbacher's Popcorn, 6 ct" in popcorn.note  # the details
+    assert asked == [["jif peanut butter"], ["orville redenbacher popcorn"]]
+
+    # The sale popcorn is labelled; the 18-count box isn't the advertised size.
+    deals = popcorn.deals
+    six = KrogerProduct(upc="5" * 13, name="Orville Redenbacher's Butter Microwave Popcorn",
+                        brand="Orville Redenbacher's", size="6 ct")
+    big = six.model_copy(update={"upc": "6" * 13, "size": "18 ct"})
+    assert sale_hints.sale_label(six, deals).startswith("On sale: Jif Peanut Butter")
+    assert sale_hints.sale_label(big, deals) is None

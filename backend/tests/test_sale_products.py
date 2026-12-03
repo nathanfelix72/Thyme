@@ -348,3 +348,79 @@ def test_an_unexpected_error_also_waits_before_retrying(kroger, monkeypatch):
     found, loading = sale_products.products_for("01400390", ad, matches)
     assert found == {} and not loading
     assert len(calls) == 1  # not again straight away
+
+
+def test_an_ingredients_own_term_is_looked_up_for_the_order_note(kroger):
+    """Pepsi on a Coca-Cola tile: found by the ingredient's term, then
+    saved_products gives it to an order without searching."""
+    from app.modules.shop import sale_products
+    from app.modules.shop.schemas import SaleMatch
+
+    soda, ad = _soda(kroger)
+    match = SaleMatch(item=soda, status="matched", ingredients=["cola", "pepsi"],
+                      search_term="coca cola", terms={"pepsi": "pepsi"})
+    for _ in range(3):
+        sale_products.products_for("01400390", ad, [match])
+    assert kroger.searches == ["coca cola", "pepsi"]
+    own = match.model_copy(update={"search_term": match.term_for("pepsi")})
+    found = sale_products.saved_products("01400390", ad, [own])
+    assert [p.name for p in found[1]] == ["Pepsi Cola Soda 12-Pack"]
+
+
+@pytest.mark.parametrize(
+    ("name", "details", "term", "expected"),
+    [
+        ("Jif Peanut Butter", "28 oz or Orville Redenbacher's Popcorn, 6 ct",
+         "orville redenbacher popcorn", "Orville Redenbacher's Popcorn"),
+        ("Jif Peanut Butter", "28 oz or Orville Redenbacher's Popcorn, 6 ct",
+         "jif peanut butter", "Jif Peanut Butter"),
+        ("Coca-Cola, Pepsi or 7UP", "12-Pack, 12 oz", "pepsi", "Coca-Cola, Pepsi or 7UP"),
+        ("Kroger Ground Beef", "16 oz", "ground beef", "Kroger Ground Beef"),
+        ("Kroger Ground Beef", "16 oz", "", "Kroger Ground Beef"),
+    ],
+)
+def test_deal_name_is_the_lines_own_product(name, details, term, expected):
+    from app.modules.shop.sale_products import deal_name
+
+    assert deal_name(_item(1, name, details=details), term) == expected
+
+
+def test_recipe_lines_show_and_save_on_their_own_product(kroger):
+    """The popcorn line of a Jif tile shows the popcorn and its savings."""
+    from app.modules.shop import sale_products
+    from app.modules.shop.schemas import (
+        IngredientOnSale, RecipeOnSale, SaleMatch, WeeklyAd,
+    )
+
+    end = (datetime.now(timezone.utc) + timedelta(days=3)).isoformat()
+    tile = _item(1, "Jif Peanut Butter", brand="Jif", price=2.0,
+                 details="28 oz or Orville Redenbacher's Popcorn, 6 ct")
+    ad = WeeklyAd(flyer_id=10, merchant="Kroger", valid_from="", valid_to=end, items=[tile])
+    kroger.catalog = {
+        "jif peanut butter": [_product("Jif Creamy Peanut Butter", upc="1" * 13, brand="Jif",
+                                       size="28 oz", regular_price=4.0,
+                                       image_url="https://img/jif.jpg")],
+        "orville redenbacher popcorn": [_product(
+            "Orville Redenbacher's Butter Microwave Popcorn", upc="2" * 13,
+            brand="Orville Redenbacher's", size="6 ct", regular_price=3.0,
+            image_url="https://img/popcorn.jpg")],
+    }
+    match = SaleMatch(item=tile, status="matched",
+                      ingredients=["creamy peanut butter", "microwave popcorn"],
+                      search_term="jif peanut butter",
+                      terms={"microwave popcorn": "orville redenbacher popcorn"})
+    for _ in range(3):  # the tile, then the popcorn term (inline here)
+        sale_products.products_for("01400390", ad, [match])
+    recipe = RecipeOnSale(recipe_id="p", title="Peanut Butter Popcorn", ingredient_count=2,
+                          deal_count=1, on_sale=[
+        IngredientOnSale(ingredient="creamy peanut butter", item_ids=[1],
+                         terms=["jif peanut butter"]),
+        IngredientOnSale(ingredient="microwave popcorn", item_ids=[1],
+                         terms=["orville redenbacher popcorn"]),
+    ])
+    [priced], savings = sale_products.price_lines("01400390", ad, [recipe])
+    butter, popcorn = priced.on_sale
+    assert (butter.deal_name, butter.image_url) == ("Jif Peanut Butter", "https://img/jif.jpg")
+    assert (popcorn.deal_name, popcorn.image_url) == (
+        "Orville Redenbacher's Popcorn", "https://img/popcorn.jpg")
+    assert savings == {(1, "jif peanut butter"): 2.0, (1, "orville redenbacher popcorn"): 1.0}

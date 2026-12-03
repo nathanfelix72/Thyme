@@ -18,11 +18,17 @@ type Match = {
   status: "pending" | "matched" | "unmatched" | "failed";
   ingredients: string[];
   search_term: string;
+  terms: Record<string, string>;
 };
 type SaleLine = {
   ingredient: string;
   item_ids: number[];
+  terms: string[];
   savings: number | null;
+  // The first deal as it applies to this line: one ad item can name two
+  // products ("Jif Peanut Butter or Orville Redenbacher's Popcorn").
+  deal_name: string;
+  image_url: string | null;
 };
 type RecipeOnSale = {
   recipe_id: string;
@@ -193,6 +199,7 @@ export function RecipesOnSale() {
                     .map((id) => items.get(id))
                     .find(Boolean);
                   const image =
+                    line.image_url ??
                     (item && data.products[String(item.id)]?.[0]?.image_url) ??
                     item?.image_url;
                   return (
@@ -208,7 +215,7 @@ export function RecipesOnSale() {
                           <span className="sale-recipe__deal">
                             {" "}
                             ·{" "}
-                            {[item.name, priceLabel(item)]
+                            {[line.deal_name || item.name, priceLabel(item)]
                               .filter(Boolean)
                               .join(" ")}
                           </span>
