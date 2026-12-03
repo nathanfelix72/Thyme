@@ -26,23 +26,31 @@ function safeSourceUrl(value: string | null) {
 }
 
 const STORAGE_KEY = "askthyme.conversation";
+const PREVIOUS_STORAGE_KEY = "askthyme.previousConversation";
+// After this long with no new turn, the conversation is archived and cleared so
+// context doesn't grow forever — "Resume previous conversation" brings it back.
+const IDLE_TIMEOUT_MS = 2 * 60 * 1000;
+
+function readTurns(key: string): Turn[] {
+  try {
+    const saved = localStorage.getItem(key);
+    return saved ? JSON.parse(saved) : [];
+  } catch {
+    return [];
+  }
+}
 
 /**
  * "Ask Thyme": the recipe chat. Same search and refinement as the old Find page (same backend call, same filters,
  * same allergen hiding, the earlier turns sent as context), restyled. The conversation is kept in localStorage
- * so it survives a reload; "New search" clears it and starts fresh.
+ * so it survives a reload; "New search" clears it and starts fresh. Going quiet for a while archives it the
+ * same way (see IDLE_TIMEOUT_MS below), and "Resume previous conversation" brings it back.
  */
 export function AskThyme() {
   const { userId } = useAuth();
   const marks = useRecipeMarks();
-  const [turns, setTurns] = useState<Turn[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [turns, setTurns] = useState<Turn[]>(() => readTurns(STORAGE_KEY));
+  const [previousTurns, setPreviousTurns] = useState<Turn[]>(() => readTurns(PREVIOUS_STORAGE_KEY));
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -75,6 +83,25 @@ export function AskThyme() {
       // localStorage might be full or disabled
     }
   }, [turns]);
+
+  // Idle timeout: no new turn for IDLE_TIMEOUT_MS archives the conversation and clears it.
+  useEffect(() => {
+    if (turns.length === 0) return;
+    const timer = setTimeout(() => {
+      setPreviousTurns(turns);
+      try {
+        localStorage.setItem(PREVIOUS_STORAGE_KEY, JSON.stringify(turns));
+      } catch {
+        // localStorage might be full or disabled
+      }
+      setTurns([]);
+    }, IDLE_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [turns]);
+
+  function resumePrevious() {
+    setTurns(previousTurns);
+  }
 
   useEffect(() => {
     apiFetch("/api/pantry")
@@ -200,7 +227,14 @@ export function AskThyme() {
     <section className="budget-card explore-card explore-ask" aria-label="Ask Thyme">
       <div className="budget-card__head explore-ask-head">
         <h2>Ask Thyme</h2>
-        <button type="button" className="budget-btn budget-btn--quiet" onClick={newSearch} disabled={turns.length === 0 && !busy && !message}>↺ New search</button>
+        <div className="explore-ask-head-actions">
+          {turns.length === 0 && previousTurns.length > 0 ? (
+            <button type="button" className="budget-btn budget-btn--quiet" onClick={resumePrevious}>
+              ↻ Resume previous conversation
+            </button>
+          ) : null}
+          <button type="button" className="budget-btn budget-btn--quiet" onClick={newSearch} disabled={turns.length === 0 && !busy && !message}>↺ New search</button>
+        </div>
       </div>
       <p className="explore-card__sub">Search your library and the Thyme library in plain words</p>
 
