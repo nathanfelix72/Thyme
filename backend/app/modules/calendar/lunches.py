@@ -19,8 +19,9 @@ def _cooked(meal: dict[str, Any] | None) -> bool:
     return bool(meal and meal.get("status") == "proposed" and meal.get("recipe_id"))
 
 
-def plan(user_id: str, plan: dict[str, Any], dates: list[str], timezone_name: str, session: Any = None) -> None:
-    """Set plan["lunches"] for `dates`, doubling the dinners whose leftovers are eaten."""
+def plan(user_id: str, plan: dict[str, Any], dates: list[str], timezone_name: str, session: Any = None, cheapest: bool = False) -> None:
+    """Set plan["lunches"] for `dates`, doubling the dinners whose leftovers are eaten. `cheapest` (a typed
+    budget) repeats the cheapest pick instead of varying."""
     from app.modules.calendar import busy_days
 
     meals = plan.get("meals") or []
@@ -41,12 +42,12 @@ def plan(user_id: str, plan: dict[str, Any], dates: list[str], timezone_name: st
                 }]
             lunches.append({"date": on, "meal_name": f"Leftover {prev['meal_name']}", "recipe_id": prev["recipe_id"], "leftovers_of": prev["recipe_id"]})
             continue
-        choices = [r for r in quick if r.recipe_id not in used] or quick
+        choices = quick if cheapest else [r for r in quick if r.recipe_id not in used] or quick
         pick = None
         if choices:
             if session is not None:
-                costs = {r.recipe_id: session.marginal(r.recipe_id, list(session.plan_ids)) for r in choices[:8]}
-                priced = [r for r in choices[:8] if costs[r.recipe_id] is not None]
+                costs = {r.recipe_id: session.standalone(r.recipe_id) if cheapest else session.marginal(r.recipe_id, list(session.plan_ids)) for r in choices[:25]}
+                priced = [r for r in choices[:25] if costs[r.recipe_id] is not None]
                 pick = min(priced, key=lambda r: costs[r.recipe_id]) if priced else choices[0]
                 session.plan_ids.append(pick.recipe_id)
             else:

@@ -97,12 +97,19 @@ export function toRequest(choices: Choices, days: WeekDay[], recipeIds: Map<stri
 
 /** "Planning: dinners Thu, Fri, Sat · lunches from leftovers · 4 people · up to 45 min · $64". */
 export function summaryLine(choices: Choices): string {
+  // What was typed wins, so the line says what will really happen.
+  const typed = parsePrompt(choices.text);
+  const remaining = /\b(?:remaining days|rest of (?:the |this )?(?:days|week))\b/i.test(choices.text);
+  const lunches = choices.lunches || /\blunch(?:es)?\b/i.test(choices.text);
+  const people = typed.servings ?? choices.people;
+  const budget = typed.budget ?? Number(choices.budget);
   const parts = [
-    choices.dates.length ? `dinners ${choices.dates.map(weekdayShort).join(", ")}` : "no days chosen",
-    ...(choices.lunches ? ["lunches from leftovers"] : []),
-    `${choices.people} ${choices.people === 1 ? "person" : "people"}`,
+    remaining ? "dinners today through Sunday" : choices.dates.length ? `dinners ${choices.dates.map(weekdayShort).join(", ")}` : "no days chosen",
+    ...(lunches ? ["lunches from leftovers"] : []),
+    ...(/\bno time (?:to|for) cook/i.test(choices.text) ? ["no time to cook"] : []),
+    `${people} ${people === 1 ? "person" : "people"}`,
     ...(choices.maxMinutes ? [`up to ${choices.maxMinutes} min`] : []),
-    ...(Number(choices.budget) > 0 ? [money(Number(choices.budget))] : []),
+    ...(budget > 0 ? [money(budget)] : []),
   ];
   return `Planning: ${parts.join(" · ")}`;
 }

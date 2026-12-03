@@ -49,3 +49,8 @@ test("skipping a step goes back to the saved settings", () => {
   assert.equal(skipStep(1, changed, fresh).budget, "5");
   assert.equal(skipStep(2, changed, fresh).budget, "64");
 });
+
+test("the step-4 line follows what was typed", () => {
+  const choices = { ...defaultChoices(days, defaults), text: "for the remaining days this week, I have no time to cook. lunch and dinner for under $30." };
+  assert.equal(summaryLine(choices), "Planning: dinners today through Sunday · lunches from leftovers · no time to cook · 4 people · $30");
+});

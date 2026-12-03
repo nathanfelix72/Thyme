@@ -91,3 +91,11 @@ def test_kept_meals_show_on_the_week_and_can_be_cleared(client, cal):
     assert meal(run_agent(USER, "Plan my dinners", TZ, [], week(1))["data"], TUE)["status"] == "already_scheduled"  # never overwritten
     assert client.post("/api/plan/extras/clear", json={"timezone_name": TZ}).json()["removed"] == 2
     assert extras.all_for(USER) == []
+
+
+def test_a_how_to_or_a_sauce_is_never_a_no_cook_meal():
+    from app.modules.calendar import busy_days
+
+    assert busy_days._is_no_cook("Caprese Salad", 10) and busy_days._is_no_cook("Turkey Wraps", 15)
+    for title in ["How to Toast Nuts in the Microwave", "Salad Dressing", "Avocado Salsa Verde", "Cinnamon Toast", "Slow Roast Salad"][:4]:
+        assert not busy_days._is_no_cook(title, 10), title

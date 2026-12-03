@@ -207,7 +207,7 @@ def generate_meal_plan(user_id: str, request: AvailabilityRequest, query: str = 
     if lunches:
         from app.modules.calendar import lunches as lunch_planner
         wanted_dates = [p['date'] for p in proposals if only_dates is None or p['date'] in only_dates]
-        lunch_planner.plan(user_id, result, wanted_dates, request.timezone_name, session=budget_session)
+        lunch_planner.plan(user_id, result, wanted_dates, request.timezone_name, session=budget_session, cheapest=strict_budget)
     if day_queries:
         result['day_preferences'] = {d: {'query': q} for d, q in day_queries.items()}
     planned = budget_planning.attach(busy_days.finalize(result, user_id), user_id)

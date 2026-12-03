@@ -51,7 +51,8 @@ NO_COOK = "no_cook"  # assembled, not cooked: needs no time on the calendar, so 
 PANTRY_LEFTOVERS = "pantry_leftovers"  # a leftovers night from what's already in the pantry (no cooking, $0)
 KINDS = (PANTRY_LEFTOVERS, SLOW_COOKER, PRESSURE_COOKER, LEFTOVERS, MAKE_AHEAD, QUICK, NO_COOK, SKIP)
 GENERIC_NO_COOK = "No-cook night: sandwiches or a salad"
-NO_COOK_TITLE = re.compile(r"\b(?:salad|sandwich|sandwiches|wrap|wraps|sub|toast|quesadillas?|bowl)\b", re.I)
+NO_COOK_TITLE = re.compile(r"\b(?:salad|sandwich|sandwiches|wrap|wraps|sub|quesadillas?|bowl)\b", re.I)
+NOT_A_MEAL = re.compile(r"\bhow to\b|\b(?:dressing|vinaigrette|sauce|dip|salsa|smoothie|seasoning)\b", re.I)
 NO_COOK_MINUTES = 15
 EVENING_END = time(22, 0)  # a make-ahead can be prepped the evening before, up to now
 # "On busy nights…": the kinds to try first
@@ -392,7 +393,7 @@ def _fridge_options(ctx: Context, on: date) -> list[dict[str, Any]]:
 
 
 def _is_no_cook(title: str, minutes: int | None) -> bool:
-    return bool(minutes and minutes <= NO_COOK_MINUTES and NO_COOK_TITLE.search(title))
+    return bool(minutes and minutes <= NO_COOK_MINUTES and NO_COOK_TITLE.search(title) and not NOT_A_MEAL.search(title))
 
 
 def no_cook_recipes(user_id: str) -> list[Recipe]:

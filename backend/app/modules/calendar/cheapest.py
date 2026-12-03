@@ -45,6 +45,13 @@ def _cheaper_busy_nights(user_id: str, plan: dict[str, Any], timezone_name: str,
         busy_days._revert_leftovers(ctx.meals, meal)  # noqa: SLF001
         options = busy_days.options_for(ctx, date.fromisoformat(meal["date"]))
         others = ctx.plan_recipe_ids({meal["date"]})
+        if any(o["kind"] == busy_days.NO_COOK for o in options):  # compare every no-cook recipe, not just the two offered
+            seen = {o.get("recipe_id") for o in options}
+            for cand in ctx.pool():
+                recipe = cand.recipe
+                if recipe.recipe_id not in seen and busy_days._is_no_cook(recipe.title, recipe.total_time_minutes):  # noqa: SLF001
+                    options.insert(-1, {"kind": busy_days.NO_COOK, "id": f"{busy_days.NO_COOK}:{recipe.recipe_id}", "events": [], "cand": cand,
+                                        "recipe_id": recipe.recipe_id, "meal_name": recipe.title, "extra_cost": None, "score": 0.0})
         priced = []
         for index, option in enumerate(options):
             if option["kind"] == busy_days.SKIP or (not option.get("recipe_id") and option["kind"] != busy_days.PANTRY_LEFTOVERS):
@@ -55,4 +62,8 @@ def _cheaper_busy_nights(user_id: str, plan: dict[str, Any], timezone_name: str,
             if cost is not None:
                 priced.append((cost, index, option))
         if priced:
-            busy_days.apply(plan["meals"], meal["date"], min(priced)[2], options)
+            best = min(priced, key=lambda p: (p[0], p[1]))[2]
+            shown = [o for o in options if o["kind"] != busy_days.NO_COOK or o is best][:8]  # keep the draft small
+            if best not in shown:
+                shown.append(best)
+            busy_days.apply(plan["meals"], meal["date"], best, shown)
