@@ -281,7 +281,7 @@ export function AiSettings() {
             autoComplete="off"
           />
           <span className="field-hint">
-            Required for Upload → Search the web (each account uses its own key).
+            Required for Ask Thyme and Search the web (each account uses its own key).
           </span>
         </label>
 
