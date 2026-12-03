@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, time, timedelta, timezone
+from time import monotonic
 from typing import Any
 from urllib.parse import quote, urlencode
 from zoneinfo import ZoneInfo
@@ -110,12 +113,64 @@ def token_response(refresh_token: str) -> dict[str, Any]:
         return data
 
 
+# Loading a page reads the calendar several times. An access token lasts an
+# hour and a calendar's id never changes, so they're kept instead of asked
+# for on every read; the list of calendars is kept for a minute. In memory
+# only; forget_cached() clears them.
+_TOKEN_MARGIN_SECONDS = 300  # get a new token this long before it expires
+_CALENDARS_SECONDS = 60
+_KEEP = 500  # entries per cache, at most
+_cache_lock = threading.Lock()
+_tokens: dict[str, tuple[str, float]] = {}  # refresh token -> (access token, use until)
+_primary: dict[str, str] = {}  # access token -> primary calendar id
+_calendars: dict[str, tuple[list[dict[str, Any]], float]] = {}  # access token -> (calendars, until)
+
+
+def _keep(cache: dict[str, Any], key: str, value: Any) -> None:
+    """Lock held."""
+    if len(cache) >= _KEEP:
+        cache.clear()
+    cache[key] = value
+
+
+def forget_cached() -> None:
+    """Drop every kept token, calendar id and calendar list (tests, disconnecting)."""
+    with _cache_lock:
+        _tokens.clear()
+        _primary.clear()
+        _calendars.clear()
+
+
 def refresh_access_token(refresh_token: str) -> str:
-    return str(token_response(refresh_token)["access_token"])
+    """An access token for this refresh token: the kept one until shortly
+    before it expires, then a new one from Google."""
+    with _cache_lock:
+        kept = _tokens.get(refresh_token)
+    if kept is not None and monotonic() < kept[1]:
+        return kept[0]
+    data = token_response(refresh_token)
+    token = str(data["access_token"])
+    life = float(data.get("expires_in") or 0) - _TOKEN_MARGIN_SECONDS
+    if life > 0:
+        with _cache_lock:
+            _keep(_tokens, refresh_token, (token, monotonic() + life))
+    return token
 
 
 def fetch_user_email(access_token: str) -> str | None:
     """Primary calendar id is usually the account email."""
+    with _cache_lock:
+        kept = _primary.get(access_token)
+    if kept is not None:
+        return kept
+    found = _fetch_user_email(access_token)
+    if found:
+        with _cache_lock:
+            _keep(_primary, access_token, found)
+    return found
+
+
+def _fetch_user_email(access_token: str) -> str | None:
     with httpx.Client(timeout=20.0) as client:
         resp = client.get(
             GOOGLE_PRIMARY_CAL_URL,
@@ -143,6 +198,18 @@ def _events_url(calendar_id: str) -> str:
 
 
 def _list_calendars(client: httpx.Client, access_token: str) -> list[dict[str, Any]]:
+    """The calendars the person can read, kept for a minute."""
+    with _cache_lock:
+        kept = _calendars.get(access_token)
+    if kept is not None and monotonic() < kept[1]:
+        return [dict(c) for c in kept[0]]
+    found = _read_calendars(client, access_token)
+    with _cache_lock:
+        _keep(_calendars, access_token, (found, monotonic() + _CALENDARS_SECONDS))
+    return [dict(c) for c in found]
+
+
+def _read_calendars(client: httpx.Client, access_token: str) -> list[dict[str, Any]]:
     calendars: list[dict[str, Any]] = []
     page_token: str | None = None
     while True:
@@ -359,16 +426,20 @@ def list_event_titles(
     window = TimeWindow(start, end)
     access_token = refresh_access_token(refresh_token)
     inactive = set(inactive_calendar_ids or [])
-    found: list[tuple[str, TimeWindow]] = []
     with httpx.Client(timeout=30.0) as client:
-        for calendar in _list_calendars(client, access_token):
-            if calendar["id"] in inactive or calendar["id"].lower().endswith("#holiday@group.v.calendar.google.com"):
-                continue
+        ids = [c["id"] for c in _list_calendars(client, access_token)
+               if c["id"] not in inactive and not c["id"].lower().endswith("#holiday@group.v.calendar.google.com")]
+
+        def read(calendar_id: str) -> list[tuple[str, TimeWindow]]:
             try:
-                found.extend((title, when) for title, when, all_day in _timed_events(client, access_token, calendar["id"], window) if not all_day)
+                return [(title, when) for title, when, all_day
+                        in _timed_events(client, access_token, calendar_id, window) if not all_day]
             except RuntimeError:
-                continue
-    return found
+                return []
+
+        # Each calendar is its own request: ask them all at once.
+        with ThreadPoolExecutor(max_workers=max(1, min(8, len(ids)))) as pool:
+            return [event for found in pool.map(read, ids) for event in found]
 
 
 def list_busy_windows(
@@ -434,11 +505,16 @@ def list_busy_windows(
                 "Activate at least one calendar on the Plan page."
             )
 
+        # The primary calendar is read event by event, alongside free/busy
+        # for the rest (two requests at once).
+        reading = ThreadPoolExecutor(max_workers=1)
+        primary_events = None
         if ignore_thyme:
             primary_id = fetch_user_email(access_token)
             if primary_id in calendar_ids:
                 calendar_ids.remove(primary_id)
-                busy_windows.extend(w for _, w, _ in _timed_events(client, access_token, "primary", query_window))
+                primary_events = reading.submit(_timed_events, client, access_token, "primary", query_window)
+        reading.shutdown(wait=False)
 
         # Google allows up to 50 calendars per FreeBusy
         # request, so divide larger lists into batches.
@@ -515,6 +591,10 @@ def list_busy_windows(
                             end=busy_end
                         )
                     )
+
+        # The primary calendar's own events (read alongside, above).
+        if primary_events is not None:
+            busy_windows.extend(w for _, w, _ in primary_events.result())
 
     # Sort occupied intervals chronologically.
     busy_windows.sort(

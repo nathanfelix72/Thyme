@@ -287,3 +287,58 @@ def test_week_bounds_monday():
     s2, e2 = week_bounds()
     assert (e2 - s2).days == 7
     assert s2.weekday() == 0  # Monday
+
+
+def test_an_access_token_is_reused_until_shortly_before_it_expires(monkeypatch):
+    from app.modules.calendar import google_client
+
+    asked = []
+    clock = [1000.0]
+
+    def token_response(refresh_token):
+        asked.append(refresh_token)
+        return {"access_token": f"access-{len(asked)}", "expires_in": 3599}
+
+    monkeypatch.setattr(google_client, "token_response", token_response)
+    monkeypatch.setattr(google_client, "monotonic", lambda: clock[0])
+    assert google_client.refresh_access_token("r") == "access-1"
+    clock[0] += 3000  # still more than 5 minutes left
+    assert google_client.refresh_access_token("r") == "access-1"
+    assert asked == ["r"]
+    clock[0] += 400  # within 5 minutes of expiring: a new one
+    assert google_client.refresh_access_token("r") == "access-2"
+    assert google_client.refresh_access_token("other") == "access-3"  # per refresh token
+    google_client.forget_cached()
+    assert google_client.refresh_access_token("r") == "access-4"
+
+
+def test_the_primary_calendar_id_is_looked_up_once(monkeypatch):
+    from app.modules.calendar import google_client
+
+    asked = []
+    monkeypatch.setattr(google_client, "_fetch_user_email",
+                        lambda token: asked.append(token) or ("me@example.com" if token == "ok" else None))
+    assert google_client.fetch_user_email("ok") == "me@example.com"
+    assert google_client.fetch_user_email("ok") == "me@example.com"
+    assert asked == ["ok"]
+    # A failed lookup isn't kept: it's asked again next time.
+    assert google_client.fetch_user_email("bad") is None
+    assert google_client.fetch_user_email("bad") is None
+    assert asked == ["ok", "bad", "bad"]
+
+
+def test_the_calendar_list_is_kept_for_a_minute(monkeypatch):
+    from app.modules.calendar import google_client
+
+    asked = []
+    clock = [0.0]
+    monkeypatch.setattr(google_client, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(google_client, "_read_calendars",
+                        lambda _client, token: asked.append(token) or [{"id": "a"}])
+    first = google_client._list_calendars(None, "t")
+    first[0]["id"] = "changed by the caller"
+    assert google_client._list_calendars(None, "t") == [{"id": "a"}]  # a copy each time
+    assert asked == ["t"]
+    clock[0] += 61
+    google_client._list_calendars(None, "t")
+    assert asked == ["t", "t"]

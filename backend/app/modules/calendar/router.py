@@ -196,6 +196,7 @@ def google_disconnect(user_id: str = Depends(get_current_user_id)) -> GoogleStat
     settings.google_refresh_token = None
     settings.google_calendar_email = None
     store.save(settings)
+    google_client.forget_cached()  # no kept token outlives the connection
     return _status_for(user_id)
 
 
