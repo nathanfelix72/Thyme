@@ -1,4 +1,4 @@
-"""The "structured fast path": a well-formed schema.org Recipe needs no AI.
+"""Read the fields of a well-formed schema.org Recipe directly.
 
 When a JSON / JSON-LD Recipe object has a name, a non-empty recipeIngredient list and
 recipeInstructions, the fields are already there, so the recipe is built straight from them:
@@ -9,8 +9,8 @@ recipeInstructions, the fields are already there, so the recipe is built straigh
     lines that don't match land in needs_check as usual
   * dish_type stays empty: the tag / title-keyword picker chooses the illustration
 
-Anything missing a name, ingredients or instructions returns None and takes the normal AI path.
-Nothing here calls a model.
+Anything missing a name, ingredients or instructions returns None and takes the normal extraction path.
+For web links, the caller can ask the model to interpret the individual ingredient lines.
 """
 
 from __future__ import annotations
@@ -172,12 +172,16 @@ def from_jsonld(node: dict) -> StructuredRecipe | None:
     )
 
 
-def build_recipe(user_id: str, structured: StructuredRecipe, source_doc: str | None) -> Recipe:
-    """The recipe, with no model involved: the deterministic ingredient matcher is the only "smart" step."""
-    from app.modules.recipes.normalize import _resolve_ingredient_lines
+def build_recipe(
+    user_id: str, structured: StructuredRecipe, source_doc: str | None, *, interpret_ingredients: bool = False
+) -> Recipe:
+    """Build from the site's fields and optionally interpret its ingredient lines."""
+    from app.modules.recipes.normalize import _resolve_ingredient_lines, interpret_listed_ingredients
     from app.modules.recipes.service import _from_segment
 
     ingredients, ingredient_ids, allergens, needs_check = _resolve_ingredient_lines(structured.ingredient_lines)
+    if interpret_ingredients:
+        ingredients = interpret_listed_ingredients(user_id, structured.ingredient_lines, ingredients)
     segment = RecipeSegment(
         title=structured.name,
         raw_text=structured.raw_text,

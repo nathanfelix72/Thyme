@@ -136,7 +136,7 @@ export function AskThyme() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(errorDetail(data, "Could not copy that recipe"));
       setSelectedOwner("me");
-      setStartInEdit(true);
+      setStartInEdit(false);
       setCopiedId((data as Recipe).recipe_id);
       setSelected(data as Recipe);
     } catch (err) {

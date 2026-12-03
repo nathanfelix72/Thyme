@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from app.modules.recipes import input_detect
 from app.modules.recipes import smart_import as si
+from app.modules.recipes.schemas import Recipe
 from app.modules.shared.auth import get_current_user_id
 
 router = APIRouter(prefix="/api/recipes/smart-import", tags=["smart-import"])
@@ -59,6 +60,7 @@ class JobOut(BaseModel):
 class ItemDetail(BaseModel):
     id: str
     raw_text: str
+    recipe: Recipe
 
 
 class SelectionIn(BaseModel):
@@ -66,6 +68,7 @@ class SelectionIn(BaseModel):
     title: str | None = None
     tags: list[str] | None = None
     use_image: bool = True  # unchecked "Use this image" sends false
+    recipe: Recipe | None = None
 
 
 class CommitIn(BaseModel):
@@ -237,7 +240,7 @@ def item_detail(job_id: str, item_id: str, user_id: str = Depends(get_current_us
     item = next((i for i in job.items if i.id == item_id), None)
     if item is None:
         raise HTTPException(status_code=404, detail="Recipe not found in this import.")
-    return ItemDetail(id=item.id, raw_text=item.recipe.raw_text)
+    return ItemDetail(id=item.id, raw_text=item.recipe.raw_text, recipe=item.recipe)
 
 
 @router.post("/{job_id}/commit", response_model=CommitOut)

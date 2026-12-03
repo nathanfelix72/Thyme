@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
+from typing import Any
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
 INGREDIENTS_PATH = DATA_DIR / "ingredients.json"
@@ -326,6 +327,85 @@ def singularize_last_word(text: str) -> list[str]:
     prefix = text[: match.start(1)]
     suffix = text[match.end(1):]
     return [f"{prefix}{candidate}{suffix}" for candidate in _singular_suffix_candidates(last)]
+
+
+_OES_PLURAL_WORDS = {"tomato", "potato", "mango", "avocado", "hero", "echo", "buffalo"}
+
+
+def pluralize(word: str) -> str:
+    """Standard-English plural of a singular word via suffix rules — the
+    reverse of _singular_suffix_candidates, so "egg"/"eggs" and
+    "tomato"/"tomatoes" round-trip through singularize_last_word."""
+    w = word.rstrip()
+    lower = w.lower()
+    if lower.endswith("y") and not lower.endswith(("ay", "ey", "oy", "uy")):
+        return w[:-1] + "ies"
+    if lower.endswith("fe"):
+        return w[:-2] + "ves"
+    if lower.endswith("f") and not lower.endswith("ff"):
+        return w[:-1] + "ves"
+    if lower.endswith(("s", "x", "z", "ch", "sh")):
+        return w + "es"
+    # "-o" plurals split between -s (photo, radio, taco) and -es (tomato,
+    # potato, mango) with no reliable rule; cover the common grocery words.
+    if lower in _OES_PLURAL_WORDS:
+        return w + "es"
+    return w + "s"
+
+
+def pluralize_last_word(text: str) -> str:
+    """`text` with its last word pluralized — "diced tomato" -> "diced tomatoes"."""
+    match = _LAST_WORD_RE.search(text)
+    if not match:
+        return text
+    last = match.group(1)
+    prefix = text[: match.start(1)]
+    suffix = text[match.end(1):]
+    return f"{prefix}{pluralize(last)}{suffix}"
+
+
+def derive_singular_plural(name: str) -> tuple[str, str]:
+    """Best-effort singular/plural pair for a freshly-coined catalog entry,
+    from whichever form `name` was written in — "eggs" -> ("egg", "eggs")."""
+    cleaned = name.strip().lower()
+    candidates = singularize_last_word(cleaned)
+    if candidates:
+        return candidates[0], cleaned
+    return cleaned, pluralize_last_word(cleaned)
+
+
+def _quantity_implies_plural(quantity: str | None) -> bool:
+    """Best-effort read of a recipe quantity string ("2", "1/2", "5-10",
+    "1 1/2") for whether it calls for more than one. Unparseable or missing
+    quantities default to singular — the safer-looking form when in doubt."""
+    if not quantity:
+        return False
+    first = re.split(r"\s*[-–to]\s*", quantity.strip(), maxsplit=1)[0]
+    match = re.match(r"(\d+)(?:\s+(\d+)/(\d+))?$|(\d+)/(\d+)$", first)
+    if not match:
+        return False
+    if match.group(4):  # bare fraction, e.g. "1/2"
+        value = int(match.group(4)) / int(match.group(5))
+    else:
+        whole = int(match.group(1))
+        value = whole + (int(match.group(2)) / int(match.group(3)) if match.group(2) else 0)
+    return value > 1
+
+
+def display_name(entry: dict | Any, quantity: str | None = None) -> str:
+    """The catalog's preferred display form for this ingredient at this
+    quantity — name_plural when quantity calls for more than one,
+    name_singular otherwise. Falls back to whatever the entry has (aliases,
+    then id) for rows that predate these fields."""
+    get = entry.get if isinstance(entry, dict) else lambda k: getattr(entry, k, None)
+    plural = _quantity_implies_plural(quantity)
+    name = (get("name_plural") if plural else get("name_singular")) or get("name_singular") or get("name_plural")
+    if name:
+        return name
+    aliases = get("aliases") or []
+    if aliases:
+        return aliases[0]
+    return str(get("id") or "").replace("_", " ")
 
 
 def resolve_ingredient_id(name: str | None, table: dict[str, dict]) -> str | None:

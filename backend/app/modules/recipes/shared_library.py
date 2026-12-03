@@ -7,15 +7,18 @@ personal recipe ids stay apart.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import time
 import uuid
+from pathlib import Path
 from datetime import datetime, timezone
 from typing import Literal
 
 from pydantic import BaseModel
 
-from app.modules.recipes.ids import SHARED_USER_ID, is_shared_id
+from app.modules.shared import config
+from app.modules.recipes.ids import SEED_SOURCE_DOCS, SHARED_USER_ID, is_shared_id
 from app.modules.recipes.marks import get_recipe_mark_store
 from app.modules.recipes.schemas import DerivedFrom, Recipe, RecipeSummary
 from app.modules.recipes import seed_import
@@ -24,7 +27,7 @@ from app.modules.recipes.store import RecipeStore, get_recipe_store
 
 logger = logging.getLogger("thyme")
 
-STARTER_SOURCE_DOC = "recipes_cleaned.csv"
+STARTER_SOURCE_DOCS = SEED_SOURCE_DOCS  # includes the legacy csv name on older personal copies
 COPY_SOURCE_DOC = "Thyme library"
 _CACHE_SECONDS = 120.0
 _list_cache: tuple[float, list[Recipe]] | None = None
@@ -44,6 +47,37 @@ def _invalidate() -> None:
     _list_cache = None
 
 
+def _library_fingerprint() -> str:
+    """Hash of the files the catalog is built from, so editing them is enough to trigger a reseed."""
+    catalog = seed_import.catalog_path()
+    data = seed_import.LIBRARY_PATH.parent
+    digest = hashlib.sha256(str(seed_import.CATALOG_VERSION).encode())
+    for path in (catalog, data / "ingredients.json"):
+        if path.exists():
+            digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+def _fingerprint_file() -> Path:
+    return Path(config.DATA_DIR) / "thyme_library.fingerprint"
+
+
+def _library_changed() -> bool:
+    try:
+        return _fingerprint_file().read_text(encoding="utf-8").strip() != _library_fingerprint()
+    except OSError:
+        return True  # no marker yet: reseed once (same ids, so ratings and copies stay attached)
+
+
+def _remember_fingerprint() -> None:
+    try:
+        path = _fingerprint_file()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(_library_fingerprint(), encoding="utf-8")
+    except OSError:
+        logger.warning("could not write the Thyme library fingerprint; the library will reseed on next start")
+
+
 def ensure_shared_catalog(store: RecipeStore | None = None) -> int:
     """Load the starter catalog if the shared library is empty, reseed it if it was written by an
     older catalog version, and repair a missing search index. Idempotent. Returns how many
@@ -53,10 +87,13 @@ def ensure_shared_catalog(store: RecipeStore | None = None) -> int:
     if not existing:
         imported = import_seed_catalog(SHARED_USER_ID, store=store, shared=True)
         _invalidate()
+        _remember_fingerprint()
         logger.info("shared Thyme library seeded with %d recipes", len(imported))
         return len(imported)
     stored_version = min((r.catalog_version or 0) for r in existing)
-    if stored_version < seed_import.CATALOG_VERSION:
+    if stored_version < seed_import.CATALOG_VERSION or (
+        stored_version == seed_import.CATALOG_VERSION and _library_changed()
+    ):
         count = reseed_shared_catalog(store)  # same ids: ratings, marks and copy links are untouched
         logger.info(
             "shared Thyme library reseeded for catalog v%d (was v%d): %d recipes",
@@ -86,6 +123,7 @@ def reseed_shared_catalog(store: RecipeStore | None = None) -> int:
         store.delete_many(SHARED_USER_ID, stale)
         delete_from_index_many(SHARED_USER_ID, stale)
     _invalidate()
+    _remember_fingerprint()
     return len(imported)
 
 
@@ -190,12 +228,12 @@ def _classify(user_id: str, store: RecipeStore):
     kept_edited: list[Recipe] = []
     kept_rated: list[Recipe] = []
     for recipe in store.list_for_user(user_id):
-        if recipe.source_doc != STARTER_SOURCE_DOC or _key(recipe.title, recipe.source_url) not in shared_by_key:
+        if recipe.source_doc not in STARTER_SOURCE_DOCS or _key(recipe.title, recipe.source_url) not in shared_by_key:
             continue
         mark = marks.get(f"me#{recipe.recipe_id}")
         if recipe.updated_at != recipe.created_at:  # the seeder stamps both identically
             kept_edited.append(recipe)
-        elif mark and (mark.rating is not None or mark.notes or mark.made_count or mark.saved):
+        elif mark and (mark.rating is not None or mark.notes or mark.made_count):
             kept_rated.append(recipe)
         else:
             removable.append(recipe)

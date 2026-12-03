@@ -7,6 +7,7 @@ export type IngredientOption = {
   label: string;
   aliases: string[];
   status?: "draft" | "reviewed" | "ai_normalized" | null;
+  allergens: string[];
 };
 
 /** Module-level cache — every picker on the page shares one /api/ingredients fetch. */
@@ -20,14 +21,14 @@ function loadOptions(): Promise<IngredientOption[]> {
       .then(async (res) => {
         if (!res.ok) return [];
         const data = await res.json();
-        const entries: { id: string; aliases?: string[]; status?: "draft" | "reviewed" | "ai_normalized" | null }[] = data.ingredients || [];
+        const entries: { id: string; aliases?: string[]; status?: "draft" | "reviewed" | "ai_normalized" | null; allergens?: string[] }[] = data.ingredients || [];
         const out: IngredientOption[] = [];
         for (const entry of entries) {
           const aliases = (entry.aliases?.length ? entry.aliases : [entry.id.replace(/_/g, " ")])
             .map((alias) => alias.trim())
             .filter(Boolean);
           if (!aliases.length) continue;
-          out.push({ id: entry.id, label: aliases[0], aliases, status: entry.status });
+          out.push({ id: entry.id, label: aliases[0], aliases, status: entry.status, allergens: entry.allergens || [] });
         }
         if (optionsCache) {
           const byId = new Map(out.map((option) => [option.id, option]));

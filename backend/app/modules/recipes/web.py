@@ -6,7 +6,7 @@ Strategy:
    so we flatten that to text.
 2. Otherwise fall back to the page's visible text (scripts/nav/footer removed).
 
-Either way the text still goes through the LLM so output matches our schema.
+Complete recipe cards also retain their structured fields for direct import.
 
 Safety: this fetches user-supplied URLs from our server, so we block requests
 to private/loopback/link-local addresses (SSRF -- e.g. the AWS metadata
@@ -20,11 +20,14 @@ import json
 import re
 import socket
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urljoin, urlparse
 
 import httpx
 from bs4 import BeautifulSoup
+
+if TYPE_CHECKING:
+    from app.modules.recipes.structured import StructuredRecipe
 
 MAX_PAGE_BYTES = 5 * 1024 * 1024
 MAX_REDIRECTS = 5
@@ -249,6 +252,7 @@ class RecipePage:
     text: str
     method: str  # 'jsonld' or 'page_text'
     image_url: str | None = None  # the page's own picture, as a link only
+    structured: StructuredRecipe | None = None
 
 
 def recipe_page_from_url(url: str) -> RecipePage:
@@ -259,7 +263,11 @@ def recipe_page_from_url(url: str) -> RecipePage:
     node = find_recipe_jsonld(soup)
     image_url = recipe_image_from_page(soup, node, final_url)
     if node:
-        return RecipePage(final_url, jsonld_to_text(node), "jsonld", image_url)
+        from app.modules.recipes.structured import from_jsonld
+
+        structured = from_jsonld(node)
+        text = structured.raw_text if structured else jsonld_to_text(node)
+        return RecipePage(final_url, text, "jsonld", image_url, structured)
 
     text = visible_text(soup)
     if len(text) < 200:

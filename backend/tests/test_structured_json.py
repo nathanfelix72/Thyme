@@ -214,20 +214,21 @@ def test_a_json_file_is_reviewed_not_saved_and_marked_structured(client, no_llm,
     assert item["structured"] is True and item["title"] == "Pumpkin Cookies" and item["image_url"] == FULL["image"]
     assert item["tags"] == ["fall", "cookies", "easy", "dessert"] and item["dish_type"] is None
     assert store.list_for_user(USER) == [] and indexed == []  # nothing saved before commit
-    assert no_llm == []
+    assert no_llm == ["_user_model"]  # only catalog resolution for the unmatched ingredient
 
     out = client.post(f"{ENDPOINT}/{done['job_id']}/commit", json={"items": [{"id": item["id"]}]}).json()
     assert out["failed"] == [] and out["imported"][0]["needs_check"] >= 1  # the unmatched line is flagged for Fix now
     (saved,) = store.list_for_user(USER)
     assert saved.title == "Pumpkin Cookies" and saved.steps == ["Mix.", "Notes:", "Keeps 3 days."] and saved.servings == 24
     assert saved.dish_type is None and saved.user_id == USER and len(indexed) == 1
-    assert no_llm == []
+    assert no_llm == ["_user_model"]
 
 
 def test_pasted_json_takes_the_fast_path(client, no_llm, pipeline):
     done = wait(client, start(client, text=json.dumps(FULL, indent=2)).json()["job_id"])
     (item,) = done["items"]
-    assert item["structured"] is True and item["source_file"] == "Pasted JSON.json" and no_llm == []
+    assert item["structured"] is True and item["source_file"] == "Pasted JSON.json"
+    assert no_llm == ["_user_model"]
 
 
 def test_json_inside_a_zip_takes_the_fast_path(client, no_llm, pipeline):

@@ -154,6 +154,13 @@ def test_skipped_ingredient_lines_are_kept():
     assert [i.name for i in meta.ingredients] == ["flour", "salt", "2 eggs"]
 
 
+def test_ingredient_amount_is_recovered_from_a_bulleted_source_line():
+    seg = RecipeSegment(title="Roast", raw_text="Roast\nIngredients:\n- 1/2 cup Butter")
+    got = ground(seg, RecipeFields(recipe=1, ingredients=[ing(3, None, None, "Butter")]))
+    meta = normalize.apply_fields(seg, normalize.metadata_from_rules(seg), got)
+    assert [(i.name, i.quantity, i.unit) for i in meta.ingredients] == [("Butter", "1/2", "cup")]
+
+
 def test_prose_recipe_gets_steps_from_line_numbers():
     seg = RecipeSegment(
         title="Garlic Bread",

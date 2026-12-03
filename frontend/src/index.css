@@ -44,6 +44,8 @@
   --sidebar-w-collapsed: 4.25rem;
   --input-bg: rgba(255, 255, 255, 0.75);
   --panel-soft: rgba(255, 255, 255, 0.45);
+  /* Hover/active lift on an otherwise-flat row or card — a touch stronger than --panel-soft. */
+  --surface-hover: rgba(255, 255, 255, 0.85);
   --btn-fg: #f5faf3;
   /* Sticker placeholder illustrations (values from thyme-sticker-illustrations.json). */
   --sticker-tile: #f2f7ee;
@@ -86,6 +88,9 @@
   --shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
   --input-bg: rgba(18, 24, 18, 0.72);
   --panel-soft: rgba(18, 24, 18, 0.55);
+  /* A low-alpha WHITE wash, not a darker one — lightening (not darkening) reads as
+     "lifted" against a dark surface, the same way --panel-soft reads as "lifted" in light mode. */
+  --surface-hover: rgba(255, 255, 255, 0.1);
   --btn-fg: #121812;
   --sticker-tile: #121812;
   --sticker-blob: #22301f;
@@ -101,7 +106,8 @@
 .inline-notice[class*="kind-"],
 .activity-status,
 .index-card,
-.recipe-drawer {
+.recipe-drawer,
+.account-card {
   color-scheme: light;
   --ink: #1c241c;
   --muted: #3f4d3f;
@@ -302,7 +308,7 @@ a:hover {
 .sidebar-link:hover,
 .sidebar-btn:hover {
   color: var(--ink);
-  background: rgba(255, 255, 255, 0.55);
+  background: var(--surface-hover);
 }
 
 /* The current page: a dark green row in both themes, with the icon as a cream outline. */
@@ -418,7 +424,7 @@ a:hover {
 
 .public-header-link:hover {
   transform: translateY(-1px);
-  background: rgba(255, 255, 255, 0.55);
+  background: var(--surface-hover);
 }
 
 .public-content {
@@ -1084,7 +1090,7 @@ h1 {
   padding: 1rem;
   border: 1px solid rgba(28, 36, 28, 0.1);
   border-radius: var(--radius-md);
-  background: rgba(255, 255, 255, 0.55);
+  background: var(--panel-soft);
   transition:
     transform 0.2s ease,
     background 0.2s ease;
@@ -1092,7 +1098,7 @@ h1 {
 
 .area-card:hover {
   transform: translateY(-2px);
-  background: rgba(255, 255, 255, 0.8);
+  background: var(--surface-hover);
 }
 
 .area-num {
@@ -1115,7 +1121,7 @@ h1 {
   padding: 1rem 1.1rem;
   border: 1px solid rgba(28, 36, 28, 0.1);
   border-radius: var(--radius-md);
-  background: rgba(255, 255, 255, 0.55);
+  background: var(--panel-soft);
 }
 
 .stub-label {
@@ -1295,7 +1301,7 @@ h1 {
 
 .settings-tab:hover {
   color: var(--leaf-deep);
-  background: rgba(255, 255, 255, 0.25);
+  background: var(--panel-soft);
 }
 
 .settings-tab.is-active {
@@ -1912,7 +1918,7 @@ h1 {
   padding: 0.95rem 1rem;
   border: 1px solid rgba(28, 36, 28, 0.1);
   border-radius: var(--radius-md);
-  background: rgba(255, 255, 255, 0.65);
+  background: var(--panel-soft);
   font: inherit;
   cursor: pointer;
   transition:
@@ -1940,7 +1946,7 @@ h1 {
 }
 
 .recipe-card:hover {
-  background: rgba(255, 255, 255, 0.9);
+  background: var(--surface-hover);
   transform: translateY(-1px);
 }
 
@@ -2055,6 +2061,72 @@ h1 {
   font-size: 0.72rem;
   font-weight: 700;
   line-height: 1.35;
+}
+
+.allergen-icon-row {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  gap: 0.25rem;
+}
+
+.allergen-icon {
+  --allergen-icon-bg: #fff0ec;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.3rem;
+  height: 1.3rem;
+  padding: 0.2rem;
+  border: 1.5px solid #c24632;
+  border-radius: 50%;
+  background: var(--allergen-icon-bg);
+  color: #c24632;
+  cursor: default;
+}
+
+.allergen-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.allergen-icon-tooltip {
+  position: absolute;
+  bottom: calc(100% + 0.35rem);
+  left: 50%;
+  transform: translateX(-50%) translateY(2px);
+  padding: 0.25rem 0.55rem;
+  border-radius: 6px;
+  background: #1c241c;
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+  line-height: 1.3;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.1s ease, transform 0.1s ease;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.allergen-icon:hover .allergen-icon-tooltip,
+.allergen-icon:focus-visible .allergen-icon-tooltip {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) translateY(0);
+}
+
+[data-theme="dark"] .allergen-icon {
+  --allergen-icon-bg: #3b2724;
+  border-color: #e0766a;
+  color: #ff9c87;
+}
+
+[data-theme="dark"] .allergen-icon-tooltip {
+  background: #eef3ea;
+  color: #1c241c;
 }
 
 [data-theme="dark"] .allergen-tag {
@@ -2919,7 +2991,7 @@ h1 {
   padding: 0.7rem 0.85rem;
   border: 1px solid rgba(28, 36, 28, 0.14);
   border-radius: var(--radius-sm);
-  background: rgba(255, 255, 255, 0.82);
+  background: var(--input-bg);
   font: inherit;
 }
 
@@ -3032,7 +3104,7 @@ h1 {
   border: 1px solid rgba(28, 36, 28, 0.18);
   border-bottom: none;
   border-radius: var(--radius-sm) var(--radius-sm) 0 0;
-  background: #d7e4cf;
+  background: var(--panel-soft);
   color: var(--leaf-deep);
   font: inherit;
   font-family: var(--font-display);
@@ -3046,11 +3118,11 @@ h1 {
 
 .recipe-box-tab:hover:not(:disabled) {
   transform: translateY(-3px);
-  background: #e8f0e2;
+  background: var(--wash-c);
 }
 
 .recipe-box-tab.is-active {
-  background: #f7fbf4;
+  background: var(--modal-bg);
   transform: translateY(-5px);
   box-shadow: 0 -2px 8px rgba(34, 52, 36, 0.12);
 }
@@ -3431,7 +3503,7 @@ h1 {
   padding: 1.1rem 1.15rem;
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
-  background: rgba(255, 255, 255, 0.5);
+  background: var(--panel-soft);
 }
 
 .plan-setup h2 {
@@ -3536,7 +3608,7 @@ h1 {
   padding: 0.3rem 0.55rem;
   border: 1px solid var(--line);
   border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.55);
+  background: var(--panel-soft);
   color: var(--ink);
   font: inherit;
   font-size: 0.85rem;
@@ -3564,7 +3636,7 @@ h1 {
   overflow-x: auto;
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
-  background: rgba(255, 255, 255, 0.55);
+  background: var(--panel-soft);
 }
 
 .plan-timetable-head,

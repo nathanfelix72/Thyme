@@ -16,12 +16,15 @@ import uuid
 import zipfile
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
+from functools import lru_cache
 from io import BytesIO
 from typing import Any, Callable
 
+from app.modules.ingredients.schemas import IngredientEntry
+
 from app.modules.recipes import converters
 from app.modules.recipes.converters import ConversionError
-from app.modules.recipes.schemas import Recipe
+from app.modules.recipes.schemas import Ingredient, LlmIngredient, Recipe
 from app.modules.recipes.store import RecipeStore, get_recipe_store
 
 logger = logging.getLogger("thyme")
@@ -360,6 +363,98 @@ def _warnings(recipe: Recipe) -> list[str]:
     return out
 
 
+def _repair_listed_ingredients(recipe: Recipe) -> Recipe:
+    """Promote mistakenly nested alternatives that are separate source lines.
+
+    URL/file imports pass through normalize_document, not the newer metadata
+    enrichment helper. Run this at the smart-import boundary, where the exact
+    source text and final parsed recipe are both available before preview.
+    """
+    from app.modules.recipes.normalize import (
+        _ingredient_line_identity,
+        _promote_standalone_alternatives,
+        _slice_ingredient_lines,
+    )
+
+    source_lines = _slice_ingredient_lines(recipe.raw_text)
+    if not source_lines or not recipe.ingredients:
+        return recipe
+
+    main_by_identity: dict[str, Ingredient] = {}
+    alternatives_by_identity: dict[str, Any] = {}
+    for ingredient in recipe.ingredients:
+        identity = _ingredient_line_identity(ingredient.name)[0]
+        if identity:
+            main_by_identity.setdefault(identity, ingredient)
+        for alternative in ingredient.alternatives:
+            identity = _ingredient_line_identity(alternative.name)[0]
+            if identity:
+                alternatives_by_identity.setdefault(identity, alternative)
+
+    source_identities = {_ingredient_line_identity(line)[0] for line in source_lines}
+    promotable = source_identities.intersection(alternatives_by_identity).difference(main_by_identity)
+    if not promotable:
+        return recipe
+
+    normalized = _promote_standalone_alternatives(
+        [
+            LlmIngredient(
+                name=ingredient.name,
+                quantity=ingredient.quantity,
+                unit=ingredient.unit,
+                alternate_quantity=ingredient.alternate_quantity,
+                alternate_unit=ingredient.alternate_unit,
+                preparation=ingredient.preparation,
+                alternatives=[
+                    {"name": alt.name, "quantity": alt.quantity, "unit": alt.unit}
+                    for alt in ingredient.alternatives
+                ],
+            )
+            for ingredient in recipe.ingredients
+        ],
+        source_lines,
+    )
+
+    repaired: list[Ingredient] = []
+    for item in normalized:
+        identity = _ingredient_line_identity(item.name)[0]
+        existing = main_by_identity.get(identity)
+        if existing:
+            remaining = [
+                alt for alt in existing.alternatives
+                if _ingredient_line_identity(alt.name)[0] not in promotable
+            ]
+            repaired.append(
+                existing.model_copy(
+                    update={
+                        "quantity": item.quantity or existing.quantity,
+                        "unit": item.unit or existing.unit,
+                        "alternatives": remaining,
+                    }
+                )
+            )
+            continue
+
+        alternative = alternatives_by_identity.get(identity)
+        if not alternative:
+            continue
+        repaired.append(
+            Ingredient(
+                name=item.name,
+                quantity=item.quantity,
+                unit=item.unit,
+                preparation=alternative.preparation,
+                ingredient_id=alternative.ingredient_id,
+            )
+        )
+
+    if len(repaired) <= len(recipe.ingredients):
+        return recipe
+    return _refresh_import_ingredient_metadata(
+        recipe.model_copy(update={"ingredients": repaired})
+    )
+
+
 def mark_duplicates(items: list[ImportItem], library: list[Recipe]) -> None:
     """Pre-select one copy per duplicate group; flag matches already in the library."""
     n = len(items)
@@ -420,8 +515,9 @@ def _parse_source(
             persist=False,
             on_progress=on_progress,
             image_url=page.image_url,
+            structured=page.structured,
         )
-        return [(recipe, None, False) for recipe in recipes]  # a web recipe's origin is its source_url
+        return [(recipe, None, False) for recipe in recipes]
     if source.kind == "text":
         pasted = ingest_pasted_text(
             user_id, data.decode("utf-8", errors="replace"), source_doc=source.path, persist=False, on_progress=on_progress
@@ -456,7 +552,58 @@ def _parse_source(
     return out
 
 
+def _resolve_import_ingredients(
+    recipe: Recipe, resolve: Callable[[str], IngredientEntry | None]
+) -> Recipe:
+    """Link missing catalog entries while retaining the extracted recipe fields."""
+    ingredients = []
+    for ingredient in recipe.ingredients:
+        entry = None if ingredient.ingredient_id else resolve(ingredient.name.strip().casefold())
+        alternatives = []
+        for alternative in ingredient.alternatives:
+            match = None if alternative.ingredient_id else resolve(alternative.name.strip().casefold())
+            alternatives.append(
+                alternative.model_copy(update={"ingredient_id": match.id}) if match else alternative
+            )
+        updates: dict[str, Any] = {"alternatives": alternatives}
+        if entry:
+            updates.update(ingredient_id=entry.id, category=entry.category)
+        ingredients.append(ingredient.model_copy(update=updates))
+
+    if ingredients == recipe.ingredients:
+        return recipe
+    updated = _refresh_import_ingredient_metadata(recipe.model_copy(update={"ingredients": ingredients}))
+    return updated.model_copy(update={"allergens": sorted(set(recipe.allergens) | set(updated.allergens))})
+
+
 def _run(job: Job, sources: list[SourceFile], store: RecipeStore | None) -> None:
+    from app.modules.ingredients.service import resolve_with_agent
+    from app.modules.recipes.ingredients import is_valid_candidate
+    from app.modules.recipes.normalize import _user_model
+
+    @lru_cache(maxsize=1)
+    def ingredient_model() -> Any | None:
+        try:
+            return _user_model(job.user_id)
+        except Exception as exc:
+            logger.warning("smart import: ingredient resolution unavailable: %s", exc)
+            return None
+
+    @lru_cache(maxsize=None)
+    def resolve(name: str) -> IngredientEntry | None:
+        if job.cancel.is_set() or not is_valid_candidate(name):
+            return None
+        llm = ingredient_model()
+        if llm is None:
+            return None
+        job.add_event({"stage": "resolve_ingredients", "message": f"Matching ingredient “{name}”…"})
+        try:
+            entry, _, _ = resolve_with_agent(name, llm)
+            return entry
+        except Exception as exc:
+            logger.warning("smart import: could not resolve ingredient %r: %s", name, exc)
+            return None
+
     job.started = time.time()
     try:
         for index, source in enumerate(sources):
@@ -467,6 +614,8 @@ def _run(job: Job, sources: list[SourceFile], store: RecipeStore | None) -> None
             job.add_event({"stage": "file", "message": f"Reading {source.path} ({index + 1} of {len(sources)})…"})
             try:
                 for recipe, source_doc, is_structured in _parse_source(job.user_id, source, source.load(), job.add_event):
+                    recipe = _repair_listed_ingredients(recipe)
+                    recipe = _resolve_import_ingredients(recipe, resolve)
                     tags = list(dict.fromkeys([*source.tags, *recipe.tags]))[:24]
                     recipe = recipe.model_copy(update={"tags": tags, "source_doc": source_doc})
                     item = ImportItem(
@@ -554,6 +703,47 @@ def _flag_unresolved(recipe: Recipe) -> Recipe:
     return recipe.model_copy(update={"needs_check": checks}) if checks != recipe.needs_check else recipe
 
 
+def _refresh_import_ingredient_metadata(recipe: Recipe) -> Recipe:
+    """Rebuild ingredient IDs and allergen metadata after preview edits."""
+    from app.modules.ingredients.service import get_ingredient
+    from app.modules.recipes.allergen_rules import find_allergens
+
+    ingredient_ids: set[str] = set()
+    allergens: set[str] = set()
+    needs_check = [check for check in recipe.needs_check if not check.startswith("ingredients[")]
+    for index, ingredient in enumerate(recipe.ingredients):
+        if ingredient.ingredient_id:
+            ingredient_ids.add(ingredient.ingredient_id)
+            entry = get_ingredient(ingredient.ingredient_id)
+            if entry:
+                allergens.update(entry.allergens)
+        else:
+            needs_check.append(f"ingredients[{index}]: {ingredient.name!r} did not match the ingredient table")
+        allergens.update(find_allergens(ingredient.name))
+        for alternative in ingredient.alternatives:
+            if alternative.ingredient_id:
+                ingredient_ids.add(alternative.ingredient_id)
+                entry = get_ingredient(alternative.ingredient_id)
+                if entry:
+                    allergens.update(entry.allergens)
+            else:
+                needs_check.append(
+                    f"ingredients[{index}]: alternative {alternative.name!r} did not match the ingredient table"
+                )
+            allergens.update(find_allergens(alternative.name))
+
+    return recipe.model_copy(
+        update={
+            "ingredient_ids": sorted(ingredient_ids),
+            "allergens": sorted(allergens),
+            "needs_check": needs_check,
+            "ingredient_keywords": list(dict.fromkeys(
+                [ingredient.name.lower() for ingredient in recipe.ingredients if ingredient.name]
+            ))[:40],
+        }
+    )
+
+
 def commit(
     job: Job,
     selections: list[dict[str, Any]],
@@ -580,15 +770,30 @@ def commit(
         if item.committed:
             result.failed.append({"id": item.id, "title": item.title, "reason": "already imported"})
             continue
-        title = str(selection.get("title") or item.title).strip()[:200] or item.title
-        tags = _clean_tags(selection.get("tags") if isinstance(selection.get("tags"), list) else item.recipe.tags)
+        edited_recipe = selection.get("recipe")
+        recipe_data = item.recipe.model_dump()
+        if isinstance(edited_recipe, dict):
+            # A preview may edit recipe content, but identity, owner, source,
+            # and storage fields always stay anchored to the server's import item.
+            editable_fields = {
+                "title", "raw_text", "difficulty", "total_time_minutes", "servings",
+                "cuisine", "tags", "ingredients", "steps", "hands_on_minutes", "prep_styles",
+            }
+            for field_name in editable_fields:
+                if field_name in edited_recipe:
+                    recipe_data[field_name] = edited_recipe[field_name]
+        title = str(selection.get("title") or recipe_data.get("title") or item.title).strip()[:200] or item.title
+        tags_value = selection.get("tags") if isinstance(selection.get("tags"), list) else recipe_data.get("tags")
+        tags = _clean_tags(tags_value if isinstance(tags_value, list) else item.recipe.tags)
         keep_image = selection.get("use_image", True) is not False  # "Use this image" unchecked -> drop the link
+        recipe_data.update({"title": title, "tags": tags, "image_url": item.recipe.image_url if keep_image else None})
+        recipe = Recipe.model_validate(recipe_data)
+        if isinstance(edited_recipe, dict) and "ingredients" in edited_recipe:
+            recipe = _refresh_import_ingredient_metadata(recipe)
         chosen.append(
             (
                 item,
-                item.recipe.model_copy(
-                    update={"title": title, "tags": tags, "image_url": item.recipe.image_url if keep_image else None}
-                ),
+                recipe,
             )
         )
     result.not_selected = len([i for i in job.items if i.id not in seen and not i.committed])

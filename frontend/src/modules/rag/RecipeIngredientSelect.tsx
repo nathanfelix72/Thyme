@@ -64,6 +64,7 @@ export function RecipeIngredientSelect({ value, options, disabled, onChange }: P
         id?: string;
         aliases?: string[];
         status?: IngredientOption["status"];
+        allergens?: string[];
       } | undefined;
       const id = String(data.ingredient_id || entry?.id || "");
       if (!id) throw new Error("Ingredient resolution returned no database ID.");
@@ -73,6 +74,7 @@ export function RecipeIngredientSelect({ value, options, disabled, onChange }: P
         label,
         aliases: entry?.aliases?.length ? entry.aliases : [label],
         status: entry?.status,
+        allergens: entry?.allergens || [],
       });
       onChange({
         name: label,

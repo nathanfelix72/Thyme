@@ -8,6 +8,7 @@ import { errorDetail } from "./helpers";
 import { KeywordBadges, normalizeIngredientLabel } from "./KeywordBadges";
 import { useIngredientOptions } from "./IngredientTypeahead";
 import { RecipeDrawer } from "./RecipeDrawer";
+import { ConfirmModal } from "./ConfirmModal";
 import { LetterTabs, useLetterTab } from "./LetterTabs";
 import { RecipeImage } from "./RecipeImage";
 import { RatingBadge } from "./RecipeMarks";
@@ -53,6 +54,7 @@ export function LibraryPage() {
   const [makingMine, setMakingMine] = useState(false);
   const [startInEdit, setStartInEdit] = useState(false);
   const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set());
+  const [confirmDelete, setConfirmDelete] = useState<{ ids: string[]; label: string } | null>(null);
 
   const loadLibrary = useCallback(async () => {
     setLoadingList(true);
@@ -209,17 +211,14 @@ export function LibraryPage() {
     }
   }
 
+  function requestDelete(ids: string[], label: string) {
+    if (!ids.length) return;
+    setConfirmDelete({ ids, label });
+  }
+
   async function deleteIds(ids: string[], label: string) {
     if (!ids.length) return;
-    if (
-      !window.confirm(
-        ids.length === 1
-          ? `Delete “${label}” from your library? This cannot be undone.`
-          : `Delete ${ids.length} recipes from your library? This cannot be undone.`,
-      )
-    ) {
-      return;
-    }
+    setConfirmDelete(null);
     setDeleting(true);
     setNotice({
       kind: "progress",
@@ -286,10 +285,10 @@ export function LibraryPage() {
       if (!res.ok) throw new Error(errorDetail(data, "Could not copy that recipe"));
       await loadLibrary();
       setSelectedOwner("me");
-      setStartInEdit(true);
+      setStartInEdit(false);
       setSelected(data as Recipe);
       setTab("mine");
-      setNotice({ kind: "success", text: "Copied to your library — edit away." });
+      setNotice({ kind: "success", text: "Added to your library." });
     } catch (err) {
       setNotice({
         kind: "error",
@@ -300,14 +299,14 @@ export function LibraryPage() {
     }
   }
 
-  async function onDelete(recipeId: string, title: string) {
-    await deleteIds([recipeId], title);
+  function onDelete(recipeId: string, title: string) {
+    requestDelete([recipeId], title);
   }
 
-  async function onBulkDelete() {
+  function onBulkDelete() {
     const ids = [...checkedIds];
     const first = library.find((r) => r.recipe_id === ids[0]);
-    await deleteIds(ids, first?.title || "recipes");
+    requestDelete(ids, first?.title || "recipes");
   }
 
   const busy = loadingRecipe || deleting;
@@ -599,6 +598,7 @@ export function LibraryPage() {
         recipe={selected}
         onClose={() => setSelected(null)}
         onDelete={selectedOwner === "me" ? onDelete : undefined}
+        onRemoved={(recipeId) => setLibrary((prev) => prev.filter((r) => r.recipe_id !== recipeId))}
         deleting={deleting}
         persistEdits={selectedOwner === "me"}
         marksEnabled
@@ -638,6 +638,23 @@ export function LibraryPage() {
           );
         }}
       />
+
+      {confirmDelete ? (
+        <ConfirmModal
+          title="Delete recipe"
+          message={
+            confirmDelete.ids.length === 1
+              ? `Delete "${confirmDelete.label}" from your library? This cannot be undone.`
+              : `Delete ${confirmDelete.ids.length} recipes from your library? This cannot be undone.`
+          }
+          confirmLabel="Delete"
+          busyLabel="Deleting…"
+          danger
+          busy={deleting}
+          onConfirm={() => void deleteIds(confirmDelete.ids, confirmDelete.label)}
+          onCancel={() => setConfirmDelete(null)}
+        />
+      ) : null}
     </AuthGate>
   );
 }

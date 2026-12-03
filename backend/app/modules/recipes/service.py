@@ -23,6 +23,7 @@ from app.modules.recipes.schemas import (
     RecipeSummary,
 )
 from app.modules.recipes.store import RecipeStore, get_recipe_store
+from app.modules.recipes.structured import StructuredRecipe, build_recipe
 
 ProgressFn = Callable[[dict[str, Any]], None] | None
 _SOURCE_URL_RE = re.compile(r"https?://[^\s<>\]\[(){}]+", re.IGNORECASE)
@@ -271,10 +272,19 @@ def ingest_from_url(
     on_progress: ProgressFn = None,
     persist: bool = True,
     image_url: str | None = None,
+    structured: StructuredRecipe | None = None,
 ) -> list[Recipe]:
     """Normalize text already fetched from a single recipe page (see recipes/web.py).
     image_url is the page's own picture, kept as a link (never downloaded)."""
     store = store or get_recipe_store()
+    if structured is not None:
+        recipe = build_recipe(user_id, structured, None, interpret_ingredients=True).model_copy(update={
+            "source": "web",
+            "source_url": source_url,
+            "image_url": image_url or structured.image_url,
+        })
+        return persist_recipes(user_id, [recipe], store=store, allow_unresolved=True) if persist else [recipe]
+
     pairs = normalize_document(
         user_id, text, hint=source_url, on_progress=on_progress
     )
@@ -488,6 +498,7 @@ def update_recipe(
                     "name": alt_name[:120],
                     "quantity": str(alt["quantity"]).strip()[:40] if alt.get("quantity") else None,
                     "unit": str(alt["unit"]).strip()[:40] if alt.get("unit") else None,
+                    "preparation": str(alt["preparation"]).strip()[:120] if alt.get("preparation") else None,
                     "ingredient_id": alt_entry.id,
                 })
                 ingredient_ids.add(alt_entry.id)

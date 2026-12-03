@@ -101,6 +101,7 @@ def pipeline(tmp_data, monkeypatch):
         return [(seg, normalize.metadata_from_rules(seg)) for seg in normalize.heuristic_segments(text)]
 
     monkeypatch.setattr(service, "normalize_document", fake_normalize)
+    monkeypatch.setattr(normalize, "_user_model", lambda *_args, **_kwargs: None)
     indexed: list[str] = []
     import app.modules.rag.index as index
 

@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from app.modules.recipes import converters, extract, input_detect, smart_import as si, web
+from app.modules.recipes import converters, extract, input_detect, normalize, smart_import as si, web
 from app.modules.recipes.converters import ConversionError
 from test_drive_import import ID, build_family_folder, drive_app, fake, gstate  # noqa: F401  (fixtures)
 from test_smart_import import PUMPKIN, STEW, make_zip, pipeline  # noqa: F401  (fixture)
@@ -162,6 +162,7 @@ def sites(monkeypatch):
     """Web pages by URL; unknown URLs fail like an unreachable site. Records every fetch."""
     pages: dict[str, str] = {}
     fetched: list[str] = []
+    monkeypatch.setattr(normalize, "invoke_structured", lambda *_args, **_kwargs: normalize.ListedIngredientsOut(ingredients=[]))
 
     def fetch(url):
         fetched.append(url)
@@ -215,6 +216,70 @@ def test_a_broken_json_file_is_reported_not_fatal(client, pipeline):
 
 
 # ---- web links ------------------------------------------------------------
+
+
+def test_web_recipe_preview_keeps_ingredient_rows_and_amounts(client, pipeline, sites, monkeypatch):
+    pages, _ = sites
+    url = "https://example.com/roast"
+    pages[url] = page("Mississippi Pot Roast", None, (
+        "Chuck Roast", "1/4 cup Ranch Seasoning Mix", "1/2 cup Butter",
+        "5-10 Peperoncinis", "2 tbsp corn starch ((dry mix))", "one knob ginger",
+    ))
+    def interpret(_user_id, prompt, schema, **_kwargs):
+        assert '"6": "one knob ginger"' in prompt
+        return schema(ingredients=[
+            {"line": 6, "name": "ginger", "quantity": "one", "unit": "knob"},
+            {"line": 3, "name": "Butter", "quantity": "2", "unit": "cup"},
+            {"line": 5, "name": "corn starch", "quantity": "2", "unit": "tbsp", "preparation": "dry mix"},
+        ])
+    monkeypatch.setattr(normalize, "invoke_structured", interpret)
+    done = wait(client, start(client, text=url).json()["job_id"])
+    (item,) = done["items"]
+    response = client.get(f"{ENDPOINT}/{done['job_id']}/items/{item['id']}")
+    assert response.status_code == 200
+    ingredients = response.json()["recipe"]["ingredients"]
+    assert [(i["name"], i["quantity"], i["unit"]) for i in ingredients] == [
+        ("Chuck Roast", None, None),
+        ("Ranch Seasoning Mix", "1/4", "cup"),
+        ("Butter", "1/2", "cup"),
+        ("Peperoncinis", "5-10", None),
+        ("corn starch", "2", "tbsp"),
+        ("ginger", "one", "knob"),
+    ]
+    assert ingredients[4]["preparation"] == "dry mix"
+    assert all(not i["alternatives"] for i in ingredients)
+
+
+def test_import_resolves_missing_catalog_matches_before_preview(client, pipeline, sites, monkeypatch):
+    from app.modules.ingredients import service as ingredient_service
+    from app.modules.ingredients.schemas import IngredientEntry
+    from app.modules.ingredients.store import get_ingredient_store
+
+    pages, _ = sites
+    url = "https://example.com/roast"
+    pages[url] = page("Roast", None, ("5-10 zzyzx berries", "1/2 cup Butter", "2 zzyzx berries"))
+    store, _ = pipeline
+    calls = []
+    model = object()
+
+    def resolve(name, llm):
+        assert llm is model
+        calls.append(name)
+        entry = IngredientEntry(id="zzyzx_berries", aliases=[name], category="produce")
+        get_ingredient_store().put(entry)
+        return entry, True, False
+
+    monkeypatch.setattr(normalize, "_user_model", lambda _user_id: model)
+    monkeypatch.setattr(ingredient_service, "resolve_with_agent", resolve)
+    done = wait(client, start(client, text=url).json()["job_id"])
+    (item,) = done["items"]
+    recipe = client.get(f"{ENDPOINT}/{done['job_id']}/items/{item['id']}").json()["recipe"]
+    assert calls == ["zzyzx berries"]
+    assert [(i["ingredient_id"], i["quantity"]) for i in recipe["ingredients"]] == [
+        ("zzyzx_berries", "5-10"), ("butter", "1/2"), ("zzyzx_berries", "2"),
+    ]
+    assert recipe["needs_check"] == []
+    assert store.list_for_user(USER) == []
 
 
 def test_several_links_become_one_job_one_row_each(client, pipeline, sites):
