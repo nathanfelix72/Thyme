@@ -203,12 +203,17 @@ def _parse_event(
         return None
     start_obj = item.get("start") or {}
     end_obj = item.get("end") or {}
+    private = ((item.get("extendedProperties") or {}).get("private") or {})
     base = {
         "id": f"{calendar_id}:{event_id}",
         "title": str(item.get("summary") or "(No title)"),
         "calendar_id": calendar_id,
         "calendar_name": calendar_name,
         "calendar_color": calendar_color,
+        "meal_name": private.get("thyme_meal_name"),
+        "recipe_id": private.get("thyme_recipe_id"),
+        "event_type": private.get("event_type"),
+        "serves_date": private.get("thyme_serves_date"),
     }
     if "dateTime" in start_obj:
         return {

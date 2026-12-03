@@ -31,6 +31,10 @@ class CalendarEvent(BaseModel):
     calendar_id: str | None = None
     calendar_name: str | None = None
     calendar_color: str | None = None
+    meal_name: str | None = None
+    recipe_id: str | None = None
+    event_type: str | None = None
+    serves_date: str | None = None
 
 
 class WeekPlan(BaseModel):
