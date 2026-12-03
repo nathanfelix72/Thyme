@@ -8,7 +8,7 @@ export { placeholderKind } from "./pickPlaceholder.ts";
 export type { PlaceholderKind } from "./pickPlaceholder.ts";
 
 /** Decorative: the recipe title is always shown next to it, so it is hidden from screen readers.
- *  Colors come from CSS variables (see .sticker in index.css) and follow light/dark mode. */
+ *  Colors come from CSS variables (see .sticker in index.css)  */
 export function RecipePlaceholder({ kind }: { kind: PlaceholderKind }) {
   const Art = STICKERS[kind];
   return (

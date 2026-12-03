@@ -1,0 +1,67 @@
+/* The signed-out landing page, "sticker garden". Theme variables only. Text that sits straight on the page's
+   wash uses --ink or --leaf-deep: --muted and --leaf are too pale there. */
+.landing.budget-page { gap: 3.5rem; padding-bottom: 2.5rem; }
+.landing .eyebrow { margin: 0; color: var(--leaf-deep); }
+.landing h1, .landing h2 { text-wrap: balance; }
+
+.landing-hero { position: relative; display: grid; place-items: center; min-height: 35rem; text-align: center; }
+.landing-hero__text { position: relative; z-index: 1; display: grid; justify-items: center; gap: 1.1rem; max-width: 38rem; }
+.landing-hero h1 { margin: 0; font-size: clamp(2.8rem, 7vw, 5rem); line-height: 1.02; }
+.landing-lede { margin: 0; max-width: 33rem; font-size: 1.1rem; line-height: 1.6; }
+.landing-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .8rem; }
+
+/* Decorative stickers down both edges, clear of the text. */
+.landing-stickers { position: absolute; inset: 0; pointer-events: none; }
+.landing-sticker { position: absolute; width: var(--size); height: var(--size); transform: rotate(var(--turn)); }
+.landing-sticker .sticker-icon { width: 100%; height: 100%; display: block; }
+.landing-sticker--1 { --size: 5.25rem; --turn: -8deg; top: 8%; left: 2%; }
+.landing-sticker--2 { --size: 4.5rem; --turn: 7deg; top: 12%; right: 4%; }
+.landing-sticker--3 { --size: 4rem; --turn: 10deg; bottom: 12%; left: 5%; }
+.landing-sticker--4 { --size: 5rem; --turn: -6deg; bottom: 8%; right: 2%; }
+.landing-sticker--5 { --size: 3.75rem; --turn: 6deg; top: 34%; left: 8%; }
+.landing-sticker--6 { --size: 3.5rem; --turn: -10deg; top: 38%; right: 9%; }
+.landing-sticker--7 { --size: 4.75rem; --turn: -4deg; top: 57%; left: 0; }
+.landing-sticker--8 { --size: 4.25rem; --turn: 9deg; top: 60%; right: 1%; }
+
+.landing-heading { display: grid; justify-items: center; gap: .4rem; text-align: center; margin-bottom: 1.6rem; }
+.landing-heading h2 { margin: 0; max-width: 34rem; font-family: var(--font-display); font-size: clamp(1.7rem, 3.8vw, 2.5rem); line-height: 1.15; }
+
+.landing-features { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.2rem; }
+.landing .landing-feature { display: flex; flex-direction: column; gap: .6rem; }
+.landing-feature__title { display: flex; align-items: center; gap: .6rem; }
+.landing-feature h3 { margin: 0; font-family: var(--font-display); font-size: 1.25rem; }
+.landing-feature > p { margin: 0; color: var(--muted); line-height: 1.5; }
+.landing-preview { flex: 1; display: grid; align-content: center; margin-top: .4rem; min-width: 0; padding: .9rem; border: 1px solid var(--bg-line); border-radius: var(--radius-md); background: var(--panel-soft); }
+
+.landing-days { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+.landing-days .day-card { min-height: 0; padding: .5rem; gap: .35rem; }
+.landing-days .day-card__date { margin: 0; }
+.landing-days .day-meal__pic { max-width: 3.5rem; }
+.landing-days__meal { font-size: .85rem; line-height: 1.25; }
+.landing-days .plan-tag { align-self: flex-start; }
+.landing-chat { display: grid; gap: .6rem; }
+.landing-budget { display: grid; gap: .6rem; }
+.landing-budget p { margin: 0; }
+
+.landing-banner { display: grid; justify-items: center; gap: .8rem; padding: 2.8rem 1.4rem; border-radius: var(--radius-md); background: var(--brand-green); color: var(--on-brand); text-align: center; }
+.landing-banner h2 { margin: 0; font-family: var(--font-display); font-size: clamp(1.7rem, 4vw, 2.6rem); line-height: 1.15; }
+.landing-banner p { margin: 0 0 .4rem; }
+
+/* Not enough room beside the text: four small stickers, two above it and two below. */
+@media (max-width: 63rem) {
+  .landing-hero { min-height: 0; padding: 5.5rem 0; }
+  .landing-sticker { --size: 3.25rem; }
+  .landing-sticker:nth-child(n + 5) { display: none; }
+  .landing-sticker--1 { top: 1rem; bottom: auto; left: 12%; }
+  .landing-sticker--2 { top: 1rem; bottom: auto; right: 12%; }
+  .landing-sticker--3 { top: auto; bottom: 1rem; left: 22%; }
+  .landing-sticker--4 { top: auto; bottom: 1rem; right: 22%; }
+}
+@media (max-width: 40rem) {
+  .landing.budget-page { gap: 2.5rem; }
+  .landing-features { grid-template-columns: minmax(0, 1fr); }
+  .landing-days { gap: .35rem; }
+  .landing-days .day-card { padding: .4rem; }
+  .landing-days__meal, .landing-days .day-meal__meta { font-size: .74rem; }
+  .landing-days .plan-tag { font-size: .66rem; padding: .05rem .35rem; }
+}

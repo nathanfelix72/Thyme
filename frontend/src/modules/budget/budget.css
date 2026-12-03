@@ -5,8 +5,6 @@
 
 /* Budget page: same white cards as the Plan page, 16px corners. */
 .budget-page { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); --bg-card: #ffffff; --bg-line: #dde6d7; }
-[data-theme="dark"] .budget-page { --bg-card: #19231b; --bg-line: rgba(230, 239, 228, 0.14); }
-
 .budget-header { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 1rem; }
 .budget-header .eyebrow, .budget-header h1 { margin: 0; }
 .budget-header h1 { font-size: clamp(1.6rem, 4vw, 2.3rem); }

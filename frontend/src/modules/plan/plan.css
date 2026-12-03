@@ -1,4 +1,4 @@
-/* The Plan page's shared colors and controls. Uses the app's palette; light and dark. */
+/* The Plan page's shared colors and controls. Uses the app's palette. */
 .plan-page {
   --plan-card: #ffffff;
   --plan-line: #dde6d7;
@@ -7,15 +7,6 @@
   --plan-busy: #f6d9bd;
   --plan-out: #e7e9e4;
   --plan-tile-ink: #1c241c;
-}
-[data-theme="dark"] .plan-page {
-  --plan-card: #19231b;
-  --plan-line: rgba(230, 239, 228, 0.14);
-  --plan-open: #243a27;
-  --plan-some: #3b3a1f;
-  --plan-busy: #47301d;
-  --plan-out: #262c26;
-  --plan-tile-ink: #e6efe4;
 }
 .plan-flow { max-width: 1100px; margin: 1.1rem auto 0; display: grid; gap: 1rem; min-width: 0; }
 .plan-flow > * { min-width: 0; }

@@ -1,4 +1,4 @@
-/** Thyme-leaf clock logo. Colors follow the theme (light/dark). */
+/** Thyme-leaf clock logo. Colors come from the theme variables. */
 export function ThymeMark() {
   const leaf = (
     <>

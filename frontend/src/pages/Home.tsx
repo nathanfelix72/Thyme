@@ -1,6 +1,24 @@
 import { NavIcon } from "../components/NavIcon";
+import type { NavIconName } from "../components/NavIcon";
+import type { ReactElement } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
+import { StickerIcon } from "../modules/rag/Placeholders";
+import type { PlaceholderKind } from "../modules/rag/Placeholders";
+import { BudgetPreview, ChatPreview, PlanPreview, ShopPreview } from "./LandingPreviews";
+import "./home.css";
+
+/** Where each sticker sits is in home.css (.landing-sticker--1 to --8); phones show the first four. */
+const STICKERS: PlaceholderKind[] = ["soup", "salad", "bread", "pasta", "poultry", "veg", "rice", "meat"];
+
+const FEATURES: { icon: NavIconName; title: string; text: string; preview: () => ReactElement }[] = [
+  { icon: "plan", title: "Plan around your week", text: "Busy nights get a slow cooker or quick meal, and nothing goes on your calendar until you say so.", preview: PlanPreview },
+  { icon: "explore", title: "Ask Thyme", text: "Say what you have or what you’re craving, in your own words.", preview: ChatPreview },
+  { icon: "budget", title: "Stay on budget", text: "See the week’s cost before you shop.", preview: BudgetPreview },
+  { icon: "shop", title: "Shop with ease", text: "Sale items first, and send it all to your Kroger cart.", preview: ShopPreview },
+];
+
+const SIGN_UP = "/login?mode=signup";
 
 export function Home() {
   const { signedIn } = useAuth();
@@ -8,60 +26,53 @@ export function Home() {
   if (signedIn) return <Navigate to="/plan" replace />;
 
   return (
-      <section className="public-home">
-        <div className="public-hero">
-          <div className="public-hero-copy">
-            <p className="eyebrow">A calmer way to eat well</p>
-            <h1>Make room for the good stuff.</h1>
-            <p className="public-lede">
-              Thyme brings recipes, meal planning, groceries, and your food
-              budget together, so getting dinner on the table feels a little
-              easier.
-            </p>
-            <Link className="public-cta" to="/login">
-              Sign up / Log in <span aria-hidden="true">→</span>
-            </Link>
-            <p className="public-cta-note">Your next good meal starts here.</p>
-          </div>
-          <div className="public-hero-art" aria-hidden="true">
-            <div className="hero-orbit hero-orbit-one" />
-            <div className="hero-orbit hero-orbit-two" />
-            <div className="hero-plate">
-              <span className="hero-leaf leaf-one" />
-              <span className="hero-leaf leaf-two" />
-              <span className="hero-leaf leaf-three" />
-              <span className="hero-tomato" />
-              <span className="hero-carrot" />
-              <span className="hero-herb"><NavIcon name="sprig" size={56} /></span>
-            </div>
-            <span className="hero-note hero-note-top">A week that works for you</span>
-            <span className="hero-note hero-note-bottom">Plan · cook · enjoy</span>
-          </div>
+    <div className="budget-page landing">
+      <section className="landing-hero" aria-labelledby="landing-title">
+        <div className="landing-stickers" aria-hidden="true">
+          {STICKERS.map((kind, i) => (
+            <span key={kind} className={`landing-sticker landing-sticker--${i + 1}`}><StickerIcon kind={kind} /></span>
+          ))}
         </div>
-
-        <div className="public-how">
-          <div className="public-how-heading">
-            <p className="eyebrow">Less juggling, more enjoying</p>
-            <h2>From “what’s for dinner?” to all taken care of.</h2>
-          </div>
-          <div className="public-steps">
-            <article className="public-step">
-              <span>01</span>
-              <h3>Explore recipes</h3>
-              <p>Discover and search recipes, from your library and Thyme’s, and keep the ones you love.</p>
-            </article>
-            <article className="public-step">
-              <span>02</span>
-              <h3>Make a plan that fits</h3>
-              <p>Turn busy days and good intentions into a flexible meal plan.</p>
-            </article>
-            <article className="public-step">
-              <span>03</span>
-              <h3>Shop with a little more ease</h3>
-              <p>Gather what you need and keep an eye on your grocery budget.</p>
-            </article>
+        <div className="landing-hero__text">
+          <p className="eyebrow">A calmer way to eat well</p>
+          <h1 id="landing-title">Make room for the good stuff.</h1>
+          <p className="landing-lede">
+            Thyme brings recipes, meal planning, groceries, and your food budget together, so getting dinner on the
+            table feels a little easier.
+          </p>
+          <div className="landing-actions">
+            <Link className="public-btn" to={SIGN_UP}>Get started free</Link>
+            <Link className="public-btn public-btn--ghost" to="/login">Log in</Link>
           </div>
         </div>
       </section>
+
+      <section aria-labelledby="landing-how">
+        <div className="landing-heading">
+          <p className="eyebrow">Less juggling, more enjoying</p>
+          <h2 id="landing-how">From “what’s for dinner?” to all taken care of.</h2>
+        </div>
+        <ul className="landing-features">
+          {FEATURES.map(({ icon, title, text, preview: Preview }) => (
+            <li key={title} className="budget-card landing-feature">
+              <div className="landing-feature__title">
+                <span aria-hidden="true"><NavIcon name={icon} size={32} /></span>
+                <h3>{title}</h3>
+              </div>
+              <p>{text}</p>
+              <div className="landing-preview" aria-label={`${title}: example`} role="group">
+                <Preview />
+              </div>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="landing-banner" aria-labelledby="landing-next">
+        <h2 id="landing-next">Your next good meal starts here.</h2>
+        <p>Plan this week in about a minute.</p>
+        <Link className="public-btn public-btn--citrus" to={SIGN_UP}>Get started free</Link>
+      </section>
+    </div>
   );
 }
