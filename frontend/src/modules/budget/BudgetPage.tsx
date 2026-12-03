@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../auth/AuthContext";
+import { draftKey, parseDraft } from "../plan/planDraft.ts";
 import { apiFetch } from "../../lib/api";
 import { AuthGate } from "../rag/AuthGate";
 import { BudgetHero, BudgetTiles } from "./BudgetHero";
@@ -29,8 +30,18 @@ function sundayOf(d: Date) {
   out.setDate(out.getDate() - out.getDay());
   return out;
 }
+/** The unconfirmed plan for that week (saved by the Plan page), so its ingredients can be ordered too. */
+function draftBudget(user: string, week: string): PlanBudget | null {
+  try {
+    const today = isoDate(new Date());
+    return parseDraft(window.localStorage.getItem(draftKey(user, week)), today)?.run.plan?.budget ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export function BudgetPage() {
-  const { ready, signedIn } = useAuth();
+  const { ready, signedIn, userId } = useAuth();
   // "?week=2030-03-03#grocery-list" (the Plan page's "See the list") opens that week's list.
   const [query] = useSearchParams();
   const { hash } = useLocation();
@@ -149,7 +160,8 @@ export function BudgetPage() {
               <OrdersCard spent={spent} />
             </div>
             <div className="budget-column">
-              <ShoppingListCard key={shown.week_start} budget={budget} events={shown.events} expanded={hash === "#grocery-list"} />
+              <ShoppingListCard key={shown.week_start} budget={budget} events={shown.events} expanded={hash === "#grocery-list"} week={shown.week_start}
+                draft={draftBudget(userId ?? "local", shown.week_start)} />
             </div>
           </div>
         ) : null}

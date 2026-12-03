@@ -1,6 +1,10 @@
 import type { LiHTMLAttributes, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { RecipeImage } from "../rag/RecipeImage";
+import { AddToKrogerCart } from "../budget/KrogerCartButton";
+import { useWeekOrder } from "../budget/useWeekOrder.ts";
+import { orderLines } from "../budget/krogerOrder.ts";
+import type { PlanBudget } from "../budget/budgetView";
 import { labelWord } from "./planView.ts";
 import { busySummary, countsLine, dateRange, itemCount, savedLine, spentLine, weekTitle } from "./weekView.ts";
 import type { BudgetWeek, CardMeal, DayCard } from "./weekView.ts";
@@ -28,14 +32,16 @@ export function WeekHeader({ start, today, days, busy, onPrev, onNext, actions }
   );
 }
 
-export function SummaryBar({ cards, budget, week, showFull, onToggleFull, children }: {
+export function SummaryBar({ cards, budget, week, draft, showFull, onToggleFull, children }: {
   cards: DayCard[]; budget: BudgetWeek | null; week: string; showFull: boolean; onToggleFull: () => void;
+  draft: PlanBudget | null;
   /** The full calendar, when it's open. */
   children: ReactNode;
 }) {
   const spent = spentLine(budget);
   const saved = savedLine(budget);
   const items = itemCount(budget);
+  const order = useWeekOrder(orderLines(budget?.budget, draft), week);
   return (
     <section className="week-summary" aria-label="Week summary">
       <div className="week-summary__row">
@@ -46,6 +52,7 @@ export function SummaryBar({ cards, budget, week, showFull, onToggleFull, childr
           <Link className="plan-link" to={`/budget?week=${week}#grocery-list`}>
             Shopping list{items ? ` (${items} item${items === 1 ? "" : "s"})` : ""} →
           </Link>
+          <AddToKrogerCart key={week} order={order} />
           <button type="button" className="plan-link" aria-expanded={showFull} aria-controls="plan-full-calendar" onClick={onToggleFull}>
             Show full calendar <span aria-hidden="true">{showFull ? "▴" : "▾"}</span>
           </button>

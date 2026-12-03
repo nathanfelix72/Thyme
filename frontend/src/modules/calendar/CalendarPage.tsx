@@ -638,7 +638,7 @@ export function CalendarPage() {
             onNext={() => setWeekStart((d) => addDays(d, 7))}
             actions={<>{settingsMenu}{canEdit ? <button type="button" className="plan-btn plan-btn--quiet" onClick={() => setEditing(flow.start)}>Edit week</button> : null}{inEdit ? null : planButton}</>}
           />
-          <SummaryBar cards={cards} budget={flow.budgetWeek} week={flow.start} showFull={showFull} onToggleFull={() => setShowFull(!showFull)}>
+          <SummaryBar cards={cards} budget={flow.budgetWeek} week={flow.start} draft={draft?.budget ?? null} showFull={showFull} onToggleFull={() => setShowFull(!showFull)}>
           {showFull ? (
           <section id="plan-full-calendar" className="plan-calendar-pane" aria-label="Weekly calendar">
         <div className="plan-toolbar">

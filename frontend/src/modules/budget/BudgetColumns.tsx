@@ -3,6 +3,9 @@ import { Link } from "react-router-dom";
 import { RecipeImage } from "../rag/RecipeImage";
 import { SHOWN_ITEMS, money, neededFor, sharesIngredients, unavailableNote } from "./budgetView";
 import type { PlanBudget } from "./budgetView";
+import { AddToKrogerCart } from "./KrogerCartButton";
+import { useWeekOrder } from "./useWeekOrder.ts";
+import { orderLines } from "./krogerOrder.ts";
 
 export type WeekEvent = {
   date: string; meal_name: string; recipe_id: string | null; matched_by: "event" | "title" | null;
@@ -83,17 +86,27 @@ export function OrdersCard({ spent }: { spent: Spent }) {
   );
 }
 
-export function ShoppingListCard({ budget, events, expanded }: { budget: PlanBudget | null; events: WeekEvent[]; expanded: boolean }) {
+export function ShoppingListCard({ budget, events, expanded, week, draft }: {
+  budget: PlanBudget | null; events: WeekEvent[]; expanded: boolean; week: string;
+  /** The grocery estimate of this week's unconfirmed plan, if there is one. */
+  draft: PlanBudget | null;
+}) {
   const [all, setAll] = useState(expanded);
   const ok = budget?.status === "ok";
   const grocery = ok ? budget.grocery : [];
   const shown = all ? grocery : grocery.slice(0, SHOWN_ITEMS);
+  const lines = orderLines(budget, draft);
+  const order = useWeekOrder(lines, week);
+  const fromDraft = lines.filter((l) => l.draft).length;
+  const mark = (name: string) => order.marks.get(name.trim().toLowerCase());
   return (
     <section className="budget-card" id="grocery-list" aria-labelledby="budget-list-title">
       <div className="budget-card__head">
         <h2 id="budget-list-title">Shopping list</h2>
         {grocery.length ? <strong>{grocery.length} item{grocery.length === 1 ? "" : "s"} · {money(budget!.estimated_total ?? 0)} estimated</strong> : null}
+        <AddToKrogerCart order={order} />
       </div>
+      {fromDraft ? <p className="budget-muted">The cart order also includes {fromDraft} item{fromDraft === 1 ? "" : "s"} from your draft plan.</p> : null}
       {ok && budget.store_name ? <p className="budget-muted">{budget.store_name}</p> : null}
       {!ok ? <p className="budget-muted">{unavailableNote(budget) ?? "Nothing to show yet."}</p>
         : grocery.length === 0 ? <p className="budget-muted">Nothing to buy for this week.</p> : (
@@ -103,6 +116,7 @@ export function ShoppingListCard({ budget, events, expanded }: { budget: PlanBud
                 <span>
                   {line.name}
                   {line.on_sale ? <span className="budget-badge sale">Sale</span> : null}
+                  {mark(line.name) === "added" ? <span className="budget-badge">in cart</span> : mark(line.name) === "skipped" ? <span className="budget-badge is-skipped">skipped</span> : null}
                   {line.multiplier && line.multiplier > 1 ? <span className="budget-badge added" title="A double batch buys a second package">×{line.multiplier}</span> : null}
                   <span className="budget-sub">{neededFor(line.meals, events)}</span>
                 </span>

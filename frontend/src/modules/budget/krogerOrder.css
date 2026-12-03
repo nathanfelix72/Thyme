@@ -1,0 +1,13 @@
+/* "Add to Kroger cart" on the Budget page and the Plan page's summary bar. */
+.kroger-order { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; min-width: 0; }
+.kroger-order.is-open { flex-basis: 100%; }
+.kroger-order__connect { text-decoration: none; font-size: .88rem; }
+.kroger-order__state, .kroger-order__hint { font-size: .82rem; color: var(--muted); margin: 0; }
+.kroger-order__notice { flex-basis: 100%; margin: 0; padding: .6rem .8rem; border-radius: var(--radius-sm); background: var(--warning-bg); color: var(--warning); font-size: .88rem; font-weight: 600; }
+.kroger-order__notice a { color: inherit; text-decoration: underline; }
+.kroger-order__batches { flex-basis: 100%; list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; }
+.kroger-order__batches li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .4rem .8rem; font-size: .88rem; }
+.kroger-order .budget-btn, .kroger-order__connect { border: 1px solid var(--leaf-deep); border-radius: var(--radius-pill); padding: .45rem 1rem; font-weight: 700; cursor: pointer; }
+.kroger-order .budget-btn { background: var(--leaf-deep); color: var(--btn-fg); font: inherit; font-weight: 700; }
+.kroger-order .budget-btn--quiet, .kroger-order__connect { background: transparent; color: var(--leaf-deep); }
+.budget-badge.is-skipped { background: var(--warning-bg); color: var(--warning); }
