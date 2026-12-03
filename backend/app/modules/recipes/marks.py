@@ -38,10 +38,16 @@ class RecipeMark(BaseModel):
     last_made_at: str | None = None
     prev_last_made_at: str | None = None  # lets "undo" restore the previous date
     notes: str = ""
+    saved: bool = False  # "Save for later": bookmarked to try
+    saved_at: datetime | None = None
 
     @property
     def ref(self) -> str:
         return recipe_ref(self.recipe_owner, self.recipe_id)
+
+
+class RatingResult(RecipeMark):
+    removed_from_saved: bool = False  # rating it took it out of "Saved"
 
 
 class RecipeMarkStore(Protocol):
@@ -84,7 +90,7 @@ class LocalRecipeMarkStore:
 
     def put(self, mark: RecipeMark) -> RecipeMark:
         data = self._read(mark.user_id)
-        data[mark.ref] = mark.model_dump()
+        data[mark.ref] = mark.model_dump(mode="json")
         self._path(mark.user_id).write_text(json.dumps(data, indent=2), encoding="utf-8")
         return mark
 
@@ -130,7 +136,7 @@ class MongoRecipeMarkStore:
         return RecipeMark.model_validate(doc)
 
     def put(self, mark: RecipeMark) -> RecipeMark:
-        doc = {**mark.model_dump(), "_id": self._id(mark.user_id, mark.ref), "recipe_ref": mark.ref}
+        doc = {**mark.model_dump(mode="json"), "_id": self._id(mark.user_id, mark.ref), "recipe_ref": mark.ref}
         self._collection.replace_one({"_id": doc["_id"]}, doc, upsert=True)
         return mark
 
@@ -170,7 +176,7 @@ class DynamoRecipeMarkStore:
         return self._from_item(item) if item else None
 
     def put(self, mark: RecipeMark) -> RecipeMark:
-        item = {k: v for k, v in mark.model_dump().items() if v is not None}
+        item = {k: v for k, v in mark.model_dump(mode="json").items() if v is not None}
         item["recipe_ref"] = mark.ref
         self._table.put_item(Item=item)
         return mark
@@ -241,7 +247,36 @@ def set_rating(
     store = store or get_recipe_mark_store()
     mark = _load(store, user_id, owner, recipe_id)
     mark.rating = rating
+    # Rating a saved recipe means it's been tried: it leaves "Saved" (the page offers Undo).
+    tried = mark.saved and rating is not None
+    if tried:
+        mark.saved, mark.saved_at = False, None
+    return RatingResult(**store.put(mark).model_dump(), removed_from_saved=tried)
+
+
+def set_saved(
+    user_id: str,
+    owner: RecipeOwner,
+    recipe_id: str,
+    saved: bool,
+    store: RecipeMarkStore | None = None,
+) -> RecipeMark:
+    store = store or get_recipe_mark_store()
+    mark = _load(store, user_id, owner, recipe_id)
+    if saved and not mark.saved:
+        mark.saved_at = datetime.now(timezone.utc)
+    elif not saved:
+        mark.saved_at = None
+    mark.saved = saved
     return store.put(mark)
+
+
+def saved_marks(user_id: str, store: RecipeMarkStore | None = None) -> list[RecipeMark]:
+    """The saved recipes, newest saved first."""
+    store = store or get_recipe_mark_store()
+    oldest = datetime.min.replace(tzinfo=timezone.utc)
+    found = [mark for mark in store.list_for_user(user_id).values() if mark.saved]
+    return sorted(found, key=lambda mark: mark.saved_at or oldest, reverse=True)
 
 
 def set_notes(

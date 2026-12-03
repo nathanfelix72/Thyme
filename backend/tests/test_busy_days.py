@@ -56,15 +56,18 @@ def cal(client, monkeypatch):
         busy: dict[date, list[tuple[str, str]]] = {}
         hits: list[dict] = []
         created: list[dict] = []
+        titles: dict[date, list[tuple[str, str, str]]] = {}
 
     c = Cal()
-    c.busy, c.hits, c.created = {}, [], []
+    c.busy, c.hits, c.created, c.titles = {}, [], [], {}
 
-    def busy_windows(token, *, start, end, inactive_calendar_ids=None, include_primary=False):
+    def busy_windows(token, *, start, end, inactive_calendar_ids=None, include_primary=False, ignore_thyme=False):
         return [TimeWindow(at(d, a), at(d, b)) for d, spans in c.busy.items() for a, b in spans]
 
     monkeypatch.setattr(google_client, "list_busy_windows", busy_windows)
     monkeypatch.setattr(google_client, "list_thyme_cooking_events", lambda *a, **k: [])
+    monkeypatch.setattr(google_client, "list_event_titles", lambda *a, **k: [
+        (title, TimeWindow(at(d, a), at(d, b))) for d, found in c.titles.items() for title, a, b in found])
 
     def find(**kw):
         return [h for h in c.hits if h["duration_minutes"] <= (kw.get("max_time_minutes") or 1440)][: kw.get("limit", 10)]

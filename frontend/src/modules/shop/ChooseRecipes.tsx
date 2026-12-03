@@ -1,3 +1,4 @@
+import { NavIcon } from "../../components/NavIcon";
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { useAuth } from "../../auth/AuthContext";
 import { apiFetch } from "../../lib/api";
@@ -586,7 +587,7 @@ export function ChooseRecipes() {
   );
 }
 
-function Stepper({
+export function Stepper({
   label,
   value,
   min,
@@ -640,7 +641,7 @@ function Stepper({
 
 /** The week as a grid of meals. Click a tile to plan a meal there (or
  * not); the pencil marks a meal you're already making. */
-function Calendar({
+export function Calendar({
   start,
   cells,
   recipes,
@@ -747,7 +748,7 @@ function Calendar({
                           aria-label={`I'm already making something for ${where}`}
                           onClick={() => set(key, { kind: "making", title: "" })}
                         >
-                          ✎
+                          <NavIcon name="pencil" size={16} />
                         </button>
                       </div>
                     </td>
@@ -780,7 +781,7 @@ function matching(recipes: RecipeName[], typed: string): RecipeName[] {
 /** A text box that suggests the person's recipes as they type. Arrows
  * move, Enter or Tab picks, Escape closes. The list is fixed to the page
  * so the calendar's scrolling box doesn't cut it off. */
-function RecipePicker({
+export function RecipePicker({
   recipes,
   value,
   label,
@@ -911,7 +912,7 @@ type Batch = {
 };
 
 /** The plan's shopping list, ordered up to 40 items at a time. */
-function ShoppingList({ debate, start }: { debate: Debate; start: string }) {
+export function ShoppingList({ debate, start }: { debate: Debate; start: string }) {
   const toBuy = debate.groceries.filter((g) => g.buy);
   const covered = debate.groceries.filter((g) => !g.buy);
   const batches: Batch[] = [];

@@ -1,4 +1,5 @@
 import { RecipeMarksPanel } from "./RecipeMarks";
+import { BookmarkButton } from "./BookmarkButton";
 import { RecipeHero } from "./RecipePhoto";
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../../lib/api";
@@ -449,6 +450,7 @@ export function RecipeDrawer({
             <div className="recipe-drawer-title-row">
               <h2 id="recipe-drawer-title">{active.title}</h2>
               <div className="recipe-drawer-icon-actions">
+                {marksEnabled ? <BookmarkButton recipeId={active.recipe_id} owner={marksOwner} /> : null}
                 {readOnly ? null : (
                   <button
                     type="button"

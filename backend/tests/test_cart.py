@@ -195,16 +195,16 @@ def spent(api, start: str):
 
 
 def test_spent_counts_the_weeks_orders_at_their_actual_total(api):
-    order_on(api, "2026-11-29", actual=6.37)  # Sunday: this week
-    order_on(api, "2026-12-05")  # Saturday: this week, estimate 5.00
-    order_on(api, "2026-12-06")  # next Sunday: next week
+    order_on(api, "2026-11-30", actual=6.37)  # Monday: this week
+    order_on(api, "2026-12-06")  # Sunday: this week, estimate 5.00
+    order_on(api, "2026-12-07")  # next Monday: next week
     week = spent(api, "2026-12-02")
-    assert (week["week_start"], week["week_end"]) == ("2026-11-29", "2026-12-05")
+    assert (week["week_start"], week["week_end"]) == ("2026-11-30", "2026-12-06")
     assert week["spent"] == 11.37
-    assert [o["ordered_on"] for o in week["orders"]] == ["2026-11-29", "2026-12-05"]
+    assert [o["ordered_on"] for o in week["orders"]] == ["2026-11-30", "2026-12-06"]
     assert week["orders"][0]["item_count"] == 2
     assert week["budget"] is None and week["left"] is None
-    assert spent(api, "2026-12-06")["spent"] == 5.0
+    assert spent(api, "2026-12-07")["spent"] == 5.0
 
 
 def test_spent_is_measured_against_the_weekly_budget(api):

@@ -652,7 +652,7 @@ def test_week_endpoint_prices_confirmed_meals_with_stored_and_matched_recipes(cl
     assert budget["estimated_total"] == 6.0 and budget["budget"] == 50.0 and budget["remaining"] == 44.0
     assert {g["name"] for g in budget["grocery"]} == {"butter", "garlic", "onion"}
     assert any(u["name"] == "Mystery meal" for u in budget["unpriced"])
-    assert body["week_start"] == "2030-03-03"  # weeks start on Sunday, as on the Plan page
+    assert body["week_start"] == "2030-03-04"  # weeks start on Monday, as on the Plan page
 
 
 def test_week_endpoint_states_without_calendar_or_prices(client, monkeypatch):

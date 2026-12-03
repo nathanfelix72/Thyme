@@ -6,8 +6,10 @@ import { AuthGate } from "../rag/AuthGate";
 import { AskThyme } from "./AskThyme";
 import { LeftoversStrip } from "./LeftoversStrip";
 import { ThisWeekCard } from "./ThisWeekCard";
+import { SavedForLater } from "./SavedForLater";
 import { YouMightLike } from "./YouMightLike";
 import { clearOldFindChats, greeting } from "./exploreView";
+import "../budget/budget.css"; // the cards, rows and buttons Budget and My pantry use
 import "./explore.css";
 
 /**
@@ -39,16 +41,22 @@ export function ExplorePage() {
 
   return (
     <AuthGate eyebrow="Explore" title="What sounds good tonight?">
-      <div className="explore-page">
+      <div className="page-panel budget-page explore-page">
         <header className="explore-head">
-          <div>
-            <p className="eyebrow">Explore</p>
+          <p className="eyebrow">Explore</p>
+          <div className="explore-head__row">
             <h1>{greeting(displayName)}</h1>
-            <Link to="/upload" className="text-btn explore-import-link">＋ Add recipes</Link>
+            <div className="explore-head__actions">
+              <Link to="/upload" className="budget-btn budget-btn--quiet">＋ Add recipes</Link>
+            </div>
           </div>
-          <ThisWeekCard />
+          <p>Find something to cook tonight.</p>
         </header>
-        <LeftoversStrip />
+        <ThisWeekCard />
+        <div className="explore-pair">
+          <LeftoversStrip />
+          <SavedForLater />
+        </div>
         <YouMightLike />
         <AskThyme />
       </div>

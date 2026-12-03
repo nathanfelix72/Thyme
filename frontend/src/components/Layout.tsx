@@ -1,4 +1,7 @@
 import { ThymeMark } from "./ThymeMark";
+import { NavIcon } from "./NavIcon";
+import { Toaster } from "../modules/rag/Toaster";
+import type { NavIconName } from "./NavIcon";
 import { useEffect, useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
@@ -8,14 +11,14 @@ import { CART_CHANGED_EVENT } from "../modules/cart/cartEvents";
 
 const STORAGE_KEY = "thyme-sidebar-collapsed";
 
-const mainLinks = [
-  { to: "/explore", label: "Explore", icon: "◎" },
-  { to: "/library", label: "Library", icon: "▤" },
-  { to: "/plan", label: "Plan", icon: "▦" },
-  { to: "/shop", label: "Shop", icon: "▣" },
-  { to: "/cart", label: "Cart", icon: "⊡" },
-  { to: "/pantry", label: "My pantry", icon: "♧" },
-  { to: "/budget", label: "Budget", icon: "◈" },
+const mainLinks: { to: string; label: string; icon: NavIconName }[] = [
+  { to: "/plan", label: "Plan", icon: "plan" },
+  { to: "/explore", label: "Explore", icon: "explore" },
+  { to: "/library", label: "Library", icon: "library" },
+  { to: "/shop", label: "Shop", icon: "shop" },
+  { to: "/cart", label: "Cart", icon: "cart" },
+  { to: "/pantry", label: "My pantry", icon: "pantry" },
+  { to: "/budget", label: "Budget", icon: "budget" },
 ];
 
 export function Layout() {
@@ -37,6 +40,8 @@ export function Layout() {
       /* ignore */
     }
   }, [collapsed]);
+
+  const iconSize = collapsed ? 28 : 26;
 
   useEffect(() => watchSystemTheme(), []);
 
@@ -117,7 +122,7 @@ export function Layout() {
       <div className="atmosphere" aria-hidden="true" />
       <aside className="sidebar" aria-label="Primary">
         <div className="sidebar-top">
-          <NavLink to="/explore" className="brand">
+          <NavLink to="/plan" className="brand">
             <ThymeMark />
             <span className="brand-name">Thyme</span>
           </NavLink>
@@ -144,7 +149,7 @@ export function Layout() {
               title={link.label}
             >
               <span className="sidebar-icon" aria-hidden="true">
-                {link.icon}
+                <NavIcon name={link.icon} size={iconSize} />
               </span>
               <span className="sidebar-label">
                 {link.to === "/cart" && cartCount ? `${link.label} (${cartCount})` : link.label}
@@ -160,7 +165,7 @@ export function Layout() {
               title="Admin"
             >
               <span className="sidebar-icon" aria-hidden="true">
-                ★
+                <NavIcon name="admin" size={iconSize} />
               </span>
               <span className="sidebar-label">Admin</span>
             </NavLink>
@@ -224,6 +229,7 @@ export function Layout() {
       <main className="content">
         <Outlet />
       </main>
+      <Toaster />
     </div>
   );
 }

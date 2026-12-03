@@ -15,6 +15,7 @@ from app.modules.shared import config  # noqa: F401  # load .env early
 from app.modules.admin.router import router as admin_router
 from app.modules.budget.router import router as budget_router
 from app.modules.calendar.router import router as calendar_router
+from app.modules.calendar.week_plan_router import router as week_plan_router
 from app.modules.drive.router import router as drive_router
 from app.modules.ingredients.router import router as ingredients_router
 from app.modules.pantry_router import router as pantry_router
@@ -87,6 +88,7 @@ app.include_router(recipes_router)
 app.include_router(ingredients_router)
 app.include_router(pantry_router)
 app.include_router(calendar_router)
+app.include_router(week_plan_router)
 app.include_router(shop_router)
 app.include_router(kroger_router)
 app.include_router(order_router)

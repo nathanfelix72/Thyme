@@ -53,6 +53,8 @@ class AvailabilityRequest(BaseModel):
     timezone_name: str
     cooking_start: time = time(16, 0)
     meal_time: time = time(18, 0)
+    # Dinner time is a target: also look later (and a bit earlier) for the free slot nearest to it.
+    flexible: bool = False
     days: int = Field(default=7, ge=1, le=31)
     buffer_minutes: int = Field(default=15, ge=0, le=120)
     minimum_minutes: int = Field(default=1, ge=1, le=1440)
@@ -156,6 +158,29 @@ class AgentChatMessage(BaseModel):
     content: str = Field(min_length=1, max_length=12000)
 
 
+class FixedMeal(BaseModel):
+    date: date
+    recipe_id: str = Field(min_length=1, max_length=200)
+
+
+class PlanSettings(BaseModel):
+    """What the Plan page fixes by code (calendar/plan_settings.py): the days, household, budget and the
+    Customize panel's choices."""
+
+    dates: list[date] = Field(min_length=1, max_length=14)
+    servings: int | None = Field(default=None, ge=1, le=24)
+    budget: float | None = Field(default=None, gt=0, lt=100000, allow_inf_nan=False)
+    max_minutes: int | None = Field(default=None, ge=5, le=1440)
+    leftovers: bool = True
+    lunches: bool = False
+    busy_style: Literal["auto", "slow_make_ahead", "leftovers", "quick"] | None = None
+    no_time: bool = False  # "I have no time to cook": every night is a busy night
+    strict_budget: bool = False  # a typed budget: if it can't be met, plan the cheapest and say so
+    fixed: list[FixedMeal] = Field(default_factory=list, max_length=14)  # recipes the person is making
+    # "Aim for" chips; None = the usual (fit my calendar, stay under budget)
+    aims: list[Literal["calendar", "budget", "variety", "favorites", "quick", "saved"]] | None = None
+
+
 class AgentChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=12000)
     timezone_name: str = Field(
@@ -166,6 +191,7 @@ class AgentChatRequest(BaseModel):
         default_factory=list,
         max_length=12,
     )
+    settings: PlanSettings | None = None
 
 
 class AgentChatResponse(BaseModel):

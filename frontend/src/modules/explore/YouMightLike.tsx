@@ -2,9 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "../../lib/api";
 import { errorDetail } from "../rag/helpers";
 import { RecipeDrawer } from "../rag/RecipeDrawer";
-import { RecipeImage } from "../rag/RecipeImage";
 import type { Recipe, RecipeSummary } from "../rag/types";
-import "./explore-picks.css";
+import { ExploreRecipeCard } from "./ExploreRecipeCard";
 
 export type Pick = RecipeSummary & {
   recipe_owner: "shared";
@@ -83,30 +82,27 @@ export function YouMightLike() {
     void load(); // a rating or a copy made in the drawer changes what's worth suggesting
   }
 
-  if (!data && !error) return <p className="lede">Finding picks for you…</p>;
+  if (!data && !error) return <section className="budget-card"><p className="explore-card__sub">Finding picks for you…</p></section>;
+  const subtitle = data?.nudge ?? (data?.mode === "similar" ? "Based on recipes you rated 4–5★" : null);
   return (
-    <section className="explore-picks" aria-labelledby="explore-picks-title">
-      <h2 id="explore-picks-title">{data?.heading ?? "You might like"}</h2>
-      {data?.nudge ? <p className="explore-picks-nudge">{data.nudge}</p> : null}
+    <section className="budget-card explore-card" aria-labelledby="explore-picks-title">
+      <div className="budget-card__head">
+        <h2 id="explore-picks-title">{data?.heading ?? "You might like"}</h2>
+        {data?.picks.length ? <strong>{data.picks.length} pick{data.picks.length === 1 ? "" : "s"}</strong> : null}
+      </div>
+      {subtitle ? <p className="explore-card__sub">{subtitle}</p> : null}
       {error ? <p className="assist-error" role="alert">{error}</p> : null}
       {data && data.picks.length === 0 ? (
-        <p className="explore-picks-empty">No picks yet. Rate a few recipes in the Thyme library and they'll show up here.</p>
+        <p className="explore-card__sub">No picks yet. Rate a few recipes in the Thyme library and they'll show up here.</p>
       ) : null}
-      <ul className="explore-picks-row" aria-label={data?.heading ?? "You might like"}>
+      <ul className="explore-row" aria-label={data?.heading ?? "You might like"}>
         {data?.picks.map((pick) => (
           <li key={pick.recipe_id}>
-            <button type="button" className="explore-pick" onClick={() => void open(pick)}>
-              <RecipeImage recipe={pick} variant="thumb" />
-              <span className="explore-pick-text">
-                <strong>{pick.title}</strong>
-                <span className="explore-pick-reason">{pick.reason}</span>
-                <span className="explore-pick-meta">
-                  {pick.community_avg && pick.community_count ? <span className="explore-stars" title={`${pick.community_count} ratings`}>★ {pick.community_avg.toFixed(1)}</span> : null}
-                  <span>{pick.total_time_minutes ? `${pick.total_time_minutes} min` : "Time varies"}</span>
-                </span>
-                <span className="source-badge source-local">Thyme library</span>
-              </span>
-            </button>
+            <ExploreRecipeCard recipe={pick} reason={pick.reason} bookmarkOwner="shared" source="Thyme library" onOpen={() => void open(pick)}
+              meta={<>
+                {pick.community_avg && pick.community_count ? <span className="recipe-card__stars" title={`${pick.community_count} ratings`}>★ {pick.community_avg.toFixed(1)}</span> : null}
+                <span>{pick.total_time_minutes ? `${pick.total_time_minutes} min` : "Time varies"}</span>
+              </>} />
           </li>
         ))}
       </ul>

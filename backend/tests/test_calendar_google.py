@@ -277,13 +277,13 @@ def test_disconnect_clears_token(client, google_env):
     assert settings.google_calendar_email is None
 
 
-def test_week_bounds_sunday():
+def test_week_bounds_monday():
     from app.modules.calendar.google_client import week_bounds
 
-    start, end = week_bounds(date(2026, 11, 26))  # Thursday → snap to Sun 22
-    assert start == date(2026, 11, 22)
-    assert end == date(2026, 11, 29)
+    start, end = week_bounds(date(2026, 11, 26))  # Thursday → snap to Mon 23
+    assert start == date(2026, 11, 23)
+    assert end == date(2026, 11, 30)
 
     s2, e2 = week_bounds()
     assert (e2 - s2).days == 7
-    assert s2.weekday() == 6  # Sunday
+    assert s2.weekday() == 0  # Monday

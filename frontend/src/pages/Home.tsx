@@ -1,10 +1,11 @@
+import { NavIcon } from "../components/NavIcon";
 import { Link, Navigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 
 export function Home() {
   const { signedIn } = useAuth();
 
-  if (signedIn) return <Navigate to="/explore" replace />;
+  if (signedIn) return <Navigate to="/plan" replace />;
 
   return (
       <section className="public-home">
@@ -31,7 +32,7 @@ export function Home() {
               <span className="hero-leaf leaf-three" />
               <span className="hero-tomato" />
               <span className="hero-carrot" />
-              <span className="hero-herb">✳</span>
+              <span className="hero-herb"><NavIcon name="sprig" size={56} /></span>
             </div>
             <span className="hero-note hero-note-top">A week that works for you</span>
             <span className="hero-note hero-note-bottom">Plan · cook · enjoy</span>
@@ -46,8 +47,8 @@ export function Home() {
           <div className="public-steps">
             <article className="public-step">
               <span>01</span>
-              <h3>Find your next favorite</h3>
-              <p>Keep recipes you love and discover ideas that fit your tastes.</p>
+              <h3>Explore recipes</h3>
+              <p>Discover and search recipes, from your library and Thyme’s, and keep the ones you love.</p>
             </article>
             <article className="public-step">
               <span>02</span>

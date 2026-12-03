@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 from urllib.parse import quote, urlencode
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -127,10 +128,9 @@ def fetch_user_email(access_token: str) -> str | None:
 
 
 def week_bounds(start: date | None = None) -> tuple[date, date]:
-    """Return [week_start, week_end) as dates. Week starts Sunday."""
+    """Return [week_start, week_end) as dates. Weeks run Monday to Sunday."""
     anchor = start or date.today()
-    # Python weekday: Mon=0 … Sun=6 → days since Sunday
-    week_start = anchor - timedelta(days=(anchor.weekday() + 1) % 7)
+    week_start = anchor - timedelta(days=anchor.weekday())  # Mon=0
     week_end = week_start + timedelta(days=7)
     return week_start, week_end
 
@@ -311,6 +311,66 @@ def list_week_events(
 # Unlike retrieving individual events, this does not
 # require appointment titles or descriptions.
 
+def _timed_events(client: httpx.Client, access_token: str, calendar_id: str, window: TimeWindow) -> list[tuple[str, TimeWindow, bool]]:
+    """(title, time, all_day) for what free/busy would count on one calendar, minus the events Thyme made.
+    Raises on errors."""
+    found: list[tuple[str, TimeWindow, bool]] = []
+    page = None
+    while True:
+        params = {
+            "timeMin": window.start.astimezone(timezone.utc).isoformat(),
+            "timeMax": window.end.astimezone(timezone.utc).isoformat(),
+            "singleEvents": "true", "showDeleted": "false", "maxResults": "250",
+        }
+        if page:
+            params["pageToken"] = page
+        response = client.get(_events_url(calendar_id), headers={"Authorization": f"Bearer {access_token}"}, params=params)
+        if response.status_code >= 400:
+            raise RuntimeError(f"Unable to read your calendar ({response.status_code}).")
+        data = response.json()
+        zone = ZoneInfo(data.get("timeZone") or "UTC")
+        for item in data.get("items", []):
+            if item.get("status") == "cancelled" or item.get("transparency") == "transparent":
+                continue
+            if ((item.get("extendedProperties") or {}).get("private") or {}).get("source") == "thyme":
+                continue
+            if any(a.get("self") and a.get("responseStatus") == "declined" for a in item.get("attendees") or []):
+                continue
+            ends = []
+            all_day = False
+            for edge in (item.get("start") or {}, item.get("end") or {}):
+                if edge.get("dateTime"):
+                    ends.append(datetime.fromisoformat(edge["dateTime"].replace("Z", "+00:00")))
+                elif edge.get("date"):  # an all-day event that shows as busy
+                    all_day = True
+                    ends.append(datetime.combine(date.fromisoformat(edge["date"]), time.min, tzinfo=zone))
+            if len(ends) == 2 and ends[1] > ends[0]:
+                found.append((str(item.get("summary") or ""), TimeWindow(ends[0], ends[1]), all_day))
+        page = data.get("nextPageToken")
+        if not page:
+            return found
+
+
+def list_event_titles(
+    refresh_token: str, *, start: datetime, end: datetime, inactive_calendar_ids: list[str] | None = None,
+) -> list[tuple[str, TimeWindow]]:
+    """The timed events on the active calendars with their titles (not Thyme's own). A calendar that only
+    shares free/busy is skipped."""
+    window = TimeWindow(start, end)
+    access_token = refresh_access_token(refresh_token)
+    inactive = set(inactive_calendar_ids or [])
+    found: list[tuple[str, TimeWindow]] = []
+    with httpx.Client(timeout=30.0) as client:
+        for calendar in _list_calendars(client, access_token):
+            if calendar["id"] in inactive or calendar["id"].lower().endswith("#holiday@group.v.calendar.google.com"):
+                continue
+            try:
+                found.extend((title, when) for title, when, all_day in _timed_events(client, access_token, calendar["id"], window) if not all_day)
+            except RuntimeError:
+                continue
+    return found
+
+
 def list_busy_windows(
     refresh_token: str,
     *,
@@ -318,7 +378,10 @@ def list_busy_windows(
     end: datetime,
     inactive_calendar_ids: list[str] | None = None,
     include_primary: bool = False,
+    ignore_thyme: bool = False,
 ) -> list[TimeWindow]:
+    """Busy intervals on the active calendars. ignore_thyme leaves out Thyme's own meal and prep events (on the
+    primary calendar, which free/busy can't filter, so that one is read event by event)."""
 
     # Make sure the requested period includes time zones
     # and represents a valid interval.
@@ -370,6 +433,12 @@ def list_busy_windows(
                 "No active calendars available. "
                 "Activate at least one calendar on the Plan page."
             )
+
+        if ignore_thyme:
+            primary_id = fetch_user_email(access_token)
+            if primary_id in calendar_ids:
+                calendar_ids.remove(primary_id)
+                busy_windows.extend(w for _, w, _ in _timed_events(client, access_token, "primary", query_window))
 
         # Google allows up to 50 calendars per FreeBusy
         # request, so divide larger lists into batches.
@@ -541,6 +610,14 @@ def create_cooking_event(
                 "Check your permissions or reconnect Google Calendar."
             )
 
+        # The id is made from the meal and its time, and Google keeps the id of a deleted event: bring that
+        # one back, or the same meal could never be added again.
+        if response.status_code == 409:
+            url = f"{_events_url('primary')}/{event_id}"
+            headers = {"Authorization": f"Bearer {access_token}"}
+            existing = client.get(url, headers=headers)
+            if existing.status_code < 400 and existing.json().get("status") == "cancelled":
+                response = client.put(url, headers=headers, json={**event, "status": "confirmed"})
         # Prevent silently creating duplicate events.
         if response.status_code == 409:
             raise FileExistsError(
@@ -598,3 +675,12 @@ def list_thyme_cooking_events(refresh_token: str, *, start: datetime, end: datet
             if not page:
                 break
     return sorted(events, key=lambda e: datetime.fromisoformat(e['start']).timestamp())
+
+
+def delete_cooking_event(refresh_token: str, event_id: str) -> None:
+    """Remove one event from the primary calendar. Already gone counts as done."""
+    token = refresh_access_token(refresh_token)
+    with httpx.Client(timeout=30.0) as client:
+        response = client.delete(f"{_events_url('primary')}/{quote(event_id, safe='')}", headers={'Authorization': f'Bearer {token}'})
+    if response.status_code >= 400 and response.status_code not in (404, 410):
+        raise RuntimeError(f'Google Calendar could not delete the event ({response.status_code}).')

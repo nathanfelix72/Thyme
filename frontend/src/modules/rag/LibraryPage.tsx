@@ -9,6 +9,8 @@ import { RecipeDrawer } from "./RecipeDrawer";
 import { LetterTabs, letterKey, useLetterTab } from "./LetterTabs";
 import { RecipeImage } from "./RecipeImage";
 import { RatingBadge } from "./RecipeMarks";
+import { BookmarkButton } from "./BookmarkButton";
+import { savedRecipes } from "./savedView";
 import { ThymeLibraryTab } from "./ThymeLibraryTab";
 import { useRecipeMarks } from "./useRecipeMarks";
 import type { Notice, Recipe, RecipeSummary } from "./types";
@@ -30,6 +32,8 @@ export function LibraryPage() {
   const marks = useRecipeMarks();
   const [sortMode, setSortMode] = useState<SortMode>("default");
   const [ratedFourPlus, setRatedFourPlus] = useState(false);
+  // "See all in Library" on Explore arrives with ?saved=1.
+  const [savedOnly, setSavedOnly] = useState(() => new URLSearchParams(window.location.search).get("saved") === "1");
   const [tab, setTab] = useState<LibraryTab>("mine");
   const [sharedList, setSharedList] = useState<RecipeSummary[]>([]);
   const [sharedLoaded, setSharedLoaded] = useState(false);
@@ -79,9 +83,12 @@ export function LibraryPage() {
     ];
   }, [library, sharedList, marks]);
 
+  // Newest saved first, own and Thyme-library recipes alike.
+  const saved = useMemo(() => savedRecipes(marks.saved, library, sharedList), [marks, library, sharedList]);
+
   const sourceScoped = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return combined.filter((r) => {
+    return (savedOnly ? saved : combined).filter((r) => {
       if (sourceFilter !== "all" && r.source !== sourceFilter) return false;
       if (ratedFourPlus && (marks.ratingOf(r.recipe_id, r.recipe_owner ?? "me") ?? 0) < 4) return false;
       if (!q) return true;
@@ -97,7 +104,7 @@ export function LibraryPage() {
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [combined, query, sourceFilter, ratedFourPlus, marks]);
+  }, [combined, saved, savedOnly, query, sourceFilter, ratedFourPlus, marks]);
 
   // Letters apply AFTER search, source and "Rated 4+"; sorting then orders within the letter.
   const letters = useLetterTab(sourceScoped, (r) => r.title);
@@ -334,7 +341,7 @@ export function LibraryPage() {
           />
         </div>
 
-        {tab === "thyme" ? null : combined.length === 0 && !loadingList ? (
+        {tab === "thyme" ? null : combined.length === 0 && saved.length === 0 && !loadingList ? (
           <div className="stub-box empty-results">
             <p className="stub-label">Empty box</p>
             <p>
@@ -414,6 +421,14 @@ export function LibraryPage() {
                     />
                     Rated 4+
                   </label>
+                  <button
+                    type="button"
+                    className={savedOnly ? "recipe-box-source-btn is-active" : "recipe-box-source-btn"}
+                    aria-pressed={savedOnly}
+                    onClick={() => setSavedOnly((on) => !on)}
+                  >
+                    Saved ({saved.length})
+                  </button>
                 </div>
                 <div className="library-bulk-bar recipe-box-bulk">
                   <label className="check-row">
@@ -445,8 +460,14 @@ export function LibraryPage() {
 
               {filtered.length === 0 ? (
                 <div className="recipe-box-empty">
-                  <p>This drawer is empty.</p>
-                  <p>Try another tab, clear search, or upload more cards.</p>
+                  {savedOnly && saved.length === 0 ? (
+                    <p>Tap the bookmark on any recipe to save it for later.</p>
+                  ) : (
+                    <>
+                      <p>This drawer is empty.</p>
+                      <p>Try another tab, clear search, or upload more cards.</p>
+                    </>
+                  )}
                 </div>
               ) : (
                 <ul className="recipe-card-deck">
@@ -514,6 +535,7 @@ export function LibraryPage() {
                           ) : null}
                           </span>
                         </button>
+                        <BookmarkButton recipeId={r.recipe_id} owner={isShared ? "shared" : "me"} title={r.title} />
                         {isShared ? null : (
                           <button
                             type="button"

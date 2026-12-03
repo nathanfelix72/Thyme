@@ -6,7 +6,7 @@ const tabs: { id: SettingsTab; label: string; to: string }[] = [
   { id: "system", label: "System", to: "/profile?tab=system" },
   { id: "preferences", label: "Preferences", to: "/profile?tab=preferences" },
   { id: "ai", label: "AI", to: "/ai-settings" },
-  { id: "kroger", label: "Kroger Connection", to: "/kroger-settings" },
+  { id: "kroger", label: "Kroger connection", to: "/kroger-settings" },
 ];
 
 export function SettingsTabs({ active }: { active: SettingsTab }) {

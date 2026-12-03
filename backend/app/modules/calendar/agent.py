@@ -43,6 +43,7 @@ from app.modules.calendar.meal_planner import (
 from app.modules.calendar.schemas import (
     AvailabilityRequest,
 )
+from app.modules.calendar import plan_settings
 
 
 # ==================================================
@@ -235,21 +236,49 @@ Do not include markdown or explanatory text outside JSON.
 """
 
 
+# The Plan page has already chosen the days and household, so the model has much less to say. Listing every field
+# of the schema makes small models write all of them out (about 7 seconds of a 10 second request on a laptop).
+_CHOSEN_DAYS_FORMAT = """
+The app has already chosen the days and household size; never set them.
+Answer with one line of JSON, nothing else. Use only these keys, and leave a key out unless the user's words call for it:
+"action" (always): "generate_plan", "plan_specific_meal", "respond"
+"query" (always for generate_plan): what to search recipes for, e.g. "easy dinner main course"
+"include_ingredients": only an ingredient EVERY dinner must contain ("chicken dinners")
+"exclude_ingredients": ingredients to avoid
+"max_time_minutes": only a stated limit
+"allow_repeats": true only if asked
+"message": only for respond
+"meal_name", "meal_duration_minutes", "start_date": only for plan_specific_meal
+"pantry_changes": REQUIRED when the user says they have, bought or ran out of food ("we bought rice"), each {"operation": "add" or "remove", "name": "..."}
+A wish about one weekday ("something light Tuesday") is handled by the app: leave it out of "query".
+A budget or number of people changes nothing here.
+Example: "Plan dinners, we bought eggs" -> {"action":"generate_plan","query":"easy dinner main course","pantry_changes":[{"operation":"add","name":"eggs"}]}
+"""
+
+
 # ==================================================
 # BUILD THE USER'S CHAT MODEL
 # ==================================================
+
+KEEP_ALIVE = "30m"  # keep the local model loaded between requests
+MAX_ANSWER_TOKENS = 800  # a planner answer is about 30-200; a small model stuck repeating itself otherwise never stops
+
 
 def get_agent_model(user_id: str) -> Any:
     """Reuse Thyme's existing AI provider configuration."""
 
     settings = get_store().get(user_id)
 
-    return build_chat_model(
+    model = build_chat_model(
         settings.provider,
         openai_api_key=settings.openai_api_key,
         anthropic_api_key=settings.anthropic_api_key,
         ollama_model=settings.ollama_model,
     )
+    if settings.provider == "ollama":
+        model.keep_alive = KEEP_ALIVE
+        model.num_predict = MAX_ANSWER_TOKENS
+    return model
 
 
 # ==================================================
@@ -262,6 +291,7 @@ def interpret_request(
     timezone_name: str,
     history: list[ChatMessage],
     pantry_items: list[dict] | None = None,
+    days_chosen: bool = False,
 ) -> AgentDecision:
 
     today = datetime.now(
@@ -278,7 +308,7 @@ def interpret_request(
         + f"\nCurrent date: {today.isoformat()}"
         + f"\nUser timezone: {timezone_name}"
         + f"\nCurrent pantry (user-owned inventory): {json.dumps(pantry_items or [], ensure_ascii=False)}"
-        + f"\nRequired JSON schema:\n{schema}"
+        + (_CHOSEN_DAYS_FORMAT if days_chosen else f"\nRequired JSON schema:\n{schema}")
     )
 
     messages = [
@@ -567,6 +597,7 @@ def execute_action(
     user_id: str,
     decision: AgentDecision,
     timezone_name: str,
+    options: dict[str, Any] | None = None,
 ) -> Any:
 
     if decision.action == "respond":
@@ -660,6 +691,7 @@ def execute_action(
             exclude_ingredients=decision.exclude_ingredients,
             allow_repeats=decision.allow_repeats,
             include_web=False,
+            **(options or {}),
         )
 
     if decision.action == "recipe_details":
@@ -815,7 +847,11 @@ def edit_existing_plan_basic(user_id, message, timezone_name, history):
     move = re.fullmatch(r"(?:please )?move " + _DAY + r"(?:['’]s)?(?: (?:meal|dinner))? to " + _DAY, text, re.I)
     replace = re.fullmatch(r"(?:please )?(?:replace|change|swap) " + _DAY + r"(?:['’]s)?(?: (?:meal|dinner))? (?:with|to|for) (.+)", text, re.I)
     quick = re.fullmatch(r"(?:give me something (?:quicker|faster)|(?:make|find) (?:something )?(?:quicker|faster)) on " + _DAY, text, re.I)
-    match = remove or move or replace or quick
+    different = re.fullmatch(r"(?:please )?(?:swap|change|replace) " + _DAY + r"(?:['’]s)?(?: (?:meal|dinner))?(?: \(.*\))? (?:with|to|for) "
+                             r"(?:something (?:different|else)|a different (?:meal|dinner|recipe)|another (?:meal|dinner|recipe))", text, re.I)
+    if different:
+        replace = None
+    match = different or remove or move or replace or quick
     if not match:
         # Do not silently regenerate a whole plan for an unsupported edit.
         if re.match(r"(?:please )?(?:replace|change|swap|remove|skip|cancel|move)\b", text, re.I) and not current_editable_plan(history, timezone_name) and re.search(_DAY, text, re.I):
@@ -849,13 +885,16 @@ def edit_existing_plan_basic(user_id, message, timezone_name, history):
             return edit_result("That day already has a scheduled meal. Change it in Google Calendar first.")
         if move and (target is destination or target["status"] != "proposed" or destination["status"] == "proposed"):
             return edit_result("Choose a different day with no proposed meal, and move a meal that is currently proposed.")
-        if quick and target["status"] != "proposed":
-            return edit_result("There is no meal on that day to shorten.")
+        if (quick or different) and target["status"] != "proposed":
+            return edit_result("There is no meal on that day to change.")
+        if (replace or different) and target["status"] == "busy_day":
+            return edit_result(f"{target['day']} is a busy night with no cooking window. Pick another way to handle it under "
+                               f"\"Other ways\", or say \"skip {target['day']}\". Your plan is unchanged.", original)
         prefs = {**plan.get("planning_preferences", {}), **plan.get("day_preferences", {}).get(destination["date"], {})}
         # Keep the original planning window and check live availability again.
         request = AvailabilityRequest(start_date=date.fromisoformat(destination["date"]), timezone_name=timezone_name,
             days=1, cooking_start=time.fromisoformat(prefs.get("cooking_start", "16:00:00")),
-            meal_time=time.fromisoformat(prefs.get("meal_time", "18:00:00")), buffer_minutes=plan["buffer_minutes"])
+            meal_time=time.fromisoformat(prefs.get("meal_time", "18:00:00")), buffer_minutes=plan["buffer_minutes"], flexible=True)
         if request.start_date < datetime.now(ZoneInfo(timezone_name)).date():
             return edit_result("The destination date has passed.")
         if scheduled_meals_by_date(user_id, request):
@@ -877,19 +916,21 @@ def edit_existing_plan_basic(user_id, message, timezone_name, history):
                 limit = min(limit, prefs["max_time_minutes"])
             if quick:
                 limit = min(limit, target["duration_minutes"] - 1)
-            query = prefs.get("query", "easy dinner main course") if quick else replace.group(2).strip()
+            query = prefs.get("query", "easy dinner main course") if (quick or different) else replace.group(2).strip()
             if limit <= 0:
                 return edit_result("There is no suitable cooking window on that day. The original plan is unchanged.")
             recipes = find_meal_recipes(user_id=user_id, query=query, max_time_minutes=limit,
                 include_ingredients=prefs.get("include_ingredients", []), exclude_ingredients=prefs.get("exclude_ingredients", []), include_web=False, limit=20)
             used = {m.get("recipe_id") for m in meals if m is not target and m["status"] == "proposed"}
+            if different:  # don't hand back a meal that was already swapped away
+                used |= set(plan.get("swapped_out") or [])
             proposal = None
             for recipe in recipes:
                 if not is_main_meal(recipe) or recipe["recipe_id"] in used or recipe["recipe_id"] == target.get("recipe_id"):
                     continue
                 if replace:
                     # Require a title/cuisine match rather than silently substituting an unrelated meal.
-                    terms = [w for w in re.findall(r"\w+", query.lower()) if w not in {"something", "a", "an", "some", "dinner", "meal", "dish"}]
+                    terms = [w for w in re.findall(r"\w+", query.lower()) if w not in {"something", "a", "an", "some", "dinner", "meal", "dish", "with", "that", "has"}]
                     blob = (recipe["title"] + " " + (recipe.get("cuisine") or "")).lower()
                     if not terms or not all(re.search(r"\b" + re.escape(w.rstrip("s")) + r"s?\b", blob) for w in terms):
                         continue
@@ -898,6 +939,8 @@ def edit_existing_plan_basic(user_id, message, timezone_name, history):
                     break
         if proposal is None:
             return edit_result("I couldn't find a suitable slot or matching recipe. Your original draft is unchanged. Try a shorter meal or a different day.")
+        if different:
+            plan["swapped_out"] = [*(plan.get("swapped_out") or []), target.get("recipe_id")][-20:]
         meals[meals.index(destination)] = proposal
         if move:
             meals[meals.index(target)] = empty(target, "Meal moved at your request.")
@@ -955,7 +998,7 @@ def edit_existing_plan(user_id, message, timezone_name, history):
         d = date.fromisoformat(meals[i]["date"])
         if d < today or start >= end:
             raise ValueError("That date or cooking window is not valid. The original plan is unchanged.")
-        request = AvailabilityRequest(start_date=d, timezone_name=timezone_name, days=1, cooking_start=start, meal_time=end, buffer_minutes=plan["buffer_minutes"])
+        request = AvailabilityRequest(start_date=d, timezone_name=timezone_name, days=1, cooking_start=start, meal_time=end, buffer_minutes=plan["buffer_minutes"], flexible=True)
         if meals[i]["status"] == "already_scheduled" or scheduled_meals_by_date(user_id, request):
             raise ValueError("That day already has a scheduled Thyme meal. Change it in Google Calendar first.")
         return get_cooking_availability(user_id, request)["availability"][0]
@@ -1334,6 +1377,7 @@ def run_agent(
     message: str,
     timezone_name: str = "America/Boise",
     history: list[ChatMessage] | None = None,
+    settings: Any = None,
 ) -> dict[str, Any]:
     """Interpret a request, execute a tool, and respond."""
 
@@ -1347,6 +1391,8 @@ def run_agent(
     ZoneInfo(timezone_name)
 
     history = history or []
+    if current_editable_plan(history, timezone_name) is None:  # a new request: typed words beat the page's defaults
+        settings = plan_settings.override_from_text(settings, message, timezone_name)
 
     pending_decision = pending_custom_decision(message, history, timezone_name)
     direct_custom = explicit_homemade_decision(message, timezone_name)
@@ -1411,16 +1457,20 @@ def run_agent(
             timezone_name=timezone_name,
             history=history,
             pantry_items=pantry_store.list_items(user_id),
+            days_chosen=settings is not None and not pantry_context_message,
         )
 
     if pending_decision is None:
         decision = validate_custom_meal(decision, message, history)
         decision = validate_calendar_constraints(decision, message, history, timezone_name)
+        decision = plan_settings.apply_to_decision(
+            decision, settings, message, timezone_name, fresh=current_editable_plan(history, timezone_name) is None)
     if decision.action in ('generate_plan', 'plan_specific_meal', 'check_availability'):
         from app.modules.calendar.dinner_time import apply_usual_dinner_time  # the saved usual dinner time is the default
         decision = apply_usual_dinner_time(decision, user_id, message, history)
 
-    pantry_updates = pantry_store.apply_chat_changes(user_id, decision.pantry_changes)
+    # Only when the words say the inventory changed: small models invent changes ("use up the spinach" -> remove it).
+    pantry_updates = pantry_store.apply_chat_changes(user_id, decision.pantry_changes if pantry_context_message else [])
 
     if decision.action == "generate_plan":
         import logging
@@ -1435,6 +1485,7 @@ def run_agent(
         user_id=user_id,
         decision=decision,
         timezone_name=timezone_name,
+        options=plan_settings.plan_options(settings, message) if decision.action == "generate_plan" else None,
     )
 
     if isinstance(result, dict) and "meals" in result:
@@ -1444,6 +1495,8 @@ def run_agent(
             "max_time_minutes": decision.max_time_minutes,
             "cooking_start": decision.cooking_start.isoformat(), "meal_time": decision.meal_time.isoformat(),
         }
+        if result.get("max_minutes"):  # Customize's limit holds for later swaps too
+            result["planning_preferences"]["max_time_minutes"] = min(result["max_minutes"], decision.max_time_minutes or 1440)
 
     # Generate a conversational explanation only when necessary.
     if decision.action == "check_availability":
@@ -1451,6 +1504,8 @@ def run_agent(
     elif decision.action == "generate_plan":
         count = result["planned_meals"]
         reply = f"I found {count} meal{'s' if count != 1 else ''}. Review the proposed plan below. Nothing has been scheduled."
+        if result.get("cheapest_total"):
+            reply = f"The cheapest plan I can make is ${result['cheapest_total']:,.2f}. " + reply
     else:
         reply = format_response(
             model=model,

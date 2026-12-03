@@ -64,7 +64,7 @@ export function Login() {
         }
         if (result.nextStep.signInStep === "DONE") {
           await refresh();
-          navigate("/profile");
+          navigate("/plan");
           return;
         }
         setStatus(`Extra step required: ${result.nextStep.signInStep}`);
@@ -73,7 +73,7 @@ export function Login() {
       if (mode === "newpassword") {
         await confirmSignIn({ challengeResponse: newPassword });
         await refresh();
-        navigate("/profile");
+        navigate("/plan");
         return;
       }
       if (mode === "signup") {

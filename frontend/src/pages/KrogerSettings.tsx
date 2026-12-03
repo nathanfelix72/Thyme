@@ -3,14 +3,11 @@ import { KrogerSettings as KrogerConnection } from "../modules/shop/KrogerSettin
 
 export function KrogerSettings() {
   return (
-    <section className="home">
+    <section className="page-panel">
       <SettingsTabs active="kroger" />
-      <p className="eyebrow">Account setup</p>
-      <h1>Kroger Connection</h1>
-      <p className="lede">
-        Choose your Kroger-family store and connect your Kroger account. Recipe
-        price checks and shopping both use this store.
-      </p>
+      <p className="eyebrow">Account</p>
+      <h1>Kroger connection</h1>
+      <p className="lede">Choose your store and connect Kroger for price checks and shopping.</p>
       <KrogerConnection />
     </section>
   );

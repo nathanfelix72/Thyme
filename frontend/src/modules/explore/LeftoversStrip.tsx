@@ -26,17 +26,24 @@ export function LeftoversStrip() {
   const { shown, more } = leftoversStrip(items, today);
   if (shown.length === 0) return null;
   return (
-    <section className="explore-leftovers" aria-label="Leftovers to use up">
-      <ul>
+    <section className="budget-card explore-card explore-leftovers" aria-labelledby="explore-leftovers-title">
+      <div className="budget-card__head">
+        <h2 id="explore-leftovers-title">Leftovers to use up</h2>
+        <strong>{shown.length + more}</strong>
+      </div>
+      <ul className="budget-rows">
         {shown.map((line) => (
-          <li key={line.id}>
-            <span aria-hidden="true">♻</span>
-            <span className="explore-leftover-text">{line.text}</span>
-            <Link className="explore-leftover-btn" to="/plan">Plan it</Link>
+          <li key={line.id} className="budget-line">
+            <span>
+              <strong>{line.name}</strong>
+              {line.soon ? <span className="budget-badge explore-soon">Use soon</span> : null}
+              <span className="budget-sub">{line.detail}</span>
+            </span>
+            <Link className="budget-btn budget-btn--quiet explore-plan-it" to="/plan">Plan it</Link>
           </li>
         ))}
       </ul>
-      {more > 0 ? <Link className="explore-leftover-more" to="/pantry">+{more} more</Link> : null}
+      {more > 0 ? <Link className="budget-link" to="/pantry">+{more} more</Link> : null}
     </section>
   );
 }

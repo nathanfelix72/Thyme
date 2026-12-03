@@ -200,13 +200,30 @@ def weekly_availability(
 
 def choose_cooking_slot(
     free_windows: list[TimeWindow],
-    duration_minutes: int
+    duration_minutes: int,
+    target: datetime | None = None,
 ) -> TimeWindow | None:
+    """The latest slot that fits; with a `target` (dinner time), the slot that ends nearest to it instead."""
 
     if duration_minutes <= 0:
         raise ValueError("Recipe duration must be positive.")
 
     duration = timedelta(minutes=duration_minutes)
+
+    if target is not None:
+        wanted = target.astimezone(timezone.utc)
+        fits = []
+        for window in free_windows:
+            if window.duration_minutes < duration_minutes:
+                continue
+            first = window.start.astimezone(timezone.utc) + duration
+            end = min(max(wanted, first), window.end.astimezone(timezone.utc))
+            fits.append((abs((end - wanted).total_seconds()), end > wanted, end, window))
+        if not fits:
+            return None
+        _, _, end, window = min(fits, key=lambda f: f[:3])
+        zone = window.start.tzinfo
+        return TimeWindow((end - duration).astimezone(zone), end.astimezone(zone))
 
     # Examine the latest available windows first.
     sorted_windows = sorted(

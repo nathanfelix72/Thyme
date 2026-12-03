@@ -1,16 +1,14 @@
 import { useState } from "react";
-import { useSearchParams } from "react-router-dom";
-import { ChooseRecipes } from "./ChooseRecipes";
+import { Navigate, useSearchParams } from "react-router-dom";
 import { RecipesOnSale } from "./RecipesOnSale";
 import { WeeklyAd } from "./WeeklyAd";
 import "./shop.css";
 
-type Tab = "ad" | "recipes" | "choose";
+type Tab = "ad" | "recipes";
 
 const tabs: { id: Tab; label: string }[] = [
   { id: "ad", label: "Weekly Ad" },
   { id: "recipes", label: "Recipes on sale" },
-  { id: "choose", label: "Choose recipes" },
 ];
 
 function isTab(value: string | null): value is Tab {
@@ -22,6 +20,8 @@ export function ShopPage() {
   const [params] = useSearchParams();
   const asked = params.get("tab");
   const [tab, setTab] = useState<Tab>(isTab(asked) ? asked : "ad");
+  // "Choose recipes" now lives on the Plan page.
+  if (asked === "choose") return <Navigate to="/plan" replace />;
 
   return (
     <section className="page-panel shop-page">
@@ -55,10 +55,8 @@ export function ShopPage() {
       <div id="shop-panel" role="tabpanel" aria-labelledby={`shop-tab-${tab}`}>
         {tab === "ad" ? (
           <WeeklyAd />
-        ) : tab === "recipes" ? (
-          <RecipesOnSale />
         ) : (
-          <ChooseRecipes />
+          <RecipesOnSale />
         )}
       </div>
     </section>

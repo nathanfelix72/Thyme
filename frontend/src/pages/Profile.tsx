@@ -52,7 +52,7 @@ function setupWaitingOnKrogerStep(): boolean {
 
 /**
  * Kroger sends sign-ins back to /profile (the URL registered with Kroger).
- * Hand them to the Kroger Connection tab, which finishes the link.
+ * Hand them to the Kroger connection tab, which finishes the link.
  */
 export function Profile() {
   const location = useLocation();
@@ -148,9 +148,9 @@ function ProfileSettings() {
   }
 
   return (
-    <section className="home">
+    <section className="page-panel">
       <SettingsTabs active={activeTab} />
-      <p className="eyebrow">Account setup</p>
+      <p className="eyebrow">Account</p>
       <h1>{activeTab === "system" ? "System" : "Preferences"}</h1>
       <p className="lede">
         {activeTab === "system"

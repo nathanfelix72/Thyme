@@ -1,0 +1,89 @@
+/* The Plan page's week view. Colors come from plan.css (.plan-page), so light and dark both work. */
+.week-head { display: grid; gap: .3rem; }
+.week-head__row { display: flex; justify-content: space-between; align-items: center; gap: .6rem 1rem; flex-wrap: wrap; }
+.week-head .eyebrow { margin: 0; }
+.week-head__title { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.week-head__title h1 { margin: 0; font-size: clamp(1.6rem, 4vw, 2.3rem); }
+.week-head__title button { width: 2.2rem; height: 2.2rem; border: 1px solid var(--plan-line); border-radius: var(--radius-pill); background: var(--plan-card); color: var(--ink); font-size: 1.3rem; line-height: 1; cursor: pointer; }
+.week-head__title button:disabled { opacity: .5; cursor: default; }
+.week-head__sub { margin: 0; color: var(--muted); }
+.week-head__actions { display: flex; align-items: center; justify-content: flex-end; gap: .6rem; flex-wrap: wrap; margin-left: auto; }
+.plan-btn--big { padding: .85rem 1.7rem; font-size: 1.05rem; }
+
+.week-summary { background: var(--plan-card); border: 1px solid var(--plan-line); border-radius: var(--radius-md); padding: .8rem 1.1rem; display: grid; gap: .8rem; grid-template-columns: minmax(0, 1fr); }
+.week-summary__row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1.4rem; font-size: .92rem; }
+.week-summary__stats { flex: 1 1 14rem; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: .2rem 1.1rem; }
+.week-summary__stats strong { flex-basis: 100%; }
+.week-summary__links { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem 1.1rem; margin-left: auto; }
+
+.day-cards { list-style: none; margin: 0; padding: 0 0 .4rem; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(6.9rem, 1fr); gap: .6rem; overflow-x: auto; scroll-snap-type: x proximity; }
+.day-card { scroll-snap-align: start; display: flex; flex-direction: column; gap: .45rem; min-width: 0; min-height: 15rem; padding: .55rem; border: 1px solid var(--plan-line); border-radius: var(--radius-md); background: var(--plan-card); }
+.day-card.is-today { border: 2px solid var(--leaf); }
+.day-card.is-draft { border: 2px dashed var(--leaf); }
+.day-card.is-past { opacity: .55; min-height: 0; align-self: start; }
+.day-card.is-past .day-meal__pic { max-width: 3rem; }
+.day-card__date { margin: 0; display: flex; justify-content: space-between; align-items: center; gap: .3rem; font-size: .85rem; }
+.day-card__date strong { font-size: 1.15rem; }
+.day-card__today { font-size: .72rem; font-weight: 800; color: var(--leaf-deep); text-transform: uppercase; }
+.day-pill { align-self: flex-start; padding: .08rem .55rem; border-radius: var(--radius-pill); font-size: .72rem; font-weight: 700; background: var(--plan-out); color: var(--plan-tile-ink); }
+.day-pill.is-open { background: var(--plan-open); }
+.day-pill.is-some { background: var(--plan-some); }
+.day-pill.is-busy { background: var(--plan-busy); }
+.day-meal { display: grid; gap: .35rem; min-width: 0; }
+.day-meal__open { display: grid; gap: .3rem; justify-items: start; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; min-width: 0; }
+button.day-meal__open { cursor: pointer; }
+.day-meal__pic { width: 100%; max-width: 5.5rem; aspect-ratio: 1; display: block; }
+.day-meal__pic .recipe-image { width: 100%; height: 100%; aspect-ratio: 1; border-radius: var(--radius-sm); }
+.day-meal__open strong { font-size: .88rem; line-height: 1.25; overflow-wrap: anywhere; }
+.day-meal__meta { font-size: .76rem; color: var(--muted); }
+.day-meal__tags { display: flex; flex-wrap: wrap; gap: .25rem; }
+.day-card__none { margin: 0; flex: 1; display: grid; place-content: center; gap: .3rem; text-align: center; border: 1px dashed var(--plan-line); border-radius: var(--radius-sm); color: var(--muted); font-size: .8rem; min-height: 5rem; }
+.day-card__none span { font-weight: 700; }
+.day-card__out { display: grid; justify-items: center; gap: .35rem; margin-top: auto; }
+.day-card__out .plan-link { font-size: .74rem; font-weight: 600; }
+.day-card__lunch { margin: auto 0 0; padding: .3rem .45rem; border-radius: var(--radius-sm); background: var(--plan-some); color: var(--plan-tile-ink); font-size: .76rem; font-weight: 600; overflow-wrap: anywhere; }
+.day-card__lunch.is-draft { border: 1px dashed var(--leaf); }
+
+.week-empty { display: grid; justify-items: center; gap: .6rem; text-align: center; padding: 1.6rem 1.2rem; background: var(--plan-card); border: 1px solid var(--plan-line); border-radius: var(--radius-md); }
+.week-empty__art { width: 5.5rem; height: 5.5rem; display: block; }
+.week-empty__art .recipe-image { width: 100%; height: 100%; aspect-ratio: 1; border-radius: 50%; }
+.week-empty h2 { margin: 0; }
+.week-empty p { margin: 0; max-width: 28rem; color: var(--muted); }
+
+.plan-flow--wide, .plan-page .plan-workspace-header { max-width: 1100px; }
+@media (max-width: 640px) {
+  .day-cards { grid-auto-columns: 10.5rem; }
+  .week-summary__links { margin-left: 0; justify-content: flex-start; }
+  .week-head__actions { margin-left: 0; justify-content: flex-start; }
+}
+
+/* Draft review */
+.draft-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .7rem 1.2rem; padding: .9rem 1.1rem; border-radius: var(--radius-md); background: var(--plan-some); color: var(--plan-tile-ink); border: 1px solid color-mix(in srgb, var(--warning) 45%, transparent); }
+.draft-bar__text { flex: 1 1 18rem; min-width: 0; }
+.draft-bar h2 { margin: 0 0 .2rem; font-size: 1.15rem; }
+.draft-bar p { margin: .1rem 0 0; font-size: .9rem; }
+.draft-bar__note { font-weight: 700; }
+.draft-bar__actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.draft-bar .plan-btn--quiet { color: var(--plan-tile-ink); border-color: var(--plan-tile-ink); }
+.draft-bar > .plan-guard, .draft-bar > .plan-notice { flex-basis: 100%; box-sizing: border-box; }
+.draft-notes { display: grid; gap: .8rem; }
+.draft-notes:empty { display: none; }
+.day-card__draft { display: grid; gap: .4rem; margin-top: auto; }
+.day-card__buttons { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; }
+.day-card .bookmark-btn.is-small { width: 1.7rem; height: 1.7rem; }
+.day-card .bookmark-btn.is-small svg { width: 15px; height: 15px; }
+.day-card__why { margin: 0; font-size: .75rem; color: var(--muted); }
+.day-card .busy-day-title { font-size: .74rem; }
+.day-card .busy-option { gap: .3rem; padding: .3rem .4rem; }
+.day-card .busy-option-icon, .day-card .busy-option-when, .day-card .busy-option-check { display: none; }
+.day-card .busy-option-text strong { font-size: .72rem; line-height: 1.2; }
+.day-card .busy-option-text strong { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Edit week */
+.edit-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1.2rem; padding: .8rem 1.1rem; border-radius: var(--radius-md); border: 2px solid var(--leaf); background: var(--plan-card); }
+.edit-bar > p { margin: 0; flex: 1 1 18rem; font-weight: 600; font-size: .92rem; }
+.edit-bar > div { display: flex; gap: .5rem; }
+.edit-bar > .plan-guard { flex-basis: 100%; display: grid; box-sizing: border-box; }
+.day-card[draggable="true"] { cursor: grab; }
+.day-card__move { max-width: 100%; padding: .25rem; border: 1px solid var(--plan-line); border-radius: var(--radius-sm); background: var(--input-bg); color: var(--ink); font: inherit; font-size: .78rem; }
+.week-empty__yourself { margin: 0; }

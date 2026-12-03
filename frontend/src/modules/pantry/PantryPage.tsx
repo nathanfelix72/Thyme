@@ -8,6 +8,8 @@ import { RecipeIngredientSelect } from "../rag/RecipeIngredientSelect";
 
 import { localToday, splitPantry, expiryLabel } from "./leftovers";
 import type { PantryEntry as PantryItem } from "./leftovers";
+import "../budget/budget.css"; // the cards, rows and badges of the shopping list
+import "./pantry.css";
 
 export function PantryPage() {
   const { ready, signedIn } = useAuth();
@@ -79,61 +81,86 @@ export function PantryPage() {
 
   return (
     <AuthGate eyebrow="My pantry" title="Your ingredients">
-      <section className="page-panel pantry-page">
-        <div className="page-header-row">
+      <section className="page-panel budget-page pantry-page">
+        <header className="pantry-header">
           <div>
             <p className="eyebrow">My pantry</p>
             <h1>Your ingredients</h1>
-            <p className="lede">Keep track of what you have. Thyme can update this list when you share pantry changes in chat.</p>
+            <p>Keep track of what you have. Thyme can update it from chat.</p>
           </div>
-          <Link className="text-btn" to="/explore">Explore recipes →</Link>
-        </div>
+          <Link className="budget-link" to="/explore">Explore recipes →</Link>
+        </header>
         {error && <p className="inline-notice kind-error" role="alert">{error}</p>}
-        <form className="pantry-add-form" onSubmit={(event) => void addItem(event)}>
-          <label>Ingredient
-            <RecipeIngredientSelect value={ingredient} options={ingredientOptions} disabled={busy} onChange={setIngredient} />
-          </label>
-          <label>Amount<input value={quantity} onChange={(event) => setQuantity(event.target.value)} placeholder="e.g. 2 cans" maxLength={80} /></label>
-          <button className="primary-link-btn" type="submit" disabled={!name.trim() || busy}>＋ Add ingredient</button>
-        </form>
-        {leftovers.length > 0 && <section className="pantry-leftovers" aria-label="Leftovers">
-          <div className="pantry-list-header">
-            <div><h2>Leftovers <span>{leftovers.length}</span></h2><p>Eat these first: soonest use-by date on top. Thyme can plan a leftovers night with them.</p></div>
+
+        <section className="budget-card" aria-labelledby="pantry-add-title">
+          <h2 id="pantry-add-title">Add an ingredient</h2>
+          <form className="pantry-add" onSubmit={(event) => void addItem(event)}>
+            <label>Ingredient
+              <RecipeIngredientSelect value={ingredient} options={ingredientOptions} disabled={busy} onChange={setIngredient} />
+            </label>
+            <label>Amount<input value={quantity} onChange={(event) => setQuantity(event.target.value)} placeholder="e.g. 2 cans" maxLength={80} /></label>
+            <button className="budget-btn" type="submit" disabled={!name.trim() || busy}>Add</button>
+          </form>
+        </section>
+
+        {leftovers.length > 0 && (
+          <section className="budget-card" aria-labelledby="pantry-leftovers-title">
+            <div className="budget-card__head">
+              <h2 id="pantry-leftovers-title">Leftovers</h2>
+              <strong>{leftovers.length} to eat</strong>
+            </div>
+            <p className="budget-muted">Soonest use-by date first. Thyme can plan a leftovers night with them.</p>
+            <ul className="budget-rows">
+              {leftovers.map((item) => {
+                const today = localToday();
+                const stale = item.expired || (item.use_by ?? "9999") < today;
+                return (
+                  <li key={item.id} className={`budget-line pantry-leftover${item.expected ? " is-expected" : ""}`}>
+                    <span>
+                      {item.name}
+                      {stale ? <span className="budget-badge pantry-badge--stale">Past use-by</span> : null}
+                      <span className="budget-sub">{item.servings} {item.servings === 1 ? "serving" : "servings"} · {expiryLabel(item, today)}</span>
+                    </span>
+                    <span className="pantry-leftover__controls">
+                      <label>Servings
+                        <input type="number" min={1} max={99} defaultValue={item.servings ?? 1} disabled={busy} key={`s-${item.id}-${item.servings}`}
+                          onBlur={(e) => { const n = Math.round(Number(e.target.value)); if (n >= 1 && n <= 99 && n !== item.servings) void updateLeftover(item, { servings: n }); }} />
+                      </label>
+                      <label>Use by
+                        <input type="date" defaultValue={item.use_by ?? ""} disabled={busy} key={`d-${item.id}-${item.use_by}`}
+                          onChange={(e) => { if (e.target.value && e.target.value !== item.use_by) void updateLeftover(item, { use_by: e.target.value }); }} />
+                      </label>
+                      <button type="button" className="budget-link" disabled={busy} onClick={() => void removeItem(item)} aria-label={`Used up ${item.name}`}>Used up</button>
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
+
+        <section className="budget-card" aria-labelledby="pantry-list-title">
+          <div className="budget-card__head">
+            <h2 id="pantry-list-title">On hand</h2>
+            <strong>{ingredients.length} item{ingredients.length === 1 ? "" : "s"}</strong>
           </div>
-          <ul className="pantry-list pantry-leftover-list">
-            {leftovers.map((item) => {
-              const today = localToday();
-              const stale = item.expired || (item.use_by ?? "9999") < today;
-              return <li key={item.id} className={stale ? "is-expired" : item.expected ? "is-expected" : ""}>
-                <div className="pantry-item-icon" aria-hidden="true">♻</div>
-                <div className="pantry-item-main">
-                  <strong>{item.name}</strong>
-                  <span className={stale ? "leftover-expired" : ""}>{item.servings} {item.servings === 1 ? "serving" : "servings"} · {expiryLabel(item, today)}</span>
-                </div>
-                <label className="leftover-field">Servings
-                  <input type="number" min={1} max={99} defaultValue={item.servings ?? 1} disabled={busy} key={`s-${item.id}-${item.servings}`}
-                    onBlur={(e) => { const n = Math.round(Number(e.target.value)); if (n >= 1 && n <= 99 && n !== item.servings) void updateLeftover(item, { servings: n }); }} />
-                </label>
-                <label className="leftover-field">Use by
-                  <input type="date" defaultValue={item.use_by ?? ""} disabled={busy} key={`d-${item.id}-${item.use_by}`}
-                    onChange={(e) => { if (e.target.value && e.target.value !== item.use_by) void updateLeftover(item, { use_by: e.target.value }); }} />
-                </label>
-                <button type="button" className="text-btn pantry-remove" disabled={busy} onClick={() => void removeItem(item)} aria-label={`Used up ${item.name}`}>Used up</button>
-              </li>;
-            })}
-          </ul>
-        </section>}
-        <div className="pantry-list-header">
-          <div><h2>On hand <span>{ingredients.length}</span></h2><p>Items added here or mentioned to Thyme in chat.</p></div>
-          <input aria-label="Filter pantry" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Filter ingredients" />
-        </div>
-        {filtered.length ? <ul className="pantry-list">
-          {filtered.map((item) => <li key={item.id}>
-            <div className="pantry-item-icon" aria-hidden="true">✦</div>
-            <div className="pantry-item-main"><strong>{item.name}</strong><span>{item.quantity || "On hand"}</span></div>
-            <button type="button" className="text-btn pantry-remove" disabled={busy} onClick={() => void removeItem(item)} aria-label={`Remove ${item.name}`}>Remove</button>
-          </li>)}
-        </ul> : <div className="stub-box empty-results"><p className="stub-label">{ingredients.length ? "No matches" : "A fresh start"}</p><p>{ingredients.length ? "Try another search." : "Add ingredients above, or tell Thyme what you have in chat."}</p></div>}
+          <p className="budget-muted">Items added here or mentioned to Thyme in chat.</p>
+          {ingredients.length > 0 && (
+            <input className="pantry-filter" aria-label="Filter pantry" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Filter ingredients" />
+          )}
+          {filtered.length ? (
+            <ul className="budget-rows">
+              {filtered.map((item) => (
+                <li key={item.id} className="budget-line">
+                  <span>{item.name}<span className="budget-sub">{item.quantity || "On hand"}</span></span>
+                  <button type="button" className="budget-link pantry-remove-link" disabled={busy} onClick={() => void removeItem(item)} aria-label={`Remove ${item.name}`}>Remove</button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="budget-muted">{ingredients.length ? "No matches. Try another search." : "Nothing here yet. Add ingredients above, or tell Thyme what you have in chat."}</p>
+          )}
+        </section>
       </section>
     </AuthGate>
   );

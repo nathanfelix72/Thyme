@@ -21,9 +21,9 @@ from app.modules.shop import cart
 
 
 def week_bounds(start: date | None) -> tuple[date, date]:
-    """[Sunday, next Sunday), the same weeks as the Plan and Budget pages."""
+    """[Monday, next Monday), the same weeks as the Plan and Budget pages."""
     anchor = start or date.today()
-    week_start = anchor - timedelta(days=(anchor.weekday() + 1) % 7)
+    week_start = anchor - timedelta(days=anchor.weekday())
     return week_start, week_start + timedelta(days=7)
 
 

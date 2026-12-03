@@ -4,38 +4,27 @@
 .plan-page .plan-workspace-header { display:flex; justify-content:space-between; align-items:flex-start; gap:1rem; flex-wrap:wrap; }
 .plan-page .plan-workspace-header .lede { margin-top:.5rem; }
 .plan-page .plan-settings-menu { position:relative; z-index:5; flex-shrink:0; }
-.plan-page .plan-settings-menu summary { list-style:none; display:flex; align-items:center; gap:.6rem; cursor:pointer; padding:.55rem .8rem; border:1px solid var(--line); border-radius:10px; background:var(--panel-soft); font-size:.85rem; font-weight:700; color:var(--ink); }
+.plan-page .plan-settings-menu summary { list-style:none; display:flex; align-items:center; gap:.6rem; cursor:pointer; padding:.55rem .8rem; border:1px solid var(--line); border-radius:var(--radius-sm); background:var(--panel-soft); font-size:.85rem; font-weight:700; color:var(--ink); }
 .plan-page .plan-settings-menu summary::-webkit-details-marker { display:none; }
 .plan-page .plan-settings-menu[open] summary span { transform:rotate(180deg); }
-.plan-page .plan-settings-popover { position:absolute; top:calc(100% + .45rem); right:0; width:min(20rem, 80vw); max-height:65vh; overflow:auto; padding:1rem; background:var(--page-bg); color:var(--ink); border:1px solid var(--line); border-radius:14px; box-shadow:var(--shadow); display:grid; gap:.8rem; overflow-wrap:anywhere; }
+.plan-page .plan-settings-popover { position:absolute; top:calc(100% + .45rem); right:0; width:min(20rem, 80vw); max-height:65vh; overflow:auto; padding:1rem; background:var(--page-bg); color:var(--ink); border:1px solid var(--line); border-radius:var(--radius-md); box-shadow:var(--shadow); display:grid; gap:.8rem; overflow-wrap:anywhere; }
 .plan-page .plan-settings-popover .plan-connected-hint { margin:0; font-size:.8rem; }
 .plan-page .plan-settings-popover .settings-actions { display:grid; align-items:stretch; }
 .plan-page .plan-settings-popover .settings-actions button { text-align:left; padding:.65rem; background:var(--panel); color:var(--ink); border:1px solid var(--line); font-size:.82rem; }
-.plan-page .plan-settings-popover .settings-actions .danger { color:#b64b42; }
+.plan-page .plan-settings-popover .settings-actions .danger { color:var(--danger); }
 .plan-page .plan-settings-popover .plan-legend { display:flex; flex-direction:column; align-items:flex-start; }
-.plan-page .plan-workspace { display:grid; grid-template-columns:minmax(0,1fr); gap:1rem; margin-top:1.1rem; align-items:start; }
-.plan-page .plan-workspace .thyme-chat { margin:0; padding:1rem; display:flex; flex-direction:column; background:var(--panel-soft); height:clamp(31rem, 72vh, 56rem); min-width:0; }
-.plan-page .thyme-chat-messages { flex:1; min-height:0; max-height:none; overflow-y:auto; overflow-x:hidden; }
-.plan-page .thyme-chat-message { overflow-wrap:anywhere; min-width:0; }
-.plan-page .thyme-chat-plan-header { flex-wrap:wrap; }
-.plan-page .thyme-chat-suggestions { grid-template-columns:1fr; }
-.plan-page .thyme-chat-form { flex-shrink:0; }
-.plan-page .thyme-chat-form textarea { min-width:0; }
-.plan-page .thyme-chat-footer { flex-shrink:0; }
-.plan-page .plan-calendar-pane { min-width:0; display:flex; flex-direction:column; gap:.65rem; border:1px solid var(--line); border-radius:16px; padding:.85rem; background:var(--panel-soft); height:clamp(31rem, 72vh, 56rem); }
+.plan-page .plan-calendar-pane { min-width:0; display:flex; flex-direction:column; gap:.65rem; border:1px solid var(--line); border-radius:var(--radius-md); padding:.85rem; background:var(--panel-soft); height:clamp(31rem, 72vh, 56rem); }
 .plan-page .plan-calendar-pane .plan-toolbar { margin:0; }
 .plan-page .plan-week-nav { flex-wrap:wrap; gap:.45rem; }
 .plan-page .plan-week-label { font-size:.85rem; }
-.plan-page .plan-calendar-pane .plan-timetable { flex:1; min-height:0; margin:0; overflow:auto; background:var(--panel); border-radius:10px; }
+.plan-page .plan-calendar-pane .plan-timetable { flex:1; min-height:0; margin:0; overflow:auto; background:var(--panel); border-radius:var(--radius-sm); }
 .plan-page .plan-timetable-head,.plan-page .plan-allday-row,.plan-page .plan-timetable-body { grid-template-columns:3rem repeat(7,minmax(4.7rem,1fr)); min-width:36rem; }
 .plan-page .plan-timetable-head { position:sticky; top:0; z-index:3; background:var(--page-bg); }
 .plan-page .plan-day-head { font-size:.78rem; padding:.5rem .2rem; }
 .plan-page .plan-timed-event.is-proposed { background:color-mix(in srgb, var(--leaf) 20%, var(--page-bg)) !important; border:1px dashed var(--leaf) !important; color:var(--ink); }
-.plan-page .plan-timed-event.is-cooking { background:#3f6b45 !important; color:#fff; }
+.plan-page .plan-timed-event.is-cooking { background:var(--leaf-deep) !important; color:var(--btn-fg); }
 .plan-page .plan-preview-key { display:flex; flex-wrap:wrap; gap:.45rem .8rem; font-size:.72rem; color:var(--muted); }
 .plan-page .plan-preview-key span { display:inline-flex; align-items:center; gap:.3rem; }
 .plan-page .plan-preview-key i { display:inline-block; width:.8rem; height:.7rem; border-radius:3px; }
 .plan-page .key-proposed { background:color-mix(in srgb,var(--leaf) 20%,var(--page-bg)); border:1px dashed var(--leaf); }
-.plan-page .key-cooking { background:#3f6b45; }
-@container (min-width: 860px) { .plan-page .plan-workspace { grid-template-columns:minmax(270px, 35fr) minmax(0,65fr); } }
-@container (max-width: 500px) { .plan-page .plan-settings-popover { left:0; right:auto; } .plan-page .plan-workspace .thyme-chat,.plan-page .plan-calendar-pane { padding:.65rem; } }
+.plan-page .key-cooking { background:var(--leaf-deep); }

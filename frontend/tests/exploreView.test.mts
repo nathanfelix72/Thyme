@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { CONTEXT_CHARS, CONTEXT_TURNS, SUGGESTIONS, chatHistory, clearOldFindChats, firstName, greeting, leftoversStrip, thisWeek, useByDay, weekStart } from "../src/modules/explore/exploreView.ts";
+import { CONTEXT_CHARS, CONTEXT_TURNS, SUGGESTIONS, chatHistory, clearOldFindChats, firstName, greeting, leftoversStrip, openNights, thisWeek, useByDay, weekStart } from "../src/modules/explore/exploreView.ts";
 import type { PantryEntry } from "../src/modules/explore/exploreView.ts";
 
 test("greeting uses the first name when there is one", () => {
@@ -12,11 +12,11 @@ test("greeting uses the first name when there is one", () => {
   assert.equal(firstName(undefined), null);
 });
 
-test("weeks start on Sunday, like the Plan and Budget pages", () => {
-  assert.equal(weekStart(new Date(2030, 2, 6)), "2030-03-03");  // Wednesday
-  assert.equal(weekStart(new Date(2030, 2, 3)), "2030-03-03");  // Sunday itself
-  assert.equal(weekStart(new Date(2030, 2, 9)), "2030-03-03");  // Saturday
-  assert.equal(weekStart(new Date(2030, 0, 1)), "2029-12-30");  // across a year
+test("weeks start on Monday, like the Plan and Budget pages", () => {
+  assert.equal(weekStart(new Date(2030, 2, 6)), "2030-03-04");  // Wednesday
+  assert.equal(weekStart(new Date(2030, 2, 4)), "2030-03-04");  // Monday itself
+  assert.equal(weekStart(new Date(2030, 2, 10)), "2030-03-04");  // Sunday ends the week
+  assert.equal(weekStart(new Date(2030, 0, 1)), "2029-12-31");  // across a year
 });
 
 const week = (n: number, budget?: object | null) => ({ events: Array.from({ length: n }, () => ({})), budget });
@@ -56,6 +56,7 @@ test("leftovers: still good, soonest first, two shown and the rest counted", () 
   assert.deepEqual(strip.shown.map((s) => s.id), ["a", "b"]);
   assert.equal(strip.shown[0].text, "Leftover Zuppa Toscana · 3 servings · use by tomorrow");
   assert.equal(strip.shown[1].text, "Leftover Pasta · 4 servings · use by Fri");
+  assert.deepEqual([strip.shown[0].soon, strip.shown[1].soon, strip.shown[0].detail], [true, false, "3 servings · use by tomorrow"]);
   assert.equal(strip.more, 1);
 });
 
@@ -99,4 +100,10 @@ test("old saved chats are cleared for every user, and nothing else is touched", 
 
 test("the suggestion chips", () => {
   assert.deepEqual([...SUGGESTIONS], ["Use up my leftovers", "Meatless dinner", "Something cozy", "Kid friendly"]);
+});
+
+test("open nights: today to Sunday without a dinner; lunches don't fill a night", () => {
+  const events = [{ date: "2030-03-04" }, { date: "2030-03-06" }, { date: "2030-03-07", extra: "lunch" }];
+  assert.equal(openNights(events, "2030-03-05"), 5);  // Tue, Thu, Fri, Sat, Sun
+  assert.equal(openNights(events, "2030-03-10"), 1);  // Sunday itself
 });

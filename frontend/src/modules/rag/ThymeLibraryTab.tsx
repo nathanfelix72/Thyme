@@ -4,6 +4,7 @@ import { KeywordBadges } from "./KeywordBadges";
 import { RecipeImage } from "./RecipeImage";
 import { LetterTabs, letterKey, useLetterTab } from "./LetterTabs";
 import { RatingBadge } from "./RecipeMarks";
+import { BookmarkButton } from "./BookmarkButton";
 import type { RecipeSummary } from "./types";
 import { useRecipeMarks } from "./useRecipeMarks";
 
@@ -189,6 +190,7 @@ export function ThymeLibraryTab({
                     {r.preview ? <span className="index-card-preview">{r.preview}</span> : null}
                     </span>
                   </button>
+                  <BookmarkButton recipeId={r.recipe_id} owner="shared" title={r.title} />
                 </li>
               ))}
             </ul>

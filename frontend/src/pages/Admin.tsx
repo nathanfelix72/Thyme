@@ -99,7 +99,7 @@ export function Admin() {
 
   if (!ready) {
     return (
-      <section className="home">
+      <section className="page-panel">
         <p className="lede">Loading…</p>
       </section>
     );
@@ -107,8 +107,9 @@ export function Admin() {
 
   if (!signedIn) {
     return (
-      <section className="home">
-        <h1>Admin</h1>
+      <section className="page-panel">
+        <p className="eyebrow">Admin</p>
+        <h1>Users</h1>
         <p className="lede">
           <Link to="/login">Log in</Link> as an admin to see users.
         </p>
@@ -118,8 +119,9 @@ export function Admin() {
 
   if (!isAdmin) {
     return (
-      <section className="home">
-        <h1>Admin</h1>
+      <section className="page-panel">
+        <p className="eyebrow">Admin</p>
+        <h1>Users</h1>
         <p className="lede">
           Your account is not in the Cognito <code>admins</code> group.
         </p>
@@ -128,7 +130,7 @@ export function Admin() {
   }
 
   return (
-    <section className="home">
+    <section className="page-panel">
       <p className="eyebrow">Admin</p>
       <h1>Users</h1>
       <p className="lede">

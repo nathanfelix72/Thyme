@@ -1,7 +1,7 @@
 // Busy-day choices on the plan card (backend: calendar/busy_days.py). Pure helpers, so `npm test` covers
 // the wording, the chat commands the choices send, and which calendar events approval creates.
 
-export type BusyKind = "slow_cooker" | "pressure_cooker" | "leftovers" | "pantry_leftovers" | "make_ahead" | "quick" | "skip";
+export type BusyKind = "slow_cooker" | "pressure_cooker" | "leftovers" | "pantry_leftovers" | "make_ahead" | "quick" | "no_cook" | "skip";
 
 export type BusyOption = {
   id: string;
@@ -64,6 +64,7 @@ export const BUSY_ICONS: Record<BusyKind, string> = {
   pantry_leftovers: "🥣",
   make_ahead: "📅",
   quick: "⏱️",
+  no_cook: "🥗",
   skip: "🚫",
 };
 
@@ -74,6 +75,7 @@ export const BUSY_LABELS: Record<BusyKind, string> = {
   pantry_leftovers: "Leftovers night",
   make_ahead: "Make ahead",
   quick: "Quick meal",
+  no_cook: "No-cook",
   skip: "Skip",
 };
 
@@ -93,6 +95,7 @@ export function busyIntent(kind: BusyKind, date: string): string {
     case "pressure_cooker": return `instant pot for ${day}`;
     case "make_ahead": return `make-ahead for ${day}`;
     case "quick": return `quick meal for ${day}`;
+    case "no_cook": return `no-cook for ${day}`;
     case "skip": return `skip ${day}`;
   }
 }
@@ -120,6 +123,7 @@ export function optionWhen(option: BusyOption, timezone: string): string {
     return `${option.servings ?? ""} servings · no cooking, no groceries${by ? ` · use by ${by}` : ""}`.trim();
   }
   if (option.kind === "leftovers" && option.natural) return "No extra cooking: the day before already makes enough";
+  if (option.kind === "no_cook") return "No cooking";
   if (option.kind === "skip" || !option.start) return option.kind === "skip" ? "Eating out or other plans" : "";
   const at = clock(option.start, timezone);
   const minutes = option.minutes != null ? `${option.minutes} min` : "";
