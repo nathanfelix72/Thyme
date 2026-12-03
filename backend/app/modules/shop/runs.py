@@ -348,19 +348,45 @@ class RunStore:
             (*values.values(), run_id, pos),
         )
 
+    def _approve_row(self, db: sqlite3.Connection, run: Any, row: Any) -> None:
+        product = self._item(row).product
+        if product is None:
+            raise Conflict("Choose a product first.")
+        if not sellable(product, run["modality"]):
+            kind = run["modality"].lower()
+            raise Conflict(f"{product.name} isn’t available for {kind}.")
+        self._set(
+            db, run["id"], row["pos"], status="approved", approved_at=time.time(), note=None
+        )
+
     def approve(self, user_id: str, run_id: str, pos: int, version: int) -> None:
         """Approve exactly the product and quantity shown at this version."""
         with self._tx() as db:
             row = self._decide(user_id, run_id, pos, version, ("pending",), db)
+            self._approve_row(db, self._run_row(db, user_id, run_id), row)
+
+    def approve_checked(
+        self, user_id: str, run_id: str, checked: list[tuple[int, int]]
+    ) -> None:
+        """Make the approved items exactly the checked ones, each at the
+        (pos, version) on screen. All of it applies, or none of it."""
+        with self._tx() as db:
             run = self._run_row(db, user_id, run_id)
-            product = self._item(row).product
-            if product is None:
-                raise Conflict("Choose a product first.")
-            if not sellable(product, run["modality"]):
-                kind = run["modality"].lower()
-                raise Conflict(f"That product isn’t available for {kind}.")
-            self._set(
-                db, run_id, pos, status="approved", approved_at=time.time(), note=None
+            busy = db.execute(
+                "SELECT 1 FROM items WHERE run_id = ? AND status IN ('queued', 'searching')",
+                (run_id,),
+            ).fetchone()
+            if busy:
+                raise Conflict("Wait until every item has been found.")
+            for pos, version in checked:
+                row = self._decide(user_id, run_id, pos, version, ("pending", "approved"), db)
+                self._approve_row(db, run, row)
+            picked = [pos for pos, _ in checked]
+            # Anything approved earlier but no longer checked goes back to waiting.
+            db.execute(
+                "UPDATE items SET status = 'pending', version = version + 1 "
+                f"WHERE run_id = ? AND status = 'approved' AND pos NOT IN ({','.join('?' * len(picked))})",  # noqa: S608
+                (run_id, *picked),
             )
 
     def change(

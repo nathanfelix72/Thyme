@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { Layout } from "./components/Layout";
 import { BudgetPage } from "./modules/budget/BudgetPage";
+import { CartPage } from "./modules/cart/CartPage";
 import { CalendarPage } from "./modules/calendar/CalendarPage";
 import { ExplorePage } from "./modules/explore/ExplorePage";
 import { LibraryPage } from "./modules/rag/LibraryPage";
@@ -29,6 +30,7 @@ export default function App() {
         <Route path="/plan" element={<CalendarPage />} />
         <Route path="/calendar-integrations" element={<Navigate to="/plan" replace />} />
         <Route path="/shop" element={<ShopPage />} />
+        <Route path="/cart" element={<CartPage />} />
         <Route path="/pantry" element={<PantryPage />} />
         <Route path="/budget" element={<BudgetPage />} />
         <Route path="/ai-settings" element={<AiSettings />} />

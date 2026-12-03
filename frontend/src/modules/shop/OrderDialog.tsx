@@ -1,10 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { apiFetch } from "../../lib/api";
+import { notifyCartChanged } from "../cart/cartEvents";
 import { formatIngredientLine } from "../rag/helpers";
 import type { Notice, Recipe } from "../rag/types";
 import { OrderItemRow } from "./OrderItemRow";
-import { ApiError, money, rememberRun, rememberedRun, shopRequest } from "./orderApi";
+import {
+  ApiError,
+  checkedByDefault,
+  isCheckable,
+  money,
+  rememberRun,
+  rememberedRun,
+  shopRequest,
+} from "./orderApi";
 import type { AddResult, KrogerStatus, OrderItem, Run } from "./orderApi";
 
 type Ingredient = Recipe["ingredients"][number];
@@ -55,6 +64,8 @@ export function OrderDialog({ recipe, ingredients, servings, onClose }: Props) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
+  // Only what the person changed; everything else follows checkedByDefault.
+  const [overrides, setOverrides] = useState<Record<number, boolean>>({});
   const runId = run?.id;
 
   const showError = useCallback((err: unknown) => {
@@ -172,8 +183,25 @@ export function OrderDialog({ recipe, ingredients, servings, onClose }: Props) {
     });
   }
 
+  function isChecked(item: OrderItem): boolean {
+    return overrides[item.pos] ?? checkedByDefault(item);
+  }
+
+  function setChecked(item: OrderItem, on: boolean) {
+    setOverrides((prev) => ({ ...prev, [item.pos]: on }));
+  }
+
   function act(item: OrderItem, action: string, body: object = {}) {
     if (!runId) return;
+    // A new product or a new search: start from its own default again.
+    // A new quantity keeps the person's choice.
+    if (action === "retry" || (action === "change" && "upc" in body && body.upc !== item.product?.upc)) {
+      setOverrides((prev) => {
+        const next = { ...prev };
+        delete next[item.pos];
+        return next;
+      });
+    }
     void perform(() =>
       shopRequest<Run>(`/api/shop/runs/${runId}/items/${item.pos}/${action}`, {
         version: item.version,
@@ -185,15 +213,26 @@ export function OrderDialog({ recipe, ingredients, servings, onClose }: Props) {
   function addToCart() {
     if (!runId) return;
     void perform(async () => {
-      const result = await shopRequest<AddResult>(
-        `/api/shop/runs/${runId}/add`,
-        {},
-      );
-      setNotice({
-        kind: result.unknown || !result.added ? "error" : "success",
-        text: result.message,
-      });
-      return result.run;
+      try {
+        // The click approves exactly these, at the versions on screen.
+        const result = await shopRequest<AddResult>(
+          `/api/shop/runs/${runId}/add`,
+          {
+            items: checkedItems.map((item) => ({
+              pos: item.pos,
+              version: item.version,
+            })),
+          },
+        );
+        setNotice({
+          kind: result.unknown || !result.added ? "error" : "success",
+          text: result.message,
+        });
+        return result.run;
+      } finally {
+        // Even a failed request may have added some, and the cart records that.
+        notifyCartChanged();
+      }
     });
   }
 
@@ -203,19 +242,27 @@ export function OrderDialog({ recipe, ingredients, servings, onClose }: Props) {
     );
     if (
       undecided &&
-      !window.confirm("Start over? Decisions you haven’t added will be lost.")
+      !window.confirm("Start over? Items you haven’t added will be lost.")
     ) {
       return;
     }
     seq.current += 1;
     rememberRun(recipe.recipe_id, null);
     setRun(null);
+    setOverrides({});
     setNotice(null);
   }
 
   const count = picked.filter(Boolean).length;
-  const approved = run?.items.filter((i) => i.status === "approved").length ?? 0;
-  const pending = run?.items.filter((i) => i.status === "pending").length ?? 0;
+  const checkedItems =
+    run?.items.filter((i) => isCheckable(i) && isChecked(i)) ?? [];
+  const checkedTotal = checkedItems.reduce(
+    (sum, i) => sum + (i.product?.price ?? 0) * i.quantity,
+    0,
+  );
+  const stillFinding =
+    run?.items.filter((i) => ["queued", "searching"].includes(i.status))
+      .length ?? 0;
   const added = run?.items.some((i) =>
     ["added", "unknown"].includes(i.status),
   );
@@ -258,8 +305,8 @@ export function OrderDialog({ recipe, ingredients, servings, onClose }: Props) {
           <>
             <p>
               Choose what to shop for at <strong>{kroger.store?.name}</strong>.
-              An AI agent will find each item, and nothing is added until you
-              approve it.
+              An AI agent will find each item. You’ll see everything it found,
+              and only the items you leave checked are added.
             </p>
             {!ingredients.length && rows.length ? (
               <p className="order-warning">
@@ -328,6 +375,8 @@ export function OrderDialog({ recipe, ingredients, servings, onClose }: Props) {
                   runId={run.id}
                   item={item}
                   busy={busy}
+                  checked={isChecked(item)}
+                  onCheck={(on) => setChecked(item, on)}
                   onAct={act}
                   onError={showError}
                 />
@@ -350,20 +399,20 @@ export function OrderDialog({ recipe, ingredients, servings, onClose }: Props) {
         {run ? (
           <>
             <p className="order-facts" aria-live="polite">
-              {approved} approved · estimated {money(run.approved_total)}
-              {pending ? ` · ${pending} still need your decision` : ""}
-              {run.searching ? " · agent still shopping" : ""}
+              {stillFinding
+                ? `Finding items… ${stillFinding} left`
+                : `${checkedItems.length} checked · estimated ${money(checkedTotal)}`}
             </p>
             <div className="order-actions">
               <button
                 type="button"
                 className="order-primary"
-                disabled={busy || approved === 0}
+                disabled={busy || stillFinding > 0 || checkedItems.length === 0}
                 onClick={addToCart}
               >
                 {busy
                   ? "Working…"
-                  : `Add ${approved} approved item${approved === 1 ? "" : "s"} to cart`}
+                  : `Add ${checkedItems.length} checked item${checkedItems.length === 1 ? "" : "s"} to cart`}
               </button>
               {added ? (
                 <a

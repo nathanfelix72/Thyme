@@ -82,6 +82,17 @@ class Retry(Decision):
     ] = ""
 
 
+class Checked(BaseModel):
+    pos: int = Field(ge=0, lt=MAX_INGREDIENTS)
+    version: int
+
+
+class AddChecked(BaseModel):
+    """The checked items, at the version shown. Left out: add what's approved."""
+
+    items: list[Checked] | None = Field(default=None, max_length=MAX_INGREDIENTS)
+
+
 class Search(BaseModel):
     term: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=3, max_length=80)
@@ -355,8 +366,14 @@ def search(run_id: RunId, pos: Pos, body: Search, user_id: UserId) -> ProductLis
 
 
 @router.post("/{run_id}/add", response_model=AddResult)
-def add(run_id: RunId, user_id: UserId) -> AddResult:
-    """Takes no items: only what is recorded as approved can be sent."""
+def add(run_id: RunId, user_id: UserId, body: AddChecked | None = None) -> AddResult:
+    """Only what is recorded as approved can be sent. Checked items are
+    approved first, each at the version the person was looking at."""
     with _http_errors():
+        if body and body.items is not None:
+            if not body.items:
+                raise Conflict("Check at least one item to add.")
+            checked = list({c.pos: c.version for c in body.items}.items())
+            get_run_store().approve_checked(user_id, run_id, checked)
         done = orders.add_approved(user_id, run_id)
         return AddResult(**vars(done), run=_load(user_id, run_id))

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { notifyCartChanged } from "../cart/cartEvents";
 import { apiFetch } from "../../lib/api";
 import {
   money,
@@ -111,6 +112,8 @@ export function ShopDeal({
         text: "The connection dropped. Check your Kroger cart before trying again.",
       });
     } finally {
+      // Even a dropped connection may have added it, and the cart records that.
+      notifyCartChanged();
       setAdding(null);
     }
   }
