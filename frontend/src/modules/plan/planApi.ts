@@ -31,5 +31,13 @@ export async function listRecipes(): Promise<PlanRecipe[]> {
   return res.ok ? res.body.recipes : [];
 }
 
-/** Load the local model before the first request (best effort). */
-export const warmUp = () => void call("/api/plan/warmup", { method: "POST" });
+let warmedAt = 0;
+const WARM_FOR_MS = 5 * 60 * 1000;
+
+/** Load the local model before the first request (best effort). Once per visit: React runs mount effects twice in
+ *  development, and a recent warm-up is still good. */
+export function warmUp(): void {
+  if (Date.now() - warmedAt < WARM_FOR_MS) return;
+  warmedAt = Date.now();
+  void call("/api/plan/warmup", { method: "POST" });
+}

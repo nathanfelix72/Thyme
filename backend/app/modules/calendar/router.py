@@ -642,6 +642,7 @@ def schedule_cooking_event(
 import logging
 from zoneinfo import ZoneInfoNotFoundError
 
+from app.modules.calendar import warmup
 from app.modules.calendar.agent import (
     run_agent,
     ChatMessage,
@@ -671,13 +672,14 @@ def calendar_chat(
         ]
 
         # Run the agent for the authenticated user.
-        result = run_agent(
-            user_id=user_id,
-            message=body.message,
-            timezone_name=body.timezone_name,
-            history=history,
-            settings=body.settings,
-        )
+        with warmup.planning():
+            result = run_agent(
+                user_id=user_id,
+                message=body.message,
+                timezone_name=body.timezone_name,
+                history=history,
+                settings=body.settings,
+            )
 
         return AgentChatResponse.model_validate(result)
 

@@ -213,3 +213,25 @@ def test_a_busy_night_can_go_to_skip_and_back_to_leftovers(cal):
     assert "leftovers" in {o["kind"] for o in meal(plan, TUE)["busy_options"]}
     plan = run_agent(USER, "make Tuesday leftovers", TZ, history(plan))["data"]
     assert meal(plan, TUE)["plan_mode"] == "leftovers" and meal(plan, MON)["batch"] == "double"
+
+
+def test_warm_up_runs_once_and_never_while_a_plan_is_being_made(monkeypatch):
+    from app.modules.calendar import warmup
+
+    loads = []
+    monkeypatch.setattr(warmup, "_load", loads.append)
+    monkeypatch.setattr(warmup, "_last_warmed", None)
+    with warmup.planning():
+        warmup.warm(USER)
+    assert loads == []
+    warmup.warm(USER)
+    warmup.warm(USER)  # still warm
+    assert loads == [USER]
+    monkeypatch.setattr(warmup, "_last_warmed", warmup._last_warmed - warmup.WARM_FOR_SECONDS - 1)
+    warmup.warm(USER)
+    assert loads == [USER, USER]
+
+
+def test_the_local_model_stays_loaded_and_its_answers_are_capped(client):
+    model = agent.get_agent_model(USER)
+    assert model.keep_alive == agent.KEEP_ALIVE and model.num_predict == agent.MAX_ANSWER_TOKENS

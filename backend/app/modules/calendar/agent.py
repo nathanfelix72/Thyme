@@ -260,17 +260,25 @@ Example: "Plan dinners, we bought eggs" -> {"action":"generate_plan","query":"ea
 # BUILD THE USER'S CHAT MODEL
 # ==================================================
 
+KEEP_ALIVE = "30m"  # keep the local model loaded between requests
+MAX_ANSWER_TOKENS = 800  # a planner answer is about 30-200; a small model stuck repeating itself otherwise never stops
+
+
 def get_agent_model(user_id: str) -> Any:
     """Reuse Thyme's existing AI provider configuration."""
 
     settings = get_store().get(user_id)
 
-    return build_chat_model(
+    model = build_chat_model(
         settings.provider,
         openai_api_key=settings.openai_api_key,
         anthropic_api_key=settings.anthropic_api_key,
         ollama_model=settings.ollama_model,
     )
+    if settings.provider == "ollama":
+        model.keep_alive = KEEP_ALIVE
+        model.num_predict = MAX_ANSWER_TOKENS
+    return model
 
 
 # ==================================================

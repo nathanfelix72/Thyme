@@ -6,14 +6,45 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
+from contextlib import contextmanager
 
 log = logging.getLogger("thyme.warmup")
 _lock = threading.Lock()
+WARM_FOR_SECONDS = 5 * 60  # a warm-up this recent is still good (the model itself stays loaded: agent.KEEP_ALIVE)
+_last_warmed: float | None = None
+_planning = 0  # chat requests being answered right now
+_count = threading.Lock()
+
+
+@contextmanager
+def planning():
+    """Wraps a planning request. Ollama answers one request at a time, so nothing else should be queued then."""
+    global _planning
+    with _count:
+        _planning += 1
+    try:
+        yield
+    finally:
+        with _count:
+            _planning -= 1
 
 
 def warm(user_id: str) -> None:
-    if not _lock.acquire(blocking=False):  # one at a time is enough
+    """At most one at a time, never while a plan is being made, and not again within a few minutes."""
+    global _last_warmed
+    if _planning or (_last_warmed is not None and time.monotonic() - _last_warmed < WARM_FOR_SECONDS):
         return
+    if not _lock.acquire(blocking=False):
+        return
+    try:
+        _load(user_id)
+        _last_warmed = time.monotonic()
+    finally:
+        _lock.release()
+
+
+def _load(user_id: str) -> None:
     try:
         from app.modules import pantry as pantry_store
         from app.modules.budget import planning
@@ -21,7 +52,7 @@ def warm(user_id: str) -> None:
         from app.modules.settings.store import get_store
 
         candidates = agent_tools.find_meal_recipes(user_id=user_id, query="easy dinner main course", limit=20)
-        if get_store().get(user_id).provider == "ollama":
+        if get_store().get(user_id).provider == "ollama" and not _planning:
             model = agent.get_agent_model(user_id)  # same options as planning, so Ollama doesn't reload it
             model.num_predict = 1
             # The planner's own instructions, so Ollama has them processed before the first request.
@@ -36,5 +67,3 @@ def warm(user_id: str) -> None:
             session.prefetch([need for recipe in found if recipe for need in recipe.needs])
     except Exception:  # noqa: BLE001 - only a head start
         log.info("planner warm-up skipped", exc_info=True)
-    finally:
-        _lock.release()

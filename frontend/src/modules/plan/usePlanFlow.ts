@@ -100,7 +100,7 @@ export function usePlanFlow(weekStart: Date, showWeek: (start: Date) => void) {
   }, [start, timezone, refresh]);
   useEffect(() => {
     void listRecipes().then(setRecipes);
-    warmUp();
+    if (!working.size) warmUp(); // never queue one behind a plan that is being made
   }, []);
 
   // Coming back to the page: if the plan in progress is for another week, show that week.
