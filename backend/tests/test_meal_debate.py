@@ -59,8 +59,9 @@ def test_facts_give_short_ids_and_slots():
         "Pancakes", "Taco Soup", "Shepherds Pie", "Chicken Picatta"]
     assert facts.slots == [(1, "breakfast"), (1, "dinner"), (2, "dinner"), (3, "dinner")]
     text = facts.text()
-    assert "r2 | Taco Soup | 40 min | serves 4 | uses: ground beef, beans" in text
-    assert "r4 | Chicken Picatta | 45 min | serves ? | uses:" in text
+    assert "r2 | Taco Soup | 40 min | serves 4 | looks like lunch/dinner | uses: ground beef, beans" in text
+    assert "r4 | Chicken Picatta | 45 min | serves ? | looks like dinner | uses:" in text
+    assert "Suggested for DINNER (tagged for it):" in text
     assert "Day 1: breakfast, dinner" in text
 
 
@@ -75,7 +76,7 @@ def test_check_enforces_the_rules():
     assert meals[-1].leftovers_from_day == 1 and meals[-1].title == "Taco Soup"
 
     bad = [
-        _meal(1, "breakfast", "r2"),          # not a breakfast
+        _meal(1, "breakfast", "r2"),          # tagged dinner: the planner's call
         _meal(1, "dinner", "x9"),             # unknown id
         _meal(2, "dinner", "r3"),
         _meal(3, "dinner", "r3"),             # cooked twice
@@ -83,11 +84,11 @@ def test_check_enforces_the_rules():
     ]
     meals, problems = _check(bad, facts)
     text = " ".join(problems)
-    assert "isn't a breakfast candidate" in text
+    assert "Day 1 breakfast" not in text  # meal tags are hints, not a rule
     assert "'x9' isn't a candidate id" in text
     assert "already cooked" in text
     assert "Day 4 dinner isn't a slot" in text
-    assert "Not filled: Day 1 breakfast, Day 1 dinner, Day 3 dinner." in text
+    assert "Not filled: Day 1 dinner, Day 3 dinner." in text
 
     # Leftovers need allowing, and an earlier day's cooking.
     _, problems = _check([_meal(2, "dinner", "r2", left=1)], _facts(leftovers=0))
@@ -487,7 +488,7 @@ def test_a_recipe_on_two_meal_lists_has_one_id():
     facts = _facts(meals={"lunch": 1, "dinner": 2})
     text = facts.text()
     # Taco Soup fits lunch and dinner: the same id in both lists.
-    lunch, dinner = text.split("LUNCH candidates:")[1].split("DINNER candidates:")
+    lunch, dinner = text.split("Suggested for LUNCH")[1].split("Suggested for DINNER")
     assert "r1 | Taco Soup" in lunch and "r1 | Taco Soup" in dinner
     # So cooking it for lunch and again for dinner is plainly the same recipe.
     _, problems = _check([_meal(1, "lunch", "r1"), _meal(1, "dinner", "r1"),
@@ -675,7 +676,7 @@ def test_search_reaches_recipes_off_the_shortlist(monkeypatch):
     out = bench.run("search_recipes", {"query": "something with spinach", "meal": "dinner"})
     assert [r["facts"].split(" | ")[0] for r in out["recipes"]] == ["Spinach Lasagna"]
     found = out["recipes"][0]
-    assert found["new"] and found["fits"] == ["dinner"] and found["recipe"] == "r4"
+    assert found["new"] and found["recipe"] == "r4"
     # Now it's a candidate: plan_with can use it.
     planned = bench.run("plan_with", {"prefer": ["r4"]})
     assert planned["problems"] == [] and "Spinach Lasagna" in planned["plan"]
@@ -683,3 +684,22 @@ def test_search_reaches_recipes_off_the_shortlist(monkeypatch):
     again = bench.run("search_recipes", {"query": "lasagna"})
     assert again["recipes"][0]["recipe"] == "r4" and not again["recipes"][0]["new"]
     assert bench.run("search_recipes", {"query": "sushi"})["recipes"] == []
+
+
+def test_any_candidate_can_fill_any_meal():
+    """Meal tags are a default: the planner can put a dinner at breakfast
+    with only, or move a recipe with prefer."""
+    bench = _bench(meals={"breakfast": 1, "dinner": 2})  # r1 Pancakes is breakfast
+    out = bench.run("plan_with", {"only": [{"meal": "breakfast", "day": 1, "recipes": ["r3"]}]})
+    assert out["problems"] == [], out
+    plan = {(p.day, p.meal): p.title for p in bench.plan}
+    assert plan[(1, "breakfast")] == "Shepherds Pie"
+    # Left alone, the app keeps to each meal's own list.
+    bench.run("plan_with", {})
+    assert {(p.day, p.meal): p.title for p in bench.plan}[(1, "breakfast")] == "Pancakes"
+    assert "Meal types are your call" in meal_debate_rules()
+
+
+def meal_debate_rules():
+    from app.modules.shop.meal_debate import _rules
+    return _rules(0)

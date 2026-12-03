@@ -375,12 +375,15 @@ def shortlist(
     no_servings = 0
     guessed = 0
     left_out = 0
+    # Meal recipes tagged only for meals not on the calendar: the planner
+    # may still use them (tags are hints), but they aren't suggested.
+    elsewhere: dict[str, list[MealCandidate]] = {}
     for recipe, copies in unique_recipes(recipes):
         duplicates += copies - 1
         types, was_guessed = meal_types(recipe)
         wanted = [m for m in types if m in out.slots]
-        if not wanted:
-            continue
+        if not wanted and not any(m in PLANNED_MEALS for m in types):
+            continue  # desserts, sides, snacks: never a meal
         if reject_reason(
             recipe, [], excludes, req.max_minutes, allergies=settings.allergies or []
         ):
@@ -391,6 +394,9 @@ def shortlist(
         no_servings += recipe.servings is None
         for meal in wanted:
             out.candidates.setdefault(meal, []).append(candidate)
+        if not wanted:
+            home = next(m for m in types if m in PLANNED_MEALS)
+            elsewhere.setdefault(home, []).append(candidate)
 
     # Meals the person is already making are always on their meal's list,
     # whatever their tags, time or allergens: the person chose them.
@@ -406,6 +412,8 @@ def shortlist(
     # and "use up" priorities can nominate by them.
     _count_shared(out.candidates)
     out.pool = {meal: list(found) for meal, found in out.candidates.items()}
+    for meal, found in elsewhere.items():
+        out.pool.setdefault(meal, []).extend(found)
     # The person's own words pick a few first: recipes matching what they
     # asked for, so the planner starts with them in view.
     ranked = search_pool(user_id, req.request, out.pool) if req.request.strip() else []
@@ -931,9 +939,17 @@ def optimize(
     order = {s: n for n, s in enumerate(slots)}
 
     def options(day: int, kind: str) -> list[MealCandidate]:
+        """A meal's own (tagged) candidates, plus any the planner chose for
+        it: meal tags are a default, not a rule."""
         only = choose_from.get((day, kind))
-        return [c for c in short.candidates.get(kind, [])
-                if c.recipe_id not in avoid and (only is None or c.recipe_id in only)]
+        if only is not None:
+            found = [c for c in by_id.values() if c.recipe_id in only]
+        else:
+            found = list(short.candidates.get(kind, []))
+            seen = {c.recipe_id for c in found}
+            found += [c for c in by_id.values() if c.recipe_id in prefer
+                      and c.recipe_id not in seen]
+        return [c for c in found if c.recipe_id not in avoid]
 
     def full(plan: list[PlannedMeal]) -> list[PlannedMeal]:
         """The cooked meals and the leftover meals they feed."""

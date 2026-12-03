@@ -171,7 +171,7 @@ class _Facts:
         for meal in meal_plan.PLANNED_MEALS:
             if meal not in self.short.slots:
                 continue
-            lines += ["", f"{meal.upper()} candidates:"]
+            lines += ["", f"Suggested for {meal.upper()} (tagged for it):"]
             for c in self.short.candidates.get(meal, []):
                 lines.append(f"{self.sid[c.recipe_id]} | {_candidate_line(c)}")
         return "\n".join(lines)
@@ -185,6 +185,9 @@ def _candidate_line(c: MealCandidate) -> str:
     ]
     if c.cuisine:
         parts.append(c.cuisine)
+    if c.meal_types:
+        parts.append(("looks like " if c.meal_types_guessed else "tagged ")
+                     + "/".join(c.meal_types))
     if c.picked_for == "request":
         parts.append("matches the person's request")
     if c.sale_savings:
@@ -284,15 +287,10 @@ def _check(meals: list[_Meal], facts: _Facts) -> tuple[list[PlannedMeal], list[s
                 continue
             eaten_again[source] = eaten_again.get(source, 0) + 1
         else:
-            if rid not in facts.by_meal.get(m.meal, set()):
-                problems.append(f"{where}: {candidate.title} isn't a {m.meal} candidate.")
-                continue
-            # Cooking a recipe twice is fine only when there are too few
-            # (not avoided) recipes: for this meal's slots, or for all the
-            # meals being cooked.
+            # Any candidate may fill any meal: meal tags are hints the
+            # planner weighs, not a rule. Cooking a recipe twice is fine
+            # only when there are too few (not avoided) recipes to go round.
             if (any(rid in ids for ids in cooked.values())
-                    and len(facts.by_meal.get(m.meal, set()) - facts.avoid)
-                    >= facts.short.slots.get(m.meal, 0)
                     and len(pool) >= cooking):
                 problems.append(
                     f"{where}: {candidate.title} is already cooked; choose another "
@@ -396,12 +394,12 @@ class set_plan(BaseModel):
 class search_recipes(BaseModel):
     """Search the person's whole recipe library, not just the candidates
     above: by dish, ingredient or kind of meal ("lasagna", "spinach",
-    "packs well for lunch"). Recipes found that fit a meal on the calendar
-    join that meal's candidates with a new id, ready for plan_with."""
+    "packs well for lunch"). Recipes found join the candidates with a new
+    id, ready for plan_with at any meal."""
 
     query: str = Field(description="What to look for, in a few words.")
     meal: Literal["breakfast", "lunch", "dinner"] | None = Field(
-        default=None, description="Only recipes for this meal; leave out for any.")
+        default=None, description="Recipes tagged for this meal first; leave out for any.")
 
     why: str = Field(default="", description=(
         "One short sentence for the person, in plain words: why you're making "
@@ -570,25 +568,28 @@ class _Bench:
 
     def _search_recipes(self, call: search_recipes) -> dict[str, Any]:
         facts = self.facts
-        meals = [call.meal] if call.meal else [m for m in meal_plan.PLANNED_MEALS
-                                               if m in facts.short.slots]
-        pool = {m: {c.recipe_id: c for c in facts.short.pool.get(m, [])} for m in meals}
-        fits = {rid for found in pool.values() for rid in found}
-        ranked = _search_library(facts, call.query, fits)
+        on_calendar = [m for m in meal_plan.PLANNED_MEALS if m in facts.short.slots]
+        every = {c.recipe_id: c for found in facts.short.pool.values() for c in found}
+        ranked = _search_library(facts, call.query, set(every))
+        if call.meal:
+            # Recipes tagged for the meal asked about first; the rest after.
+            ranked.sort(key=lambda rid: call.meal not in every[rid].meal_types)
         found = []
         for rid in ranked[:SEARCH_HITS]:
-            where = [m for m in meals if rid in pool[m]]
-            c = pool[where[0]][rid]
+            c = every[rid]
             new = rid not in facts.sid
+            # Listed under its own meals (or the one asked about); usable
+            # at any meal either way.
+            meals = [m for m in c.meal_types if m in on_calendar] or [
+                call.meal if call.meal in on_calendar else on_calendar[0]]
             sid = ""
-            for m in where:
-                sid = facts.add(pool[m][rid], m)
-            found.append({"recipe": sid, "fits": where, "new": new,
-                          "facts": _candidate_line(c)})
+            for m in meals:
+                sid = facts.add(c, m)
+            found.append({"recipe": sid, "new": new, "facts": _candidate_line(c)})
         if not found:
-            return {"recipes": [], "note": "Nothing in the library fits that and the "
-                    "calendar's meals (allergies, excluded ingredients and the time "
-                    "limit still apply)."}
+            return {"recipes": [], "note": "Nothing in the library matches that "
+                    "(allergies, excluded ingredients and the time limit still "
+                    "apply)."}
         return {"recipes": found}
 
     def _recipe_details(self, call: recipe_details) -> dict[str, Any]:
@@ -673,8 +674,17 @@ def _label(pid: str) -> str:
 
 def _rules(leftovers: int) -> str:
     rules = (
-        "Rules: fill every slot exactly once, with a candidate id from that "
-        "meal's list. Don't cook the same recipe twice."
+        "Rules: fill every slot exactly once, with a candidate id. Don't cook "
+        "the same recipe twice.\n"
+        "Meal types are your call. Each candidate shows the meals it's tagged "
+        "for, and the lists suggest candidates by tag, but any candidate may "
+        "fill any meal when it suits it. Lunch recipes are usually lighter; "
+        "dinners can be light or hearty, so a lunch recipe can make a light "
+        "dinner and a light dinner can make a lunch. Breakfast recipes suit "
+        "dinner only now and then (breakfast for dinner), and dinners rarely "
+        "suit breakfast. Never plan a dessert, side, snack or drink as a meal. "
+        "The app's own plan keeps to each meal's suggested list: to use a "
+        "recipe at another meal, name it in plan_with's prefer or only."
     )
     if leftovers:
         times = "once" if leftovers == 1 else f"up to {leftovers} times"
@@ -874,7 +884,9 @@ _HOW = (
     "recipe suits its meal; the same main ingredient or cuisine isn't served "
     "too often in a row; leftovers reheat or pack well). If something is "
     "off, change the instructions and call plan_with again. Use set_plan "
-    "only for a small change the instructions can't express. Fill in why on "
+    "only for a small change the instructions can't express. Name days by "
+    "weekday (Thursday, or Thu), never \"day 2\", in why, the summary and "
+    "the trade-offs. Fill in why on "
     "every plan_with, search_recipes and set_plan call: the person reads it "
     "as your reasoning."
 )

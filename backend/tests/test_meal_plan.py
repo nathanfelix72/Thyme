@@ -323,3 +323,15 @@ def test_request_picks_take_spots_from_the_priorities():
     found = _candidates()
     picked = nominate(found, ["sale", "quick", "share"], random.Random(1), limit=25)
     assert len(picked) == 25
+
+
+def test_recipes_for_other_meals_can_still_be_found(library):
+    """Only dinners on the calendar: breakfasts aren't suggested, but the
+    planner can still search for them. Desserts never."""
+    from app.modules.shop import meal_plan
+
+    body = _shortlist(library, meals={"dinner": 2}).json()
+    assert "Pancakes" not in {c["title"] for c in body["candidates"]["dinner"]}
+    _, _, short = meal_plan._saved[body["shortlist_id"]]
+    pooled = {c.title for found in short.pool.values() for c in found}
+    assert "Pancakes" in pooled and "Cloud Cookies" not in pooled
