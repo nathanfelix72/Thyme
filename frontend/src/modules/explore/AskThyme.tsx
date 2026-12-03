@@ -25,15 +25,24 @@ function safeSourceUrl(value: string | null) {
   } catch { return undefined; }
 }
 
+const STORAGE_KEY = "askthyme.conversation";
+
 /**
  * "Ask Thyme": the recipe chat. Same search and refinement as the old Find page (same backend call, same filters,
- * same allergen hiding, the earlier turns sent as context), restyled. The conversation lives only in this
- * component's state: "New search" or leaving the page starts fresh, and nothing is saved.
+ * same allergen hiding, the earlier turns sent as context), restyled. The conversation is kept in localStorage
+ * so it survives a reload; "New search" clears it and starts fresh.
  */
 export function AskThyme() {
   const { userId } = useAuth();
   const marks = useRecipeMarks();
-  const [turns, setTurns] = useState<Turn[]>([]);
+  const [turns, setTurns] = useState<Turn[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -47,7 +56,7 @@ export function AskThyme() {
   const [maxTime, setMaxTime] = useState("");
   const [difficulty, setDifficulty] = useState("");
   const [cuisine, setCuisine] = useState("");
-  const [web, setWeb] = useState(false);
+  const [web, setWeb] = useState(true);
   const [selected, setSelected] = useState<Recipe | null>(null);
   const [selectedOwner, setSelectedOwner] = useState<"me" | "shared">("me");
   const [makingMine, setMakingMine] = useState(false);
@@ -58,6 +67,14 @@ export function AskThyme() {
   const threadRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLFormElement>(null);
   const generation = useRef(0);  // bumped by "New search", so an answer still on its way doesn't land in the fresh thread
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(turns));
+    } catch {
+      // localStorage might be full or disabled
+    }
+  }, [turns]);
 
   useEffect(() => {
     apiFetch("/api/pantry")
@@ -268,6 +285,10 @@ export function AskThyme() {
         <label className="explore-chip">
           <input value={cuisine} onChange={(e) => setCuisine(e.target.value)} placeholder="Any cuisine" disabled={busy} aria-label="Cuisine" />
         </label>
+        <label className={`explore-chip${web ? " is-on" : ""}`}>
+          <input type="checkbox" checked={web} onChange={(e) => setWeb(e.target.checked)} disabled={busy} />
+          Search the web
+        </label>
         <button type="button" className={`explore-chip explore-chip-button${moreFilters ? " is-on" : ""}`} onClick={() => setMoreFilters((v) => !v)} aria-expanded={moreFilters}>
           More filters {moreFilters ? "−" : "+"}
         </button>
@@ -280,7 +301,6 @@ export function AskThyme() {
             <input type="checkbox" checked={requirePantryMatch} onChange={(e) => setRequirePantryMatch(e.target.checked)} disabled={busy || noPantry} />
             Only recipes using at least one pantry ingredient
           </label>
-          <label className="check-row"><input type="checkbox" checked={web} onChange={(e) => setWeb(e.target.checked)} disabled={busy} /> Search the web too</label>
           <label>Must include<IngredientTypeahead options={ingredientOptions} selected={includeIngredients} onChange={setIncludeIngredients} placeholder="Find an ingredient…" disabled={busy} strictSelection valueMode="id" /></label>
           <label>Exclude<IngredientTypeahead options={ingredientOptions} selected={excludeIngredients} onChange={setExcludeIngredients} placeholder="Find an ingredient…" disabled={busy} strictSelection valueMode="id" /></label>
           <p className="explore-hint">Salt, pepper, water, oil, butter, sugar, flour and optional ingredients never count as missing.</p>
