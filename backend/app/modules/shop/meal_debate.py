@@ -206,6 +206,8 @@ def _candidate_line(c: MealCandidate) -> str:
                      + "/".join(c.meal_types))
     if c.picked_for == "request":
         parts.append("matches the person's request")
+    if meal_plan.keeps_badly(c.title):
+        parts.append("doesn't keep as leftovers")
     if c.sale_savings:
         parts.append(f"sale saves ${c.sale_savings:.2f}")
     if c.sale_items:
@@ -313,6 +315,12 @@ def _check(meals: list[_Meal], facts: _Facts) -> tuple[list[PlannedMeal], list[s
                 problems.append(
                     f"{where}: leftovers keep {LEFTOVER_DAYS} days at most; cook "
                     "something else or cook it again later."
+                )
+                continue
+            if (why := meal_plan.keeps_badly(candidate.title)) is not None:
+                problems.append(
+                    f"{where}: {candidate.title} can't be leftovers ({why}); cook "
+                    "something else here, or plan leftovers of a dish that keeps."
                 )
                 continue
         else:
@@ -740,7 +748,8 @@ def _rules() -> str:
         "asks for them (lunch from last night's dinner), they mean fewer "
         "recipes to cook and buy for, or a day is too busy to cook. Only with "
         "dishes that reheat or pack well (soups, chili, casseroles, pasta "
-        "bakes, grain bowls), not salads or fried food. Don't serve the same "
+        "bakes, grain bowls), not leafy salads, fresh rolls or fried and crispy "
+        "food: code refuses those (marked \"doesn't keep as leftovers\"). Don't serve the same "
         "dish so often the week feels repetitive. Code makes the cooked recipe "
         "big enough."
     )

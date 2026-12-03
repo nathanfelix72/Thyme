@@ -950,6 +950,30 @@ def best_swaps(
 PREFER_BONUS = 100.0
 
 
+# Dishes that don't keep as leftovers, by their title: leafy salads wilt,
+# fresh rolls dry out, fried and crispy food goes soggy. Salads of pasta,
+# grains, beans and the like keep fine, as do fried rice and stir-fries.
+_LEAFY_SALAD = re.compile(r"\bsalads?\b", re.I)
+_SALAD_KEEPS = re.compile(
+    r"\b(pasta|orzo|tortellini|macaroni|potato|chickpeas?|lentils?|beans?|rice|grains?|"
+    r"quinoa|couscous|farro|kale|coleslaw|slaw)\b", re.I)
+_FRESH_ROLLS = re.compile(r"\b(spring|summer) rolls?\b|\blettuce wraps?\b", re.I)
+_SOGGY = re.compile(
+    r"\b(fries|chips|crispy|crisp|nachos|tostadas?|tempura|nuggets?|fried)\b", re.I)
+_SOGGY_FINE = re.compile(r"\bfried rice\b|\bstir[- ]?fr(y|ied)\b", re.I)
+
+
+def keeps_badly(title: str) -> str | None:
+    """Why a dish doesn't keep as leftovers, or None if it does."""
+    if _FRESH_ROLLS.search(title):
+        return "fresh rolls and lettuce wraps don't keep"
+    if _LEAFY_SALAD.search(title) and not _SALAD_KEEPS.search(title):
+        return "a leafy salad wilts"
+    if _SOGGY.search(_SOGGY_FINE.sub("", title)):
+        return "fried or crispy food goes soggy"
+    return None
+
+
 # A recipe that doesn't say how long it takes is only planned on an evening
 # with at least this much free time (an "Open" evening on the Plan page).
 UNKNOWN_TIME_MINUTES = 60
@@ -988,7 +1012,8 @@ def optimize(
 
     - `fixed`: (day, meal) -> recipe id, kept as is.
     - `links`: (day, meal) -> the earlier (day, meal) it's leftovers of;
-      that meal isn't cooked, and the cooked one is made big enough.
+      that meal isn't cooked, and the cooked one is made big enough. The
+      cooked one is a dish that keeps (see keeps_badly).
     - `avoid`: recipe ids never cooked; `prefer`: recipe ids worth
       PREFER_BONUS more; `choose_from`: (day, meal) -> the only recipe ids
       allowed there.
@@ -1003,6 +1028,7 @@ def optimize(
     minutes = minutes or {}
     by_id = {c.recipe_id: c for found in short.candidates.values() for c in found}
     cook_slots = [s for s in slots if s not in links]
+    sources = set(links.values())
     order = {s: n for n, s in enumerate(slots)}
 
     def options(day: int, kind: str) -> list[MealCandidate]:
@@ -1017,7 +1043,9 @@ def optimize(
             found += [c for c in by_id.values() if c.recipe_id in prefer
                       and c.recipe_id not in seen]
         limit = minutes.get((day, kind))
-        return [c for c in found if c.recipe_id not in avoid and fits_time(c, limit)]
+        feeds = (day, kind) in sources  # its leftovers are eaten later
+        return [c for c in found if c.recipe_id not in avoid and fits_time(c, limit)
+                and not (feeds and keeps_badly(c.title))]
 
     def full(plan: list[PlannedMeal]) -> list[PlannedMeal]:
         """The cooked meals and the leftover meals they feed."""

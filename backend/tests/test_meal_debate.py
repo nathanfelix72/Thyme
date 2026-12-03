@@ -875,3 +875,58 @@ def test_optimize_keeps_untimed_recipes_off_short_evenings():
     plan = optimize([(1, "dinner"), (2, "dinner")], short, ["quick"],
                     minutes={(1, "dinner"): 45, (2, "dinner"): 90})
     assert {p.day: p.recipe_id for p in plan} == {1: "quick", 2: "untimed"}
+
+
+# --- leftovers that keep ---
+
+
+def test_which_dishes_keep_as_leftovers():
+    from app.modules.shop.meal_plan import keeps_badly
+
+    for title in ["5 Ingredient Balsamic Steak Salad", "Fresh Spring Rolls {& Lettuce Wraps}",
+                  "Spicy Turkey Lettuce Wraps", "Beef Birria Fries", "Crispy Oven Baked Chicken Wings",
+                  "Easy, Cheesy, Ground Beef Nachos", "5 Ingredient Easy Shrimp Tostadas"]:
+        assert keeps_badly(title), title
+    for title in ["Taco Soup", "Tortellini Caprese Pasta Salad", "Kale and Wild Rice Salad",
+                  "Chickpea, Feta and Cucumber Salad", "Bang Bang Chicken Fried Rice",
+                  "Sweet and Sour Chicken Stir-Fry", "Falafel Wraps"]:
+        assert keeps_badly(title) is None, title
+
+
+def test_code_refuses_leftovers_of_a_dish_that_doesnt_keep():
+    from app.modules.shop.meal_debate import _check
+
+    facts = _facts(meals={"dinner": 3})
+    facts.ids["r1"] = facts.ids["r1"].model_copy(update={"title": "Balsamic Steak Salad"})
+    _, problems = _check([_meal(1, "dinner", "r1"), _meal(2, "dinner", "r1", left=1),
+                          _meal(3, "dinner", "r3")], facts)
+    assert problems == ["Day 2 dinner: Balsamic Steak Salad can't be leftovers (a leafy "
+                        "salad wilts); cook something else here, or plan leftovers of a "
+                        "dish that keeps.", "Not filled: Day 2 dinner."]
+    # Cooked fresh, it's fine.
+    _, problems = _check([_meal(1, "dinner", "r1"), _meal(2, "dinner", "r2"),
+                          _meal(3, "dinner", "r3")], facts)
+    assert problems == []
+    # The planner sees it in the recipe's facts.
+    from app.modules.shop.meal_debate import _candidate_line
+
+    assert "doesn't keep as leftovers" in _candidate_line(facts.ids["r1"])
+    assert "doesn't keep" not in _candidate_line(facts.ids["r3"])
+
+
+def test_optimize_cooks_a_dish_that_keeps_for_leftovers():
+    from app.modules.shop.meal_plan import optimize
+    from app.modules.shop.schemas import MealCandidate, MealShortlist
+
+    def c(rid, title, pantry=()):
+        return MealCandidate(recipe_id=rid, title=title, meal_types=["dinner"],
+                             meal_types_guessed=False, total_time_minutes=20,
+                             pantry=list(pantry))
+
+    # The salad scores best (it uses the pantry), but Tuesday eats Monday's leftovers.
+    short = MealShortlist(slots={"dinner": 2}, candidates={"dinner": [
+        c("salad", "Steak Salad", pantry=["steak"]), c("chili", "Turkey Chili")]})
+    plan = optimize([(1, "dinner"), (2, "dinner")], short, ["pantry"],
+                    links={(2, "dinner"): (1, "dinner")})
+    assert [(p.day, p.recipe_id, p.leftovers_from_day) for p in plan] == [
+        (1, "chili", None), (2, "chili", 1)]
