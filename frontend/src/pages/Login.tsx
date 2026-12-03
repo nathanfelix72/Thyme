@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   autoSignIn,
   confirmSignIn,
@@ -17,7 +17,15 @@ type Mode = "signin" | "signup" | "confirm" | "newpassword";
 export function Login() {
   const { refresh, signedIn } = useAuth();
   const navigate = useNavigate();
-  const [mode, setMode] = useState<Mode>("signin");
+  // The landing page's "Sign up" arrives with ?mode=signup.
+  const { search } = useLocation();
+  const asked: Mode = new URLSearchParams(search).get("mode") === "signup" ? "signup" : "signin";
+  const [mode, setMode] = useState<Mode>(asked);
+  const [seen, setSeen] = useState(search);
+  if (seen !== search) {
+    setSeen(search);
+    setMode(asked);
+  }
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");

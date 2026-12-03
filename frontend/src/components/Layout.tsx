@@ -3,7 +3,7 @@ import { NavIcon } from "./NavIcon";
 import { Toaster } from "../modules/rag/Toaster";
 import type { NavIconName } from "./NavIcon";
 import { useEffect, useState } from "react";
-import { NavLink, Outlet } from "react-router-dom";
+import { Link, NavLink, Outlet } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { apiFetch, PROFILE_UPDATED_EVENT } from "../lib/api";
 import { watchSystemTheme } from "../lib/theme";
@@ -106,13 +106,15 @@ export function Layout() {
             <ThymeMark />
             <span className="brand-name">Thyme</span>
           </NavLink>
-          <NavLink className="public-header-link" to="/login">
-            Sign up / Log in <span aria-hidden="true">→</span>
-          </NavLink>
+          <nav className="public-header__actions" aria-label="Account">
+            <Link className="public-header__login" to="/login">Log in</Link>
+            <Link className="public-btn" to="/login?mode=signup">Sign up</Link>
+          </nav>
         </header>
         <main className="public-content">
           <Outlet />
         </main>
+        <footer className="public-footer">Thyme · Plan · cook · enjoy</footer>
       </div>
     );
   }

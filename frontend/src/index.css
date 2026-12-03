@@ -378,6 +378,8 @@ a:hover {
 
 .public-shell {
   position: relative;
+  display: flex;
+  flex-direction: column;
   min-height: 100vh;
   overflow: hidden;
 }
@@ -390,9 +392,12 @@ a:hover {
 
 .public-header {
   display: flex;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+  width: 100%;
   align-items: center;
   justify-content: space-between;
-  max-width: 1240px;
+  max-width: 1100px;
   margin: 0 auto;
   padding: 1.35rem 2rem;
 }
@@ -401,27 +406,24 @@ a:hover {
   font-size: 1.55rem;
 }
 
-.public-header-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.65rem 1rem;
-  border: 1px solid rgba(42, 74, 48, 0.22);
-  border-radius: var(--radius-pill);
-  color: var(--leaf-deep);
-  font-size: 0.9rem;
-  font-weight: 700;
-  transition: background 0.18s ease, transform 0.18s ease;
-}
+.public-header__actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .4rem 1rem; margin-left: auto; }
+.public-header__login { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 .4rem; color: var(--leaf-deep); font-weight: 700; }
+.public-header__login:hover { text-decoration: underline; text-underline-offset: 3px; }
 
-.public-header-link:hover {
-  transform: translateY(-1px);
-  background: rgba(255, 255, 255, 0.55);
-}
+/* The signed-out pages' buttons: primary, ghost and citrus. At least 44px tall. */
+.public-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 2.9rem; padding: .5rem 1.4rem; border: 1px solid var(--leaf-deep); border-radius: var(--radius-pill); background: var(--leaf-deep); color: var(--btn-fg); font-weight: 700; text-align: center; }
+.public-btn:hover { color: var(--btn-fg); filter: brightness(1.1); }
+.public-btn--ghost { background: transparent; color: var(--leaf-deep); }
+.public-btn--ghost:hover { background: var(--panel-soft); color: var(--leaf-deep); filter: none; }
+.public-btn--citrus { border-color: var(--citrus); background: var(--citrus); color: var(--on-citrus); }
+.public-btn--citrus:hover { color: var(--on-citrus); }
+.public-btn:focus-visible, .public-header__login:focus-visible { outline: 2px solid var(--leaf); outline-offset: 3px; }
+
+.public-footer { position: relative; z-index: 1; width: calc(100% - 4rem); max-width: calc(1100px - 4rem); margin: auto auto 0; padding: 1.2rem 0 1.6rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .85rem; text-align: center; }
 
 .public-content {
   width: 100%;
-  max-width: 1240px;
+  max-width: 1100px;
   margin: 0 auto;
   padding: 0 2rem 4rem;
 }
@@ -3095,11 +3097,6 @@ h1 {
 }
 
 @media (max-width: 720px) {
-  .public-header-link {
-    padding: 0.58rem 0.78rem;
-    font-size: 0.8rem;
-  }
-
   .public-header .brand-name {
     font-size: 1.3rem;
   }
