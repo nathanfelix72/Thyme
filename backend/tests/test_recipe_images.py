@@ -60,7 +60,7 @@ def photo_dir(tmp_data: Path) -> Path:
 
 def stored_files(tmp_data: Path) -> list[str]:
     root = photo_dir(tmp_data)
-    return sorted(str(p.relative_to(root)) for p in root.rglob("*.jpg")) if root.exists() else []
+    return sorted(p.relative_to(root).as_posix() for p in root.rglob("*.jpg")) if root.exists() else []
 
 
 # ---- processing: sizes, metadata, rotation --------------------------------
