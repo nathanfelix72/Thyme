@@ -89,7 +89,7 @@ export function ThymeLibraryTab({
     <div className="thyme-library">
       <p className="lede">
         {recipes.length} recipes shared with everyone. Rate one 4+ and it appears in{" "}
-        <strong>My library</strong>; use <strong>Make it my own</strong> to edit a copy.
+        <strong>My library</strong>; use <strong>Add to library</strong> to edit a copy.
       </p>
       <div className="recipe-box">
         <div className="recipe-box-lid">

@@ -775,16 +775,6 @@ export function RecipeDrawer({
 
           {!editing ? (
             <div className="recipe-drawer-actions">
-              {readOnly && onMakeMine ? (
-                <button
-                  type="button"
-                  className="drawer-action-btn"
-                  disabled={makingMine}
-                  onClick={() => onMakeMine(active)}
-                >
-                  {makingMine ? "Copying…" : "Make it my own"}
-                </button>
-              ) : null}
               {lines.length > 0 ? (
                 <button
                   type="button"
