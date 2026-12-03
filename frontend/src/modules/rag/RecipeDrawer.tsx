@@ -2,7 +2,9 @@ import { MadeItModal } from "./MadeItModal";
 import { createPortal } from "react-dom";
 import { ShoppingModal } from "./ShoppingModal";
 import { AddToPantryModal } from "./AddToPantryModal";
+import { ConfirmModal } from "./ConfirmModal";
 import { AllergenTags } from "./AllergenTags";
+import { AllergenIconRow } from "./AllergenIcons";
 import { RecipeMarksPanel } from "./RecipeMarks";
 import { BookmarkButton } from "./BookmarkButton";
 import { useRecipeMarks } from "./useRecipeMarks";
@@ -156,6 +158,8 @@ type Props = {
   recipe: Recipe | null;
   onClose: () => void;
   onDelete?: (recipeId: string, title: string) => void;
+  /** Called after the library pill removes this recipe (self-contained; doesn't close the drawer). */
+  onRemoved?: (recipeId: string) => void;
   onSave?: (recipe: Recipe) => void;
   onUpdated?: (recipe: Recipe) => void;
   /** Persist edits via PUT + reindex (library recipes). */
@@ -288,6 +292,7 @@ export function RecipeDrawer({
   recipe,
   onClose,
   onDelete,
+  onRemoved,
   onSave,
   onUpdated,
   persistEdits,
@@ -305,6 +310,11 @@ export function RecipeDrawer({
 }: Props) {
   const canPersist = persistEdits ?? Boolean(onDelete);
   const ingredientOptions = useIngredientOptions();
+  const allergensById = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const option of ingredientOptions) map.set(option.id, option.allergens);
+    return map;
+  }, [ingredientOptions]);
   const [checked, setChecked] = useState<Record<string, boolean>>({});
   const [ingredientChoice, setIngredientChoice] = useState<Record<number, number>>({});
   const [measurementChoice, setMeasurementChoice] = useState<Record<number, boolean>>({});
@@ -324,7 +334,15 @@ export function RecipeDrawer({
   const [pantryItems, setPantryItems] = useState<{ id: string; name: string; kind?: string | null }[]>([]);
   const [addingToPantry, setAddingToPantry] = useState<Record<number, boolean>>({});
   const [pantryModalIdx, setPantryModalIdx] = useState<number | null>(null);
+  const [removingFromPantry, setRemovingFromPantry] = useState<Record<number, boolean>>({});
+  const [removePantryIdx, setRemovePantryIdx] = useState<number | null>(null);
   const marks = useRecipeMarks();
+  // The library pill removes the recipe itself (so it works the same everywhere) without
+  // closing the drawer — track the removal locally rather than waiting on the caller's props.
+  const [removeConfirmOpen, setRemoveConfirmOpen] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+  const [removedLocally, setRemovedLocally] = useState(false);
 
   useEffect(() => {
     setChecked({});
@@ -340,6 +358,12 @@ export function RecipeDrawer({
     setOrdering(false);
     setMadeItModalOpen(false);
     setShoppingModalIdx(null);
+    setPantryModalIdx(null);
+    setRemovePantryIdx(null);
+    setRemoveConfirmOpen(false);
+    setRemoving(false);
+    setRemoveError(null);
+    setRemovedLocally(false);
   }, [recipe?.recipe_id, recipe?.servings, recipe?.updated_at]);
 
   useEffect(() => {
@@ -394,6 +418,9 @@ export function RecipeDrawer({
   if (!recipe || !draft) return null;
   const active = recipe;
   const editDraft = draft;
+  // readOnly means "a Thyme-library recipe I haven't made my own" across every caller —
+  // so its inverse reliably means the recipe already lives in my personal library.
+  const inLibrary = !readOnly && !removedLocally;
 
   async function onCopy() {
     try {
@@ -435,6 +462,11 @@ export function RecipeDrawer({
     return pantryItems.some((item) => item.name.toLowerCase() === ingredientName.toLowerCase());
   }
 
+  function pantryItemFor(ingredientName?: string) {
+    if (!ingredientName) return undefined;
+    return pantryItems.find((item) => item.name.toLowerCase() === ingredientName.toLowerCase());
+  }
+
   function openAddToPantryModal(idx: number) {
     setPantryModalIdx(idx);
   }
@@ -454,6 +486,47 @@ export function RecipeDrawer({
       console.error(err);
     } finally {
       setAddingToPantry((prev) => ({ ...prev, [pantryModalIdx!]: false }));
+    }
+  }
+
+  async function confirmRemoveFromPantry() {
+    const idx = removePantryIdx;
+    if (idx === null) return;
+    const item = pantryItemFor(active.ingredients[idx]?.name);
+    if (!item) {
+      setRemovePantryIdx(null);
+      return;
+    }
+    setRemovingFromPantry((prev) => ({ ...prev, [idx]: true }));
+    try {
+      const response = await apiFetch(`/api/pantry/${encodeURIComponent(item.id)}`, { method: "DELETE" });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.detail || "Could not remove ingredient");
+      }
+      setPantryItems((prev) => prev.filter((p) => p.id !== item.id));
+      setRemovePantryIdx(null);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setRemovingFromPantry((prev) => ({ ...prev, [idx]: false }));
+    }
+  }
+
+  async function removeFromLibrary() {
+    setRemoving(true);
+    setRemoveError(null);
+    try {
+      const res = await apiFetch(`/api/recipes/${active.recipe_id}`, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(errorDetail(data, "Could not remove from library"));
+      setRemoveConfirmOpen(false);
+      setRemovedLocally(true);
+      onRemoved?.(active.recipe_id);
+    } catch (err) {
+      setRemoveError(err instanceof Error ? err.message : "Could not remove from library");
+    } finally {
+      setRemoving(false);
     }
   }
 
@@ -638,37 +711,53 @@ export function RecipeDrawer({
             <div className="recipe-drawer-title-row">
               <RecipeHero recipe={active} editable={false} onChanged={(next) => onUpdated?.(next)} />
               <h2 id="recipe-drawer-title">{active.title}</h2>
-              <div className="recipe-drawer-icon-actions">
-                {marksEnabled ? <BookmarkButton recipeId={active.recipe_id} owner={marksOwner} /> : null}
-                {readOnly ? null : (
+              <div className="recipe-drawer-icon-column">
+                <div className="recipe-drawer-icon-actions">
+                  {marksEnabled ? <BookmarkButton recipeId={active.recipe_id} owner={marksOwner} /> : null}
+                  {readOnly ? null : (
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      aria-label="Edit recipe"
+                      title="Edit"
+                      onClick={startEdit}
+                    >
+                      <EditIcon />
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="icon-btn"
-                    aria-label="Edit recipe"
-                    title="Edit"
-                    onClick={startEdit}
+                    aria-label={copied ? "Copied" : "Copy recipe"}
+                    title={copied ? "Copied" : "Copy"}
+                    onClick={onCopy}
                   >
-                    <EditIcon />
+                    {copied ? <CheckIcon /> : <CopyIcon />}
                   </button>
-                )}
-                <button
-                  type="button"
-                  className="icon-btn"
-                  aria-label={copied ? "Copied" : "Copy recipe"}
-                  title={copied ? "Copied" : "Copy"}
-                  onClick={onCopy}
-                >
-                  {copied ? <CheckIcon /> : <CopyIcon />}
-                </button>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  aria-label="Download recipe"
-                  title="Download"
-                  onClick={() => downloadRecipeText(active)}
-                >
-                  <DownloadIcon />
-                </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label="Download recipe"
+                    title="Download"
+                    onClick={() => downloadRecipeText(active)}
+                  >
+                    <DownloadIcon />
+                  </button>
+                </div>
+                {marksEnabled ? (
+                  <button
+                    type="button"
+                    className={`library-pill${inLibrary ? " is-on" : ""}`}
+                    aria-pressed={inLibrary}
+                    disabled={inLibrary ? removing : makingMine || !onMakeMine}
+                    onClick={() => {
+                      if (inLibrary) setRemoveConfirmOpen(true);
+                      else onMakeMine?.(active);
+                    }}
+                  >
+                    {inLibrary ? "Added to library" : "Add to library"}
+                  </button>
+                ) : null}
               </div>
             </div>
           )}
@@ -725,6 +814,7 @@ export function RecipeDrawer({
             </div>
           ) : null}
           {editError ? <p className="assist-error">{editError}</p> : null}
+          {removeError ? <p className="assist-error">{removeError}</p> : null}
         </header>
 
         <div className="recipe-drawer-body">
@@ -1153,6 +1243,10 @@ export function RecipeDrawer({
                       const measurementTarget = alternateMeasurementOnly
                         ? [ingredient?.quantity, ingredient?.unit].filter(Boolean).join(" ")
                         : [ingredient?.alternate_quantity, ingredient?.alternate_unit].filter(Boolean).join(" ");
+                      const displayedChoice = alternate || displayedIngredient || ingredient;
+                      const lineAllergens = displayedChoice?.ingredient_id
+                        ? allergensById.get(displayedChoice.ingredient_id)
+                        : undefined;
                       return (
                         <li key={key}>
                           <label className="cook-check">
@@ -1171,6 +1265,7 @@ export function RecipeDrawer({
                             >
                               {displayedLine}
                             </span>
+                            <AllergenIconRow allergens={lineAllergens} />
                             {isInPantry(ingredient?.name) && (
                               <span className="pantry-badge">In pantry</span>
                             )}
@@ -1204,18 +1299,32 @@ export function RecipeDrawer({
                               <span aria-hidden="true">↔</span>
                             </button>
                           ) : null}
-                          {ingredient?.name && !isInPantry(ingredient.name) ? (
-                            <button
-                              type="button"
-                              className="text-btn ingredient-add-pantry-btn"
-                              disabled={addingToPantry[idx]}
-                              onClick={() => openAddToPantryModal(idx)}
-                              title="Add to pantry"
-                            >
-                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                                <path d="M12 5v14m7-7H5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-                              </svg>
-                            </button>
+                          {ingredient?.name ? (
+                            isInPantry(ingredient.name) ? (
+                              <button
+                                type="button"
+                                className="text-btn ingredient-add-pantry-btn"
+                                disabled={removingFromPantry[idx]}
+                                onClick={() => setRemovePantryIdx(idx)}
+                                title="Remove from pantry"
+                              >
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                  <path d="M5 12h14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                                </svg>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="text-btn ingredient-add-pantry-btn"
+                                disabled={addingToPantry[idx]}
+                                onClick={() => openAddToPantryModal(idx)}
+                                title="Add to pantry"
+                              >
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                  <path d="M12 5v14m7-7H5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                                </svg>
+                              </button>
+                            )
                           ) : null}
                           {ingredient?.ingredient_id ? (
                             <button
@@ -1357,6 +1466,30 @@ export function RecipeDrawer({
             onConfirm={(quantity) => confirmAddToPantry(active.ingredients[pantryModalIdx]?.name || "", quantity)}
             onCancel={() => setPantryModalIdx(null)}
             busy={addingToPantry[pantryModalIdx] ?? false}
+          />
+        ) : null}
+        {removePantryIdx !== null && active ? (
+          <ConfirmModal
+            title="Remove from pantry"
+            message={`Remove "${active.ingredients[removePantryIdx]?.name || "this ingredient"}" from your pantry?`}
+            confirmLabel="Remove"
+            busyLabel="Removing…"
+            danger
+            busy={removingFromPantry[removePantryIdx] ?? false}
+            onConfirm={() => void confirmRemoveFromPantry()}
+            onCancel={() => setRemovePantryIdx(null)}
+          />
+        ) : null}
+        {removeConfirmOpen ? (
+          <ConfirmModal
+            title="Remove from library"
+            message={`Remove "${active.title}" from your library? This cannot be undone.`}
+            confirmLabel="Remove"
+            busyLabel="Removing…"
+            danger
+            busy={removing}
+            onConfirm={() => void removeFromLibrary()}
+            onCancel={() => setRemoveConfirmOpen(false)}
           />
         ) : null}
       </aside>
