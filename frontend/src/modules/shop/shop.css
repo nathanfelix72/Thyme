@@ -225,8 +225,45 @@
   background: var(--panel-soft);
 }
 
+/* The bundle's title row folds the group: an arrow beside the title,
+   pointing right when closed and down when open. */
 .ad-bundle__header {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 0.45rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+.ad-bundle__header::-webkit-details-marker {
+  display: none;
+}
+
+.ad-bundle__header::before {
+  content: "▸";
+  grid-row: 1;
+  align-self: center;
+  color: var(--muted);
+  transition: transform 0.15s ease;
+}
+
+.ad-bundle__header > * {
+  grid-column: 2;
+}
+
+.ad-bundle[open] > .ad-bundle__header {
   margin-bottom: 0.85rem;
+}
+
+.ad-bundle[open] > .ad-bundle__header::before {
+  transform: rotate(90deg);
+}
+
+.ad-bundle__count {
+  font-family: var(--font-body);
+  font-size: 0.875rem;
+  font-weight: normal;
+  color: var(--muted);
 }
 
 .ad-bundle__header h2 {
@@ -588,6 +625,12 @@
 /* Shop page tabs: the settings tabs, as buttons. */
 .shop-tabs {
   margin-bottom: 0.5rem;
+  /* Still scrolls sideways on a narrow screen, just without a bar. */
+  scrollbar-width: none;
+}
+
+.shop-tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .shop-tabs .settings-tab {
