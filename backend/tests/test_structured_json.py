@@ -52,7 +52,7 @@ def no_llm(monkeypatch, pipeline):  # noqa: F811
         return fail
 
     for target, attr in [
-        (normalize, "_invoke_structured"),
+        (normalize, "invoke_structured"),
         (normalize, "_invoke_json"),
         (normalize, "_user_model"),
         (service, "normalize_document"),

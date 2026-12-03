@@ -224,7 +224,7 @@ def _invoke_json(
     return payload
 
 
-def _invoke_structured(
+def invoke_structured(
     user_id: str,
     prompt: str,
     schema: type[BaseModel],
@@ -536,7 +536,7 @@ def _segment(
             on_progress(event)
 
     def invoke(prompt: str, schema: type[BaseModel]) -> BaseModel:
-        return _invoke_structured(
+        return invoke_structured(
             user_id, prompt, schema, task="segment", max_retries=_SEGMENT_MAX_RETRIES
         )
 
@@ -1079,7 +1079,7 @@ def normalize_document(
         if llm_ok:
 
             def invoke(prompt: str, schema: type[BaseModel]) -> BaseModel:
-                return _invoke_structured(
+                return invoke_structured(
                     user_id,
                     prompt,
                     schema,
@@ -1307,7 +1307,7 @@ def clean_web_snippet(
         f"Page text:\n{excerpt}"
     )
     try:
-        cleaned = _invoke_structured(
+        cleaned = invoke_structured(
             user_id, prompt, WebRecipeClean, task="web_clean"
         )
         assert isinstance(cleaned, WebRecipeClean)

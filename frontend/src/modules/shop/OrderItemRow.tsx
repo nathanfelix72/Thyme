@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { money, shopRequest } from "./orderApi";
 import type { ItemStatus, Need, OrderItem, Product } from "./orderApi";
+import "./shop.css";
 
 type Props = {
   runId: string;
@@ -128,6 +129,9 @@ function ProductFacts({ product }: { product: Product }) {
       )}
       <div>
         <strong>{product.name}</strong>
+        {product.on_sale ? (
+          <p className="order-sale">{product.on_sale}</p>
+        ) : null}
         <p className="order-facts">{facts.join(" · ")}</p>
         {product.excluded_because ? (
           <p className="order-warning">

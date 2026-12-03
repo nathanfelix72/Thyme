@@ -75,13 +75,13 @@ def recommend(
     neighbors: Neighbors | None = None,
     today: date | None = None,
 ) -> Recommendations:
-    from app.modules.rag.service import _merge_excludes, _passes_ingredient_filters
+    from app.modules.rag.service import merge_excludes, passes_ingredient_filters
 
     store = store or get_recipe_store()
     neighbors = neighbors or _shared_neighbors
     settings = get_store().get(user_id)
     allergies = set(settings.allergies or [])
-    excludes = _merge_excludes(settings.always_exclude_ingredients, [])
+    excludes = merge_excludes(settings.always_exclude_ingredients, [])
     ratings = ratings_for_user(user_id)
     community = get_recipe_mark_store().shared_rating_summary()
     copies = copied_shared_ids(user_id, store)
@@ -94,7 +94,7 @@ def recommend(
             and recipe.recipe_id not in copies
             and recipe.title.strip().casefold() not in own_titles
             and not (allergies & set(recipe.allergens))
-            and _passes_ingredient_filters(recipe, [], excludes)
+            and passes_ingredient_filters(recipe, [], excludes)
         )
 
     # ---- similar to what they liked

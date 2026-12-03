@@ -206,7 +206,7 @@ def test_provider_down_stops_after_one_request_and_warns(monkeypatch, felix_line
         calls["n"] += 1
         raise ConnectionError("offline")
 
-    monkeypatch.setattr(normalize, "_invoke_structured", down)
+    monkeypatch.setattr(normalize, "invoke_structured", down)
     events: list[dict] = []
     segs = normalize.segment_document(
         "u1", "", lines=felix_lines, on_progress=events.append
@@ -223,7 +223,7 @@ def test_segment_uses_llm_with_bounded_retries(monkeypatch):
         seen.update(kw)
         return reader(["Soup", "Bread"])(prompt, schema)
 
-    monkeypatch.setattr(normalize, "_invoke_structured", fake)
+    monkeypatch.setattr(normalize, "invoke_structured", fake)
     segs = normalize.segment_document("u1", "", lines=DOC)
     assert [s.raw_text for s in segs] == ["Soup\n1 onion\nSimmer.", "Bread\n1 loaf\nToast."]
     assert seen == {"task": "segment", "max_retries": 2}

@@ -166,6 +166,16 @@ function toDraft(recipe: Recipe): EditDraft {
   };
 }
 
+/** Tags that say which meals a recipe is for (Choose recipes reads them). */
+const MEAL_TAGS = ["breakfast", "lunch", "dinner", "side", "dessert", "snack"];
+
+function splitTags(raw: string): string[] {
+  return raw
+    .split(/[,;\n]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+}
+
 function parseOptionalInt(raw: string): number | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
@@ -346,10 +356,7 @@ export function RecipeDrawer({
       }))
       .filter((ing) => ing.name);
     const steps = editDraft.steps.map((s) => s.trim()).filter(Boolean);
-    const tags = editDraft.tags
-      .split(/[,;\n]+/)
-      .map((t) => t.trim())
-      .filter(Boolean);
+    const tags = splitTags(editDraft.tags);
     const payload = {
       title: editDraft.title.trim(),
       difficulty: editDraft.difficulty || null,
@@ -607,6 +614,31 @@ export function RecipeDrawer({
                     />
                   </label>
                 </div>
+                <fieldset className="recipe-edit-field recipe-edit-meals">
+                  <legend>Meal</legend>
+                  {MEAL_TAGS.map((meal) => {
+                    const tags = splitTags(draft.tags);
+                    const on = tags.some((t) => t.toLowerCase() === meal);
+                    return (
+                      <label key={meal}>
+                        <input
+                          type="checkbox"
+                          checked={on}
+                          onChange={() =>
+                            setDraft({
+                              ...draft,
+                              tags: (on
+                                ? tags.filter((t) => t.toLowerCase() !== meal)
+                                : [...tags, meal]
+                              ).join(", "),
+                            })
+                          }
+                        />{" "}
+                        {meal}
+                      </label>
+                    );
+                  })}
+                </fieldset>
                 <label className="recipe-edit-field">
                   Tags
                   <input

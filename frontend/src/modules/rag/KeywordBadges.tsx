@@ -5,7 +5,7 @@ export function KeywordBadges({
   keywords: string[] | undefined;
   limit?: number;
 }) {
-  const list = (keywords || []).filter(Boolean).slice(0, limit);
+  const list = [...new Set((keywords || []).filter(Boolean))].slice(0, limit);  // a keyword listed twice must not be a duplicate React key
   if (!list.length) return null;
   return (
     <span className="keyword-row">

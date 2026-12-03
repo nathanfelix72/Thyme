@@ -110,7 +110,7 @@ def test_extraction_never_uses_a_model(monkeypatch):
     def boom(*a, **k):
         raise AssertionError("the AI must not be used")
 
-    monkeypatch.setattr(normalize, "_invoke_structured", boom)
+    monkeypatch.setattr(normalize, "invoke_structured", boom)
     monkeypatch.setattr(normalize, "_user_model", boom)
     assert steps_of("Mix.\nBake.") == ["Mix.", "Bake."]
 

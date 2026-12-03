@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from app.modules.rag.service import (
-    _passes_ingredient_filters,
+    passes_ingredient_filters,
     _passes_tags,
     _passes_time,
     _build_semantic_query,
@@ -28,15 +28,15 @@ def _recipe(**kwargs) -> Recipe:
 
 def test_include_and_exclude_ingredients():
     recipe = _recipe()
-    assert _passes_ingredient_filters(recipe, ["chicken"], [])
-    assert not _passes_ingredient_filters(recipe, ["shrimp"], [])
-    assert not _passes_ingredient_filters(recipe, [], ["rice"])
-    assert _passes_ingredient_filters(recipe, ["chicken"], ["peanut"])
+    assert passes_ingredient_filters(recipe, ["chicken"], [])
+    assert not passes_ingredient_filters(recipe, ["shrimp"], [])
+    assert not passes_ingredient_filters(recipe, [], ["rice"])
+    assert passes_ingredient_filters(recipe, ["chicken"], ["peanut"])
 
 
 def test_fuzzy_misspelling_include():
     recipe = _recipe()
-    assert _passes_ingredient_filters(recipe, ["chiken"], [])
+    assert passes_ingredient_filters(recipe, ["chiken"], [])
 
 
 def test_match_against_raw_text_without_keywords():
@@ -44,8 +44,8 @@ def test_match_against_raw_text_without_keywords():
         ingredient_keywords=[],
         raw_text="A stew with lentils, carrots, and thyme.",
     )
-    assert _passes_ingredient_filters(recipe, ["lentils"], [])
-    assert not _passes_ingredient_filters(recipe, [], ["lentils"])
+    assert passes_ingredient_filters(recipe, ["lentils"], [])
+    assert not passes_ingredient_filters(recipe, [], ["lentils"])
 
 
 def test_time_filter_allows_unknown():

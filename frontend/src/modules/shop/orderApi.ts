@@ -12,6 +12,8 @@ export type Product = {
   unit_price: string | null;
   store_brand: boolean;
   excluded_because: string | null;
+  /** "On sale: Kroger Cheese $2.99 with card" when it's on this week's ad. */
+  on_sale?: string | null;
 };
 
 export type ItemStatus =
@@ -72,6 +74,8 @@ export type Run = {
   searching: boolean;
   approved_total: number;
   items: OrderItem[];
+  /** False: this week's sales hadn't been checked when the order started. */
+  sales_checked: boolean;
 };
 
 export type AddResult = {

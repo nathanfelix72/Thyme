@@ -80,6 +80,21 @@ KROGER_CLIENT_ID = os.getenv("KROGER_CLIENT_ID", "").strip()
 KROGER_CLIENT_SECRET = os.getenv("KROGER_CLIENT_SECRET", "").strip()
 # Claude model for the shopping agent only; empty = the app's usual Claude model.
 SHOP_AGENT_CLAUDE_MODEL = os.getenv("SHOP_AGENT_CLAUDE_MODEL", "").strip()
+# Claude model for matching the weekly ad to recipe ingredients only (a
+# simple, repeated task, so a small model). Effort empty = the model's own
+# default; "low" was tried and missed many matches.
+SALE_MATCH_CLAUDE_MODEL = (
+    os.getenv("SALE_MATCH_CLAUDE_MODEL", "").strip() or "claude-haiku-5-5"
+)
+SALE_MATCH_CLAUDE_EFFORT = os.getenv("SALE_MATCH_CLAUDE_EFFORT", "").strip()
+# Choose recipes: a stronger model plans and revises, small ones check the
+# plan against each priority. Effort empty = the model's own default.
+MEAL_PLANNER_CLAUDE_MODEL = (
+    os.getenv("MEAL_PLANNER_CLAUDE_MODEL", "").strip() or "claude-sonnet-5-5"
+)
+MEAL_PLANNER_CLAUDE_EFFORT = (
+    os.getenv("MEAL_PLANNER_CLAUDE_EFFORT", "").strip() or "medium"
+)
 KROGER_REDIRECT_URI = (
     os.getenv("KROGER_REDIRECT_URI", "").strip() or f"{FRONTEND_ORIGIN}/profile"
 )

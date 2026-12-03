@@ -102,7 +102,7 @@ def _pipeline(monkeypatch, answer):
             return RecipeSpanBatch(recipes=[RecipeSpan(title="Tomato Soup", title_line=1)])
         return RecipeFieldsBatch(recipes=[RecipeFields(recipe=1, ingredients=INGS, dish_type=answer)])
 
-    monkeypatch.setattr(normalize, "_invoke_structured", fake)
+    monkeypatch.setattr(normalize, "invoke_structured", fake)
     return seen
 
 
@@ -123,7 +123,7 @@ def test_when_the_model_is_down_the_recipe_has_no_dish_type_and_imports_anyway(m
     def down(*a, **k):
         raise ConnectionError("offline")
 
-    monkeypatch.setattr(normalize, "_invoke_structured", down)
+    monkeypatch.setattr(normalize, "invoke_structured", down)
     [(seg, meta)] = normalize.normalize_document("u1", SOUP)
     assert meta.dish_type is None  # the picker falls back to tags / title keywords
 

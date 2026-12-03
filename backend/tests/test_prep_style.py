@@ -190,7 +190,7 @@ def test_the_import_pipeline_stores_ai_plus_rules(monkeypatch):
             return RecipeSpanBatch(recipes=[RecipeSpan(title="Chili", title_line=1)])
         return RecipeFieldsBatch(recipes=[RecipeFields(recipe=1, ingredients=INGS, prep_styles=["freezer", "nonsense"], hands_on_minutes=25)])
 
-    monkeypatch.setattr(normalize, "_invoke_structured", fake)
+    monkeypatch.setattr(normalize, "invoke_structured", fake)
     [(seg, meta)] = normalize.normalize_document("u1", SEG.raw_text)
     assert meta.prep_styles == [FREEZER] and meta.hands_on_minutes == 25
     recipe = _from_segment("u1", seg, meta, source="upload")
@@ -201,7 +201,7 @@ def test_the_import_pipeline_stores_ai_plus_rules(monkeypatch):
 def test_with_the_model_down_the_rules_still_fill_the_fields(monkeypatch):
     from app.modules.recipes.service import _from_segment
 
-    monkeypatch.setattr(normalize, "_invoke_structured", lambda *a, **k: (_ for _ in ()).throw(ConnectionError("offline")))
+    monkeypatch.setattr(normalize, "invoke_structured", lambda *a, **k: (_ for _ in ()).throw(ConnectionError("offline")))
     [(seg, meta)] = normalize.normalize_document("u1", SEG.raw_text)
     recipe = _from_segment("u1", seg, meta, source="upload")
     assert SLOW_COOKER in recipe.prep_styles and recipe.hands_on_minutes

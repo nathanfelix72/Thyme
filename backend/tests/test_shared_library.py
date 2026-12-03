@@ -316,8 +316,9 @@ def test_catalog_tags_come_from_meal_type_and_category_and_images_from_the_csv(s
     )
     shared_library.reseed_shared_catalog(shared)
     by_id = {r.recipe_id: r for r in shared.list_for_user(SHARED_USER_ID)}
-    assert by_id["thyme-R1"].tags == ["appetizer", "main course", "salad", "italian classics"]  # lowercased, de-duplicated
-    assert by_id["thyme-R2"].tags == [] and by_id["thyme-R3"].tags == ["bread"]
+    # The catalog's own words, lowercased and de-duplicated, then the meal tags Choose recipes reads (snack, dinner, lunch, side)
+    assert by_id["thyme-R1"].tags == ["appetizer", "main course", "salad", "italian classics", "snack", "dinner", "lunch", "side"]
+    assert by_id["thyme-R2"].tags == [] and by_id["thyme-R3"].tags == ["bread", "side"]
     assert by_id["thyme-R1"].image_url == "https://img.example.com/pasta.jpg"  # http upgraded
     assert by_id["thyme-R2"].image_url is None  # junk link dropped
     assert by_id["thyme-R3"].image == by_id["thyme-R3"].thumb == "https://img.example.com/toast.jpg"
@@ -366,7 +367,7 @@ def test_a_library_written_before_versioning_existed_is_reseeded(shared):
     _pretend_stored_by_older_catalog(shared, version=None)  # recipes stored before the field existed
     _write_catalog(seed_import.CSV_PATH, [_row(ROWS[0], "Soup"), _row(ROWS[1]), _row(ROWS[2])])
     assert shared_library.ensure_shared_catalog(shared) == 3
-    assert shared.get(SHARED_USER_ID, "thyme-R1").tags == ["soup"]
+    assert shared.get(SHARED_USER_ID, "thyme-R1").tags == ["soup", "lunch", "dinner"]  # "soup" plus its meal tags
 
 
 def test_a_newer_stored_version_is_never_downgraded(shared, monkeypatch):

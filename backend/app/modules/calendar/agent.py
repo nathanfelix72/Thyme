@@ -1228,7 +1228,7 @@ def named_recipe_plan(user_id, message, timezone_name, history):
     if dates is None or dates[1] != 1:
         return None
     from app.modules.recipes.store import get_recipe_store
-    from app.modules.rag.service import _merge_excludes, _passes_ingredient_filters
+    from app.modules.rag.service import merge_excludes, passes_ingredient_filters
     from app.modules.calendar.meal_planner import match_recipe_to_day
 
     recipes = get_recipe_store().list_for_user(user_id)
@@ -1255,9 +1255,9 @@ def named_recipe_plan(user_id, message, timezone_name, history):
     if history:
         return edit_result(f'{recipe.title} is in your library. {request.start_date.isoformat()} has no scheduled Thyme meal. Start a new chat to plan this specific date without discarding any previous draft or conversational preferences.')
     settings = get_store().get(user_id)
-    excludes = _merge_excludes(settings.always_exclude_ingredients, [])
+    excludes = merge_excludes(settings.always_exclude_ingredients, [])
     hit_allergens = set(settings.allergies or []) & set(recipe.allergens)
-    if hit_allergens or not _passes_ingredient_filters(recipe, [], excludes):
+    if hit_allergens or not passes_ingredient_filters(recipe, [], excludes):
         return edit_result('That saved recipe conflicts with your saved ingredient exclusions. Please choose another recipe.')
     if not isinstance(duration, int) or not 1 <= duration <= 1440:
         return edit_result(f'{recipe.title} is in your library, but has no valid saved cooking duration. Please add its total time in Library, then request it again. I will not guess the duration.')

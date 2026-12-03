@@ -313,6 +313,14 @@ export function OrderDialog({ recipe, ingredients, servings, onClose }: Props) {
               Your Kroger cart uses the store set in your Kroger account, so
               make sure they match.
             </p>
+            {run.sales_checked === false ? (
+              <p className="order-warning" role="status">
+                This week’s sales haven’t been checked yet, so the shopper
+                won’t look for deals.{" "}
+                <Link to="/shop?tab=recipes">Open Recipes on sale</Link> to
+                check them.
+              </p>
+            ) : null}
             <ul className="order-items">
               {run.items.map((item) => (
                 <OrderItemRow

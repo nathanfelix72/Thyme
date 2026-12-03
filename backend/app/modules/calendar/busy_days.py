@@ -208,7 +208,7 @@ class Context:
     def pool(self) -> list[Candidate]:
         if self._pool is not None:
             return self._pool
-        from app.modules.rag.service import _merge_excludes, _passes_ingredient_filters
+        from app.modules.rag.service import merge_excludes, passes_ingredient_filters
         from app.modules.recipes.marks import ratings_for_user, recipe_ref
         from app.modules.recipes.shared_library import SHARED_USER_ID, copied_shared_ids
         from app.modules.recipes.store import get_recipe_store
@@ -217,7 +217,7 @@ class Context:
         store = get_recipe_store()
         settings = get_store().get(self.user_id)
         allergies = set(settings.allergies or [])
-        excludes = _merge_excludes(settings.always_exclude_ingredients, list(self.plan_prefs.get("exclude_ingredients") or []))
+        excludes = merge_excludes(settings.always_exclude_ingredients, list(self.plan_prefs.get("exclude_ingredients") or []))
         include = list(self.plan_prefs.get("include_ingredients") or [])
         ratings = ratings_for_user(self.user_id)
         copies = copied_shared_ids(self.user_id, store)
@@ -232,7 +232,7 @@ class Context:
                 rating = ratings.get(recipe_ref(owner, recipe.recipe_id))
                 if rating == 0:  # "not for me"
                     continue
-                if allergies & set(recipe.allergens) or not _passes_ingredient_filters(recipe, include, excludes):
+                if allergies & set(recipe.allergens) or not passes_ingredient_filters(recipe, include, excludes):
                     continue
                 if (recipe.dish_type_user or recipe.dish_type) in NON_DINNER_DISH_TYPES:
                     continue
