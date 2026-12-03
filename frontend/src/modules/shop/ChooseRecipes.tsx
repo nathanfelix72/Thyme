@@ -148,16 +148,14 @@ export function ChooseRecipes() {
   // "Anything else this week?", sent to the planner with the plan.
   const [request, setRequest] = useState("");
   const [recipes, setRecipes] = useState<RecipeName[]>([]);
+  // The recipes the planner started from (it can search for more).
   const [result, setResult] = useState<Shortlist | null>(null);
-  // The form that produced `result`, to notice when it has changed since.
-  const [resultForm, setResultForm] = useState<string | null>(null);
-  // The calendar's first day when the shortlist was made, for the plan.
+  // The calendar's first day when the plan was made.
   const [planStart, setPlanStart] = useState(start);
   const [error, setError] = useState<string | null>(null);
+  // From the click until planning has started: blocks a second click.
   const [busy, setBusy] = useState(false);
   const [debate, setDebate] = useState<Debate | null>(null);
-  // From the click until the server answers: blocks a second click.
-  const [starting, setStarting] = useState(false);
 
   useEffect(() => {
     if (!ready || !signedIn) return;
@@ -216,8 +214,6 @@ export function ChooseRecipes() {
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     fixed: making.filter((f) => f.recipe_id),
   };
-  const formKey = JSON.stringify(form);
-  const stale = result !== null && resultForm !== formKey;
 
   // While the debate runs, ask how it's going.
   const running = debate?.status === "running" ? debate.debate_id : null;
@@ -253,35 +249,6 @@ export function ChooseRecipes() {
     };
   }, [running]);
 
-  async function startDebate() {
-    if (!result || stale || starting) return;
-    setError(null);
-    setStarting(true);
-    try {
-      const res = await apiFetch("/api/shop/plan/debate", {
-        method: "POST",
-        body: JSON.stringify({
-          shortlist_id: result.shortlist_id,
-          request: request.trim(),
-        }),
-      });
-      const body = await res.json().catch(() => null);
-      if (!res.ok) {
-        setError(
-          typeof body?.detail === "string"
-            ? body.detail
-            : "Could not start planning.",
-        );
-        return;
-      }
-      setDebate(body as Debate);
-    } catch {
-      setError("Could not reach Thyme. Check your connection and try again.");
-    } finally {
-      setStarting(false);
-    }
-  }
-
   /** Send the finished plan back to the planner with a change to make. */
   async function revise(message: string): Promise<boolean> {
     if (!debate) return false;
@@ -308,8 +275,11 @@ export function ChooseRecipes() {
     }
   }
 
+  /** Plan my meals: find the recipes that fit the calendar, then start
+   * the planner on them with the person's request. */
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -317,33 +287,44 @@ export function ChooseRecipes() {
         method: "POST",
         body: JSON.stringify(form),
       });
-      const body = await res.json().catch(() => null);
+      const short = await res.json().catch(() => null);
       if (!res.ok) {
         throw new Error(
-          typeof body?.detail === "string"
-            ? body.detail
+          typeof short?.detail === "string"
+            ? short.detail
             : "Could not find recipes for this plan.",
         );
       }
-      setResult(body as Shortlist);
-      setResultForm(formKey);
+      setResult(short as Shortlist);
       setPlanStart(start);
       setDebate(null);
+      const started = await apiFetch("/api/shop/plan/debate", {
+        method: "POST",
+        body: JSON.stringify({
+          shortlist_id: (short as Shortlist).shortlist_id,
+          request: request.trim(),
+        }),
+      });
+      const body = await started.json().catch(() => null);
+      if (!started.ok) {
+        throw new Error(
+          typeof body?.detail === "string" ? body.detail : "Could not start planning.",
+        );
+      }
+      setDebate(body as Debate);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong.");
+      setError(
+        err instanceof Error && err.message !== "Failed to fetch"
+          ? err.message
+          : "Could not reach Thyme. Check your connection and try again.",
+      );
     } finally {
       setBusy(false);
     }
   }
 
   const total = chosen.length;
-  const shortlisted = result
-    ? new Set(
-        Object.values(result.candidates).flatMap((c) =>
-          c.map((x) => x.recipe_id),
-        ),
-      ).size
-    : 0;
+  const planning = busy || debate?.status === "running";
 
   return (
     <div className="choose">
@@ -432,23 +413,40 @@ export function ChooseRecipes() {
             <li>Use the staples you already have</li>
           </ol>
           <p className="choose-hint">
-            Anything else (quick on weeknights, no fish) goes in the box
-            under the shortlist.
+            Anything else goes in the box below.
           </p>
         </section>
 
-        <div className="choose-submit">
+        <section className="choose-panel choose-panel--wide choose-go">
+          <h2>Anything else this week?</h2>
           <p>
-            {total} meal{total === 1 ? "" : "s"} for {servings}
+            Busy nights, cravings, lunches to pack, what to skip or use up.
+            The AI planner turns it into the plan, searching all your recipes
+            if it needs to. Takes about a minute.
           </p>
-          <button
-            type="submit"
-            className="choose-btn choose-btn--quiet"
-            disabled={busy || total === 0 || unpicked > 0}
-          >
-            {busy ? "Finding recipes…" : "Find recipes"}
-          </button>
-        </div>
+          <label className="choose-field choose-request">
+            <span className="visually-hidden">Anything else this week? (optional)</span>
+            <textarea
+              value={request}
+              maxLength={500}
+              rows={3}
+              placeholder="Bring leftovers for lunch when we can. Something light on Tuesday. No fish."
+              onChange={(e) => setRequest(e.target.value)}
+            />
+          </label>
+          <div className="choose-go__actions">
+            <p>
+              {total} meal{total === 1 ? "" : "s"} for {servings}
+            </p>
+            <button
+              type="submit"
+              className="choose-btn"
+              disabled={planning || total === 0 || unpicked > 0}
+            >
+              {busy ? "Starting…" : planning ? "Planning…" : debate ? "Plan again" : "Plan my meals"}
+            </button>
+          </div>
+        </section>
       </form>
 
       {error ? (
@@ -459,49 +457,6 @@ export function ChooseRecipes() {
 
       {result ? (
         <section className="choose-shortlist">
-          <div className="choose-go">
-            <h2>
-              {shortlisted} recipe{shortlisted === 1 ? "" : "s"} in the
-              running
-            </h2>
-            <p>
-              Tell the planner anything else about this week before it
-              plans: busy nights, cravings, what to skip or use up. The app
-              makes a first plan, then the AI planner reworks it around what
-              you said. Takes about a minute.
-            </p>
-            <label className="choose-field choose-request">
-              <span>Anything else this week? (optional)</span>
-              <textarea
-                value={request}
-                maxLength={500}
-                rows={3}
-                placeholder="Something light on Tuesday. No fish. Use up the spinach."
-                onChange={(e) => setRequest(e.target.value)}
-              />
-            </label>
-            {stale ? (
-              <p className="choose-error" role="status">
-                You changed your choices since finding these recipes. Find
-                recipes again to plan with them.
-              </p>
-            ) : null}
-            <div className="choose-go__actions">
-              <button
-                type="button"
-                className="choose-btn"
-                disabled={starting || debate?.status === "running" || stale}
-                onClick={() => void startDebate()}
-              >
-                {starting || debate?.status === "running"
-                  ? "Planning…"
-                  : debate
-                    ? "Plan again"
-                    : "Plan my meals"}
-              </button>
-            </div>
-          </div>
-
           {result.notes.length ? (
             <ul className="choose-notes">
               {result.notes.map((note) => (
@@ -515,7 +470,11 @@ export function ChooseRecipes() {
           ) : null}
 
           <details className="choose-details">
-            <summary>See the shortlist</summary>
+            <summary>Recipes considered</summary>
+            <p className="choose-hint">
+              The planner started from these and could search the rest of
+              your recipes for anything you asked for.
+            </p>
             {Object.entries(result.slots).map(([meal, count]) => (
               <section key={meal} className="choose-candidates">
                 <h3>

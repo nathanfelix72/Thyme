@@ -83,6 +83,7 @@ def test_shortlist_fits_meals_and_works_out_facts(library):
     assert res.status_code == 200, res.text
     body = res.json()
     assert body["slots"] == {"breakfast": 1, "dinner": 3}
+    assert "pool" not in body  # every fitting recipe stays on the server
     breakfast = body["candidates"]["breakfast"]
     assert [c["title"] for c in breakfast] == ["Pancakes"]
     assert breakfast[0]["copies"] == 2

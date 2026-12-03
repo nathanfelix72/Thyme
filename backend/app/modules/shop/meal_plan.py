@@ -351,6 +351,7 @@ def shortlist(
     # Shared ingredients, counted over every fitting recipe so the "share"
     # and "use up" priorities can nominate by them.
     _count_shared(out.candidates)
+    out.pool = {meal: list(found) for meal, found in out.candidates.items()}
     for meal, found in out.candidates.items():
         # The person's priorities pick which recipes the planner sees; the
         # cap keeps its input (and cost) small.

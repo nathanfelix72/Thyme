@@ -1613,3 +1613,24 @@
   background: var(--leaf);
   color: var(--btn-fg);
 }
+
+/* The one button, after the request. */
+.choose-go__actions {
+  align-items: center;
+  gap: 1rem;
+}
+
+.choose-go__actions p {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

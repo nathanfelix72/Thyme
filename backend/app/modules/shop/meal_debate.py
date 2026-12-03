@@ -23,6 +23,7 @@ buy, so no model does arithmetic.
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 import logging
 import math
@@ -107,8 +108,13 @@ class _Facts:
 
     def __init__(self, req: MealPlanRequest, short: MealShortlist, recipes: dict[str, Recipe]):
         self.req = req
+        # Its own lists: search_recipes adds to them, and the saved
+        # shortlist must stay as it was shown.
+        short = short.model_copy(
+            update={"candidates": {m: list(v) for m, v in short.candidates.items()}})
         self.short = short
         self.recipes = recipes
+        self.user_id = ""  # set when planning starts, for search_recipes
         # One short id per recipe (r1, r2, ...), the same in every meal's
         # list, so the model can't mistake one recipe for two.
         self.ids: dict[str, MealCandidate] = {}  # short id -> candidate
@@ -134,6 +140,16 @@ class _Facts:
         self.fixed: dict[tuple[int, str], str] = {(f.day, f.meal): f.recipe_id for f in req.fixed}
         self.calendar: list[str] = []
         self.notes: list[str] = list(short.notes)
+
+    def add(self, c: MealCandidate, meal: str) -> str:
+        """Put a recipe from the library on a meal's list; its short id."""
+        if c.recipe_id not in self.sid:
+            self.sid[c.recipe_id] = f"r{len(self.sid) + 1}"
+            self.ids[self.sid[c.recipe_id]] = c
+        if c.recipe_id not in self.by_meal.setdefault(meal, set()):
+            self.by_meal[meal].add(c.recipe_id)
+            self.short.candidates.setdefault(meal, []).append(c)
+        return self.sid[c.recipe_id]
 
     def day_label(self, day: int) -> str:
         if self.req.start_date is None:
@@ -366,6 +382,17 @@ class set_plan(BaseModel):
     meals: list[_Meal]
 
 
+class search_recipes(BaseModel):
+    """Search the person's whole recipe library, not just the candidates
+    above: by dish, ingredient or kind of meal ("lasagna", "spinach",
+    "packs well for lunch"). Recipes found that fit a meal on the calendar
+    join that meal's candidates with a new id, ready for plan_with."""
+
+    query: str = Field(description="What to look for, in a few words.")
+    meal: Literal["breakfast", "lunch", "dinner"] | None = Field(
+        default=None, description="Only recipes for this meal; leave out for any.")
+
+
 class recipe_details(BaseModel):
     """Every fact about one candidate recipe."""
 
@@ -382,7 +409,8 @@ class finish(BaseModel):
 
 
 PLANNER_TOOLS: dict[str, type[BaseModel]] = {
-    tool.__name__: tool for tool in (plan_with, set_plan, recipe_details, finish)
+    tool.__name__: tool
+    for tool in (plan_with, search_recipes, set_plan, recipe_details, finish)
 }
 
 
@@ -524,6 +552,29 @@ class _Bench:
                 out["perishables_left_over"] = left
         return out
 
+    def _search_recipes(self, call: search_recipes) -> dict[str, Any]:
+        facts = self.facts
+        meals = [call.meal] if call.meal else [m for m in meal_plan.PLANNED_MEALS
+                                               if m in facts.short.slots]
+        pool = {m: {c.recipe_id: c for c in facts.short.pool.get(m, [])} for m in meals}
+        fits = {rid for found in pool.values() for rid in found}
+        ranked = _search_library(facts, call.query, fits)
+        found = []
+        for rid in ranked[:SEARCH_HITS]:
+            where = [m for m in meals if rid in pool[m]]
+            c = pool[where[0]][rid]
+            new = rid not in facts.sid
+            sid = ""
+            for m in where:
+                sid = facts.add(pool[m][rid], m)
+            found.append({"recipe": sid, "fits": where, "new": new,
+                          "facts": _candidate_line(c)})
+        if not found:
+            return {"recipes": [], "note": "Nothing in the library fits that and the "
+                    "calendar's meals (allergies, excluded ingredients and the time "
+                    "limit still apply)."}
+        return {"recipes": found}
+
     def _recipe_details(self, call: recipe_details) -> dict[str, Any]:
         c = self.facts.ids.get(call.recipe.strip().casefold())
         if c is None:
@@ -589,6 +640,35 @@ def _cost(name: str, usage: dict[str, Any]) -> float:
         fresh * price_in + written * price_in * 1.25 + read * price_read
         + (usage.get("output_tokens") or 0) * price_out
     ) / 1e6
+
+
+SEARCH_HITS = 6  # recipes one search returns, at most
+
+
+def _search_library(facts: _Facts, query: str, fits: set[str]) -> list[str]:
+    """Recipe ids in `fits` that match `query`, best first: the library's
+    semantic search, then plain word matches on titles and ingredients."""
+    out: list[str] = []
+    try:
+        from app.modules.rag.schemas import SearchRequest
+        from app.modules.rag.service import search
+
+        hits = search(facts.user_id, SearchRequest(query=query, limit=20)).results
+        out = [h.recipe.recipe_id for h in hits if h.recipe.recipe_id in fits]
+    except Exception:
+        logger.info("library search failed; using word matches", exc_info=True)
+    words = [w for w in re.findall(r"[a-z]+", query.casefold()) if len(w) > 2]
+    scored = []
+    for rid in fits - set(out):
+        c = next((x for found in facts.short.pool.values() for x in found
+                  if x.recipe_id == rid), None)
+        if c is None:
+            continue
+        text = " ".join([c.title, *c.ingredients, c.cuisine or ""]).casefold()
+        hits = sum(1 for w in words if w in text)
+        if hits:
+            scored.append((-hits, c.title, rid))
+    return out + [rid for *_, rid in sorted(scored)]
 
 
 def _label(pid: str) -> str:
@@ -707,6 +787,7 @@ def start(
         for old in list(_jobs)[:-_KEEP]:
             if _jobs[old].debate.status != "running":
                 del _jobs[old]
+    job.facts.user_id = user_id
     _spawn(lambda: _run(job, job.facts, request))
     return debate
 
@@ -788,7 +869,10 @@ _HOW = (
     "How to plan: turn what the person wants into plan_with instructions "
     "(keep, leftovers, avoid, prefer, only), then call it. The app does the "
     "arithmetic within them: pantry, packages and sales. Choose recipes for "
-    "avoid, prefer and only from the candidates' facts, and use "
+    "avoid, prefer and only from the candidates' facts. The candidates are "
+    "only a shortlist: when the person asks for a dish, an ingredient or a "
+    "kind of meal they don't cover, use search_recipes to find it in their "
+    "whole library first. Use "
     "recipe_details when you need a recipe's ingredients. Check the plan it "
     "returns against what the person asked and as a real week of meals (each "
     "recipe suits its meal; the same main ingredient or cuisine isn't served "
@@ -919,6 +1003,10 @@ def _step_text(name: str, args: dict[str, Any], result: dict[str, Any], facts: _
         if result.get("problems"):
             text += " It still has problems: " + " ".join(result["problems"])
         return text
+    if name == "search_recipes":
+        titles = [r["facts"].split(" | ")[0] for r in result.get("recipes", [])]
+        return f"Searched your recipes for \"{args.get('query', '')}\": " + (
+            ", ".join(titles[:5]) if titles else "nothing fit")
     if name == "recipe_details":
         return "Looked at " + str(result.get("facts", "")).split(" | ")[0]
     if name == "finish":

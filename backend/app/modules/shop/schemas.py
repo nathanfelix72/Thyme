@@ -333,6 +333,10 @@ class MealShortlist(BaseModel):
     fridge: list[str] = Field(default_factory=list)
     candidates: dict[str, list[MealCandidate]] = Field(default_factory=dict)
     notes: list[str] = Field(default_factory=list)
+    # Every recipe that fits each meal (the candidates are picked from
+    # these). Kept on the server for the planner's search_recipes; never
+    # sent to the page.
+    pool: dict[str, list[MealCandidate]] = Field(default_factory=dict, exclude=True)
 
 
 class PriorityScore(BaseModel):

@@ -473,7 +473,8 @@ def test_claude_caches_the_whole_conversation(monkeypatch):
     _model, name = meal_debate._planner_model("alice")
     assert name == "claude-sonnet-5-5"
     assert bound["cache_control"] == {"type": "ephemeral"}
-    assert bound["tools"] == ["plan_with", "set_plan", "recipe_details", "finish"]
+    assert bound["tools"] == [
+        "plan_with", "search_recipes", "set_plan", "recipe_details", "finish"]
 
 
 def test_a_recipe_on_two_meal_lists_has_one_id():
@@ -648,3 +649,33 @@ def test_last_nights_dinner_packed_for_lunch():
     # Shepherds Pie serves 6: dinner and lunch for 2 is one batch; Taco
     # Soup serves 4: exactly one batch for 4 eaters.
     assert all(made[(d, "dinner")] == 1.0 for d in (1, 2))
+
+
+def test_search_reaches_recipes_off_the_shortlist(monkeypatch):
+    """A request for a dish the shortlist left out: the agent finds it in
+    the library and can plan with it."""
+    from app.modules.rag import service
+    from app.modules.shop.schemas import MealCandidate
+
+    def offline(*_a, **_k):
+        raise RuntimeError("no index")
+
+    monkeypatch.setattr(service, "search", offline)  # plain word matches instead
+    bench = _bench(meals={"dinner": 2})
+    lasagna = MealCandidate(recipe_id="spinach-lasagna", title="Spinach Lasagna",
+                            meal_types=["dinner"], meal_types_guessed=False,
+                            ingredients=["spinach", "ricotta", "lasagna noodles"])
+    short = bench.facts.short
+    short.pool = {"dinner": [*short.candidates["dinner"], lasagna]}
+
+    out = bench.run("search_recipes", {"query": "something with spinach", "meal": "dinner"})
+    assert [r["facts"].split(" | ")[0] for r in out["recipes"]] == ["Spinach Lasagna"]
+    found = out["recipes"][0]
+    assert found["new"] and found["fits"] == ["dinner"] and found["recipe"] == "r4"
+    # Now it's a candidate: plan_with can use it.
+    planned = bench.run("plan_with", {"prefer": ["r4"]})
+    assert planned["problems"] == [] and "Spinach Lasagna" in planned["plan"]
+    # Found again, it keeps its id.
+    again = bench.run("search_recipes", {"query": "lasagna"})
+    assert again["recipes"][0]["recipe"] == "r4" and not again["recipes"][0]["new"]
+    assert bench.run("search_recipes", {"query": "sushi"})["recipes"] == []
