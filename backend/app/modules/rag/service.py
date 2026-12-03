@@ -34,6 +34,7 @@ from app.modules.pantry_match import (
 ProgressFn = Callable[[dict[str, Any]], None] | None
 
 _FUZZY_RATIO = 0.78
+_MAX_RECOMMEND_QUERY_CHARS = 1400  # leave headroom under the provider's 1500-character limit
 
 
 # How many index hits to consider when the pantry-only filter will throw most of them away.
@@ -42,6 +43,34 @@ PANTRY_ONLY_CANDIDATES = 150
 
 def _norm(s: str) -> str:
     return "".join(ch for ch in s.lower() if ch.isalnum() or ch.isspace()).strip()
+
+
+def _recommend_search_query(message: str, history: list[Any] | None) -> str:
+    """Keep semantic search focused and within the provider's query-size limit.
+
+    The full conversation still goes to the recommendation model below. Search only
+    needs the current request plus a little user-authored context for short follow-ups;
+    including assistant answers here can make an otherwise ordinary query enormous.
+    """
+    current = re.sub(r"\s+", " ", message).strip()
+    earlier_user_messages = [
+        re.sub(
+            r"\s+",
+            " ",
+            item.content if hasattr(item, "content") else item.get("content", ""),
+        ).strip()
+        for item in (history or [])
+        if (item.role if hasattr(item, "role") else item.get("role", "user")) == "user"
+    ]
+
+    query = current[:_MAX_RECOMMEND_QUERY_CHARS]
+    for earlier in reversed(earlier_user_messages):
+        if not earlier or len(query) >= _MAX_RECOMMEND_QUERY_CHARS:
+            break
+        addition = f" {earlier}"
+        remaining = _MAX_RECOMMEND_QUERY_CHARS - len(query)
+        query += addition[:remaining]
+    return query
 
 
 def _fuzzy_in_blob(needle: str, blob: str) -> bool:
@@ -448,11 +477,22 @@ def search(
     elif req.include_library and not req.include_web:
         merged = local_results[: req.limit]
     else:
-        merged = sorted(
-            local_results + web_results,
-            key=lambda h: h.score,
-            reverse=True,
-        )[: req.limit]
+        # Keep web previews visible when both sources are enabled. Library scores
+        # can otherwise occupy every slot, making a successful web search look like
+        # the toggle did nothing.
+        web_slots = min(len(web_results), max(1, req.limit // 2)) if req.limit > 0 else 0
+        local_slots = min(len(local_results), req.limit - web_slots)
+        selected = local_results[:local_slots] + web_results[:web_slots]
+        if len(selected) < req.limit:
+            selected_refs = {
+                recipe_ref(hit.recipe_owner, hit.recipe.recipe_id) for hit in selected
+            }
+            remaining = [
+                hit for hit in local_results[local_slots:] + web_results[web_slots:]
+                if recipe_ref(hit.recipe_owner, hit.recipe.recipe_id) not in selected_refs
+            ]
+            selected.extend(remaining[: req.limit - len(selected)])
+        merged = sorted(selected, key=lambda h: h.score, reverse=True)
 
     return SearchResponse(
         results=merged,
@@ -638,7 +678,7 @@ def recommend(user_id: str, message: str, filters: SearchRequest, *, limit: int 
         f"{item.role if hasattr(item, 'role') else item.get('role', 'user')}: {item.content if hasattr(item, 'content') else item.get('content', '')}"
         for item in history[-8:]
     ]
-    filters.query = "\n".join([*earlier_turns, f"user: {message}"])
+    filters.query = _recommend_search_query(message, history)
     filters.limit = max(1, min(limit, 8))
     response = search(user_id, filters)
     matches = response.results[: filters.limit]
@@ -646,6 +686,11 @@ def recommend(user_id: str, message: str, filters: SearchRequest, *, limit: int 
         answer = "I couldn't find a match in the selected sources. Try broadening your request or changing the filters."
         if response.pantry_empty:
             answer = "Your pantry is empty, so there's nothing to match yet. Add what you have on the Pantry page, then try again."
+        elif filters.include_web and response.web_queried:
+            answer = (
+                f'I searched the web for “{response.web_query or message}” but could not find a usable recipe preview. '
+                "Try different wording or loosen the filters."
+            )
         elif filters.pantry_only:
             allowed = filters.pantry_missing_max
             answer = (
