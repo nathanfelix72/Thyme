@@ -1,0 +1,34 @@
+---
+config:
+  flowchart:
+    curve: linear
+---
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	save(save)
+	review(review)
+	__end__([<p>__end__</p>]):::last
+	__start__ --> planner\3a__start__;
+	planner\3a__end__ --> save;
+	review -.-> __end__;
+	review -.-> planner\3a__start__;
+	save --> review;
+	subgraph planner
+	planner\3a__start__(<p>__start__</p>)
+	planner\3amodel(model)
+	planner\3atools(tools<hr/><small><em>__tools = plan_with, search_recipes, set_plan, recipe_details, price_plan, finish</em></small>)
+	planner\3a_PlannerMiddleware\2ebefore_model(_PlannerMiddleware.before_model)
+	planner\3a_PlannerMiddleware\2eafter_model(_PlannerMiddleware.after_model)
+	planner\3a__end__(<p>__end__</p>)
+	planner\3a_PlannerMiddleware\2eafter_model -.-> planner\3a_PlannerMiddleware\2ebefore_model;
+	planner\3a_PlannerMiddleware\2eafter_model -.-> planner\3a__end__;
+	planner\3a_PlannerMiddleware\2eafter_model -.-> planner\3atools;
+	planner\3a_PlannerMiddleware\2ebefore_model -.-> planner\3a__end__;
+	planner\3a_PlannerMiddleware\2ebefore_model -.-> planner\3amodel;
+	planner\3a__start__ --> planner\3a_PlannerMiddleware\2ebefore_model;
+	planner\3amodel --> planner\3a_PlannerMiddleware\2eafter_model;
+	planner\3atools -.-> planner\3a_PlannerMiddleware\2ebefore_model;
+	end
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc
