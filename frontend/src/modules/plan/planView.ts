@@ -216,8 +216,8 @@ export function unpickedCount(cells: Record<string, Cell>, titles: Set<string>):
 // ---------------------------------------------------------------------------------------- aims
 
 export type AimId =
-  | "calendar" | "budget" | "variety" | "favorites" | "quick"
-  | "sale" | "waste" | "perishables" | "pantry" | "new" | "kids";
+  | "calendar" | "budget" | "variety" | "favorites" | "quick" | "saved"
+  | "sale" | "waste" | "perishables" | "pantry" | "kids";
 
 export type Aim = { id: AimId; label: string; soon?: boolean };
 
@@ -228,11 +228,11 @@ export const AIMS: Aim[] = [
   { id: "variety", label: "Variety" },
   { id: "favorites", label: "My favorites" },
   { id: "quick", label: "Quick" },
+  { id: "saved", label: "Try a saved recipe" },
   { id: "sale", label: "Use what's on sale", soon: true },
   { id: "waste", label: "Little waste (whole packages)", soon: true },
   { id: "perishables", label: "Use perishables first", soon: true },
   { id: "pantry", label: "Use pantry staples", soon: true },
-  { id: "new", label: "Something new", soon: true },
   { id: "kids", label: "Kid friendly", soon: true },
 ];
 
@@ -289,6 +289,8 @@ export type PlanSettings = {
 export type PlannedMeal = PlanMealLike & {
   /** A recipe the person said they're making: it isn't swapped. */
   fixed?: boolean;
+  /** Chosen because it was saved for later. */
+  saved_pick?: boolean;
   duration_minutes?: number;
   servings?: number | null;
   source_url?: string | null;
@@ -304,6 +306,7 @@ export type MealPlan = {
   budget_cap?: number;
   servings?: number;
   busy_days?: number;
+  saved_requested?: boolean;
   leftover_offers?: LeftoverOffer[];
 };
 
@@ -381,7 +384,7 @@ export function buildRows(plan: MealPlan): Row[] {
       const cost = found != null && found > 0 ? money(found) : null;
       if (meal.status === "proposed") {
         const note = [meal.duration_minutes ? `${meal.duration_minutes} min` : "", meal.start ? `start ${clock(meal.start, plan.timezone)}` : ""].filter(Boolean).join(" · ");
-        const tag = meal.fixed ? "You're making it" : meal.batch === "double" ? "Double batch" : meal.makes_dinners ? `Makes ${meal.makes_dinners} dinners` : null;
+        const tag = meal.fixed ? "You're making it" : meal.saved_pick ? "From Saved" : meal.batch === "double" ? "Double batch" : meal.makes_dinners ? `Makes ${meal.makes_dinners} dinners` : null;
         return { ...base, kind: "meal" as const, title: meal.meal_name ?? "Dinner", note, cost, tag };
       }
       if (meal.status === "busy_day") {

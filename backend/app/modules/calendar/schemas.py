@@ -172,7 +172,7 @@ class PlanSettings(BaseModel):
     leftovers: bool = True
     fixed: list[FixedMeal] = Field(default_factory=list, max_length=14)  # recipes the person is making
     # "Aim for" chips; None = the usual (fit my calendar, stay under budget)
-    aims: list[Literal["calendar", "budget", "variety", "favorites", "quick"]] | None = None
+    aims: list[Literal["calendar", "budget", "variety", "favorites", "quick", "saved"]] | None = None
 
 
 class AgentChatRequest(BaseModel):

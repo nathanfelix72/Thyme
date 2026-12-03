@@ -4,6 +4,8 @@ import { TimeSavedNote } from "../budget/TimeSavedNote";
 import { BusyDayChoices } from "../calendar/BusyDayChoices";
 import { isPostable, weekdayName } from "../calendar/busyDays";
 import { RecipeImage } from "../rag/RecipeImage";
+import { BookmarkButton } from "../rag/BookmarkButton";
+import { ownerOf } from "../rag/savedView";
 import { ShoppingCard } from "./ShoppingCard";
 import { failedLine } from "./addEvents.ts";
 import { budgetBadge, buildRows, nightChoices, planSubtitle, whyBullets } from "./planView.ts";
@@ -49,7 +51,10 @@ function MealRow({ row, plan, flow }: { row: Row; plan: MealPlan; flow: Flow }) 
         {pictured ? <RecipeImage recipe={recipe ?? { title: row.title }} variant="thumb" /> : null}
       </span>
       <span className="plan-row__main">
-        <strong>{row.title}</strong>
+        <span className="plan-row__title">
+          <strong>{row.title}</strong>
+          {pictured && row.recipe_id ? <BookmarkButton recipeId={row.recipe_id} owner={ownerOf(row.recipe_id)} title={row.title} className="is-small" /> : null}
+        </span>
         <span className="plan-row__meta">
           {row.note ? <span>{row.note}</span> : null}
           {row.tag ? <span className={`plan-tag${row.tag === "Busy night" ? " is-busy" : ""}`}>{row.tag}</span> : null}
@@ -129,6 +134,9 @@ function Result({ flow, plan }: { flow: Flow; plan: MealPlan }) {
           </button>
         </div>
       ))}
+      {plan.saved_requested && !plan.meals.some((m) => m.saved_pick) ? (
+        <p className="plan-quiet">None of your saved recipes fit this week's time and budget.</p>
+      ) : null}
       <ul className="plan-rows">{rows.map((r) => <MealRow key={r.date} row={r} plan={plan} flow={flow} />)}</ul>
       {flow.planning ? <p className="plan-quiet" role="status">Updating your plan…</p> : null}
       {bullets.length ? (

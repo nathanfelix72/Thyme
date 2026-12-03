@@ -3,6 +3,7 @@ import { apiFetch } from "../../lib/api";
 import { errorDetail } from "../rag/helpers";
 import { RecipeDrawer } from "../rag/RecipeDrawer";
 import { RecipeImage } from "../rag/RecipeImage";
+import { BookmarkButton } from "../rag/BookmarkButton";
 import type { Recipe, RecipeSummary } from "../rag/types";
 import "./explore-picks.css";
 
@@ -107,6 +108,7 @@ export function YouMightLike() {
                 <span className="source-badge source-local">Thyme library</span>
               </span>
             </button>
+            <BookmarkButton recipeId={pick.recipe_id} owner="shared" title={pick.title} />
           </li>
         ))}
       </ul>

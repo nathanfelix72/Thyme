@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { apiFetch } from "../../lib/api";
 import { errorDetail } from "./helpers";
+import { savedRefs } from "./savedView";
+import { showToast } from "./toast";
 
 /** A user's private mark on one recipe (rating / made-it history / notes). */
 export type RecipeMark = {
@@ -10,6 +12,8 @@ export type RecipeMark = {
   made_count: number;
   last_made_at: string | null;
   notes: string;
+  saved?: boolean; // "Save for later"
+  saved_at?: string | null;
 };
 
 // Module-level cache so cards, filters and the drawer all see the same marks.
@@ -77,8 +81,16 @@ export function useRecipeMarks() {
   return {
     get,
     ratingOf: (id: string, owner: "me" | "shared" = "me") => get(id, owner)?.rating ?? null,
-    setRating: (id: string, rating: number | null, owner: "me" | "shared" = "me") =>
-      send(`${base(id, owner)}/rating`, "PUT", { rating }),
+    isSaved: (id: string, owner: "me" | "shared" = "me") => Boolean(get(id, owner)?.saved),
+    saved: savedRefs(snapshot),
+    setSaved: (id: string, saved: boolean, owner: "me" | "shared" = "me") => send(`${base(id, owner)}/saved`, "PUT", { saved }),
+    setRating: async (id: string, rating: number | null, owner: "me" | "shared" = "me") => {
+      const mark = (await send(`${base(id, owner)}/rating`, "PUT", { rating })) as RecipeMark & { removed_from_saved?: boolean };
+      if (mark.removed_from_saved) {
+        showToast("Removed from Saved since you rated it", () => void send(`${base(id, owner)}/saved`, "PUT", { saved: true }));
+      }
+      return mark;
+    },
     setNotes: (id: string, notes: string, owner: "me" | "shared" = "me") =>
       send(`${base(id, owner)}/notes`, "PUT", { notes }),
     madeIt: (id: string, owner: "me" | "shared" = "me") =>

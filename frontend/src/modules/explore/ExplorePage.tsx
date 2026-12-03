@@ -6,6 +6,7 @@ import { AuthGate } from "../rag/AuthGate";
 import { AskThyme } from "./AskThyme";
 import { LeftoversStrip } from "./LeftoversStrip";
 import { ThisWeekCard } from "./ThisWeekCard";
+import { SavedForLater } from "./SavedForLater";
 import { YouMightLike } from "./YouMightLike";
 import { clearOldFindChats, greeting } from "./exploreView";
 import "./explore.css";
@@ -50,6 +51,7 @@ export function ExplorePage() {
         </header>
         <LeftoversStrip />
         <YouMightLike />
+        <SavedForLater />
         <AskThyme />
       </div>
     </AuthGate>

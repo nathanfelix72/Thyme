@@ -1,5 +1,6 @@
 import { ThymeMark } from "./ThymeMark";
 import { NavIcon } from "./NavIcon";
+import { Toaster } from "../modules/rag/Toaster";
 import type { NavIconName } from "./NavIcon";
 import { useEffect, useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
@@ -228,6 +229,7 @@ export function Layout() {
       <main className="content">
         <Outlet />
       </main>
+      <Toaster />
     </div>
   );
 }

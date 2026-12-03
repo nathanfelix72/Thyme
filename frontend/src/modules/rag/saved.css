@@ -1,0 +1,26 @@
+/* "Save for later": the bookmark button, its toast, and where it sits on cards. */
+.bookmark-btn {
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 2.1rem; height: 2.1rem; padding: 0;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--input-bg); cursor: pointer;
+}
+.bookmark-btn svg path { fill: none; stroke: var(--leaf-deep); }
+.bookmark-btn svg path:first-child { fill: transparent; }
+.bookmark-btn.is-on svg path:first-child { fill: #c6d96a; stroke: #2a4a30; }
+.bookmark-btn.is-on svg path { stroke: #2a4a30; }
+.bookmark-btn.is-on { background: #f5faf3; border-color: #2a4a30; }
+.bookmark-btn:hover { filter: brightness(1.08); }
+.bookmark-btn:focus-visible { outline: 2px solid var(--leaf); outline-offset: 2px; }
+
+.save-wrap { position: relative; }
+.save-wrap > .bookmark-btn, .explore-picks-row li > .bookmark-btn { position: absolute; top: .5rem; right: .5rem; z-index: 1; }
+.explore-picks-row li { position: relative; }
+.explore-picks-row .explore-pick-text, .save-wrap .explore-result-text { padding-right: 2.2rem; }
+.index-card > .bookmark-btn { position: absolute; top: .55rem; right: .55rem; z-index: 1; }
+.index-card .index-card-text strong { padding-right: 2.2rem; }
+
+.toast-region { position: fixed; left: 0; right: 0; bottom: 1.25rem; z-index: 200; display: flex; justify-content: center; pointer-events: none; }
+.toast {
+  display: flex; align-items: center; gap: 1rem; max-width: calc(100vw - 2rem); padding: .65rem 1.1rem; border-radius: 999px;
+  background: #2a4a30; color: #f5faf3; box-shadow: var(--shadow); font-weight: 600; font-size: .92rem; pointer-events: auto;
+}
+.toast button { background: none; border: 0; padding: 0; color: #c6d96a; font: inherit; font-weight: 800; cursor: pointer; text-decoration: underline; }

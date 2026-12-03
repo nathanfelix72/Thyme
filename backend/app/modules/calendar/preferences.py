@@ -8,6 +8,7 @@ from datetime import datetime, time, timedelta
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
+from app.modules.calendar.busy_days import NON_DINNER_DISH_TYPES
 from app.modules.recipes.service import get_recipe
 
 QUICK_MINUTES = 30
@@ -74,6 +75,59 @@ def fixed_meal(user_id: str, day: dict[str, Any], recipe_id: str, meal_time: tim
                 "servings": recipe.servings, "source_url": recipe.source_url, "score": None, "reason": "Your calendar looks full at that time."}
     meal["fixed"] = True
     return meal
+
+
+MAX_SAVED_PICKS = 2
+NOT_DINNER = NON_DINNER_DISH_TYPES | {"desserts", "drinks", "snack", "snacks", "side", "side dish", "appetizer", "appetizers"}
+
+
+def saved_picks(
+    user_id: str, days: list[dict[str, Any]], *, used: set[str], max_minutes: int | None = None,
+    include: list[str] | None = None, exclude: list[str] | None = None, session: Any = None,
+) -> list[dict[str, Any]]:
+    """One or two saved recipes placed on evenings they fit (free time, cook limit, budget, allergies), newest
+    saved first. Plain code: no model, no search. `days` are the open evenings of the week."""
+    from app.modules.calendar.meal_planner import is_main_meal, match_recipe_to_day
+    from app.modules.rag.service import merge_excludes, passes_ingredient_filters
+    from app.modules.recipes.marks import saved_marks
+    from app.modules.settings.store import get_store
+
+    settings = get_store().get(user_id)
+    excludes = merge_excludes(settings.always_exclude_ingredients, list(exclude or []))
+    wanted = 2 if len(days) >= 4 else 1
+    free = sorted(days, key=lambda d: (-d["longest_available_minutes"], d["date"]))
+    chosen: list[dict[str, Any]] = []
+    for mark in saved_marks(user_id):
+        if len(chosen) >= min(wanted, MAX_SAVED_PICKS):
+            break
+        recipe = get_recipe(user_id, mark.recipe_id)
+        if recipe is None or recipe.recipe_id in used or not recipe.total_time_minutes:
+            continue
+        # Saved waffles or cookies stay for later. Untagged recipes (most of a person's own) are given the
+        # benefit of the doubt: saving one is a sign they want it.
+        labels = {str(tag).strip().casefold() for tag in recipe.tags} | {recipe.dish_type_user or recipe.dish_type or ""}
+        if labels & NOT_DINNER and not is_main_meal({"tags": recipe.tags}):
+            continue
+        if max_minutes and recipe.total_time_minutes > max_minutes:
+            continue
+        if set(settings.allergies or []) & set(recipe.allergens) or not passes_ingredient_filters(recipe, list(include or []), excludes):
+            continue
+        if session is not None and session.weekly and session.total([*session.plan_ids, recipe.recipe_id]) > session.weekly:
+            continue
+        info = {"recipe_id": recipe.recipe_id, "title": recipe.title, "duration_minutes": recipe.total_time_minutes,
+                "servings": recipe.servings, "source_url": recipe.source_url}
+        for day in free:
+            if any(m["date"] == day["date"] for m in chosen):
+                continue
+            meal = match_recipe_to_day(info, day)
+            if meal is not None:
+                meal["saved_pick"] = True
+                chosen.append(meal)
+                used.add(recipe.recipe_id)
+                if session is not None:
+                    session.plan_ids.append(recipe.recipe_id)
+                break
+    return chosen
 
 
 def open_evening(day: dict[str, Any], cooking_start: time, meal_time: time, timezone_name: str) -> dict[str, Any]:

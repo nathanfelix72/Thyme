@@ -8,6 +8,7 @@ import { IngredientTypeahead, useIngredientOptions } from "../rag/IngredientType
 import { pantryStatus } from "../rag/pantryStatus";
 import { RecipeDrawer } from "../rag/RecipeDrawer";
 import { RecipeImage } from "../rag/RecipeImage";
+import { BookmarkButton } from "../rag/BookmarkButton";
 import { RatingBadge } from "../rag/RecipeMarks";
 import { useRecipeMarks } from "../rag/useRecipeMarks";
 import type { Recipe, SearchHit } from "../rag/types";
@@ -211,10 +212,10 @@ export function AskThyme() {
             {turn.hits?.length ? (
               <div className="explore-results">
                 {turn.hits.map((hit) => (
+                  <div className="save-wrap" key={hit.recipe.recipe_id}>
                   <button
                     type="button"
                     className="explore-result"
-                    key={hit.recipe.recipe_id}
                     onClick={() => { setSelectedOwner(hit.recipe_owner ?? "me"); setStartInEdit(false); setSelected(hit.recipe); }}
                   >
                     <RecipeImage recipe={hit.recipe} variant="thumb" />
@@ -236,6 +237,8 @@ export function AskThyme() {
                       {hit.pantry_matches?.length ? <span className="pantry-match-note">Uses your pantry: {hit.pantry_matches.join(", ")}</span> : null}
                     </span>
                   </button>
+                    {hit.origin === "web" ? null : <BookmarkButton recipeId={hit.recipe.recipe_id} owner={hit.recipe_owner ?? "me"} title={hit.recipe.title} />}
+                  </div>
                 ))}
               </div>
             ) : null}

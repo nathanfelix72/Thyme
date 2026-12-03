@@ -19,6 +19,14 @@ _DAY_REQUESTS = [
 _WITH_REQUEST = re.compile(r"\bsomething with ([a-z][a-z ]{2,30}?)\s+(?:on|for)\s+" + _DAY + r"\b", re.I)
 
 
+# "include something I saved", "try one of my saved recipes"
+_ASKS_SAVED = re.compile(r"\b(?:something|one|a recipe|a meal|a dinner)\b[^.!?]{0,30}?\bsaved\b|\b(?:include|try|use|add)\b[^.!?]{0,30}?\bsaved\b|\bsaved (?:recipes?|meals?|dinners?)\b", re.I)
+
+
+def asks_for_saved(message: str) -> bool:
+    return bool(_ASKS_SAVED.search(message or ""))
+
+
 def day_requests(message: str) -> dict[str, str]:
     """{"Tuesday": "light"} for wishes about one named day."""
     text = (message or "").replace("’", "'")
@@ -57,6 +65,9 @@ def apply_to_decision(decision: Any, settings: Any, message: str, timezone_name:
     for word in set(day_requests(message).values()):
         decision.query = re.sub(r"\b" + re.escape(word) + r"\b", " ", decision.query, flags=re.I)
     decision.query = " ".join(decision.query.split()) or "easy dinner main course"
+    if asks_for_saved(message):  # handled by code; keep it out of the recipe search
+        decision.query = " ".join(re.sub(r"\bsaved\b", " ", decision.query, flags=re.I).split()) or "easy dinner main course"
+        decision.include_ingredients = [i for i in decision.include_ingredients if "saved" not in i.lower()]
     # "Use up the spinach" is a wish, not a rule that every dinner contains spinach.
     spare = " ".join(m.group(1) for m in re.finditer(r"\b(?:use up|using up|finish off)\b([^.,;!?]*)", message, re.I)).lower()
     decision.include_ingredients = [i for i in decision.include_ingredients if i.lower() not in spare]
@@ -69,6 +80,8 @@ def plan_options(settings: Any, message: str) -> dict[str, Any]:
         return {}
     wishes = day_requests(message)
     aims = {"calendar", "budget"} if settings.aims is None else set(settings.aims)
+    if asks_for_saved(message):
+        aims.add("saved")
     return {
         "only_dates": {d.isoformat() for d in settings.dates},
         "day_queries": {d.isoformat(): f"{wishes[_weekday(d)]} dinner main course" for d in settings.dates if _weekday(d) in wishes},

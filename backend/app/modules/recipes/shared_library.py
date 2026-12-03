@@ -195,7 +195,7 @@ def _classify(user_id: str, store: RecipeStore):
         mark = marks.get(f"me#{recipe.recipe_id}")
         if recipe.updated_at != recipe.created_at:  # the seeder stamps both identically
             kept_edited.append(recipe)
-        elif mark and (mark.rating is not None or mark.notes or mark.made_count):
+        elif mark and (mark.rating is not None or mark.notes or mark.made_count or mark.saved):
             kept_rated.append(recipe)
         else:
             removable.append(recipe)

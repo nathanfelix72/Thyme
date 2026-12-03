@@ -1,5 +1,6 @@
 import { Calendar, Stepper } from "../shop/ChooseRecipes";
 import "../shop/shop.css";
+import { useRecipeMarks } from "../rag/useRecipeMarks";
 import { AIMS, COMING_SOON, money, PROMPT_LIMIT } from "./planView.ts";
 import type { AimId } from "./planView.ts";
 import type { usePlanFlow } from "./usePlanFlow";
@@ -26,6 +27,7 @@ function uses(flow: Flow): string {
 /** Aim chips: greyed out, never hidden, when they can't be used. */
 function Aims({ flow }: { flow: Flow }) {
   const budgetSet = Number(flow.budget) > 0;
+  const anySaved = useRecipeMarks().saved.length > 0;
   function toggle(id: AimId) {
     flow.setAims(flow.aims.includes(id) ? flow.aims.filter((a) => a !== id) : [...flow.aims, id]);
   }
@@ -37,6 +39,7 @@ function Aims({ flow }: { flow: Flow }) {
         if (aim.soon) why = COMING_SOON;
         else if (aim.id === "calendar" && !flow.week?.calendar_connected) why = "Connect your calendar to use this";
         else if (aim.id === "budget" && !budgetSet) why = "Set a budget for this week first";
+        else if (aim.id === "saved" && !anySaved) why = "Save a recipe first";
         return (
           <span key={aim.id} title={why ?? undefined} className="plan-aim-wrap">
             <button

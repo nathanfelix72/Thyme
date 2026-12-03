@@ -125,6 +125,13 @@ def generate_meal_plan(user_id: str, request: AvailabilityRequest, query: str = 
                 if budget_session is not None:
                     budget_session.plan_ids.append(meal['recipe_id'])
     constrained_days = [d for d in constrained_days if d['date'] in scheduled or d['date'] not in fixed]
+    if 'saved' in aims:  # "Try a saved recipe": placed first, on evenings they fit
+        open_days = [d for d in constrained_days if d['date'] not in scheduled and d['longest_available_minutes'] > 0]
+        picks = preferences.saved_picks(user_id, open_days, used=used_recipe_ids, max_minutes=max_minutes,
+                                        include=include_ingredients, exclude=exclude_ingredients, session=budget_session)
+        proposals.extend(picks)
+        taken = {p['date'] for p in picks}
+        constrained_days = [d for d in constrained_days if d['date'] not in taken]
     days_left = sum(1 for d in constrained_days if d['date'] not in scheduled and d['longest_available_minutes'] > 0)
     for day in constrained_days:
         if day['date'] in scheduled:
@@ -178,6 +185,8 @@ def generate_meal_plan(user_id: str, request: AvailabilityRequest, query: str = 
         result['servings'] = servings
     if budget_cap:
         result['budget_cap'] = budget_cap
+    if 'saved' in aims:
+        result['saved_requested'] = True
     if not leftovers:
         result['no_leftovers'] = True
     if max_minutes:
