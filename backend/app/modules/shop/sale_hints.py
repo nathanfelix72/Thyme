@@ -113,7 +113,11 @@ def for_order(user_id: str, ingredients: list[Ingredient]) -> OrderSales:
     try:
         saved = get_store().get(user_id).kroger_store
         store = KrogerStore(**saved) if saved else None
-        zip_code = flipp.zip_from_address(store.address) if store else None
+        zip_code = (
+            (store.zip_code or flipp.zip_from_address(store.address))
+            if store
+            else None
+        )
         if not store or not zip_code:
             return unchecked
         ad = flipp.saved_ad(zip_code, store.name)

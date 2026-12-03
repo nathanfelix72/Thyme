@@ -154,6 +154,7 @@ def test_store_search_caches_app_token(kroger):
             "location_id": "01400390",
             "name": "Kroger - Test",
             "address": "1 Main St, Cincinnati, OH 45202",
+            "zip_code": "45202",
         }
     ]
     assert sum(url.endswith("/token") for _, url, _ in kroger.calls) == 1

@@ -29,6 +29,7 @@ class KrogerStore(BaseModel):
     location_id: str
     name: str
     address: str = ""
+    zip_code: str | None = None
 
 
 class KrogerProduct(BaseModel):
@@ -76,6 +77,7 @@ class KrogerStoreList(BaseModel):
 
 class KrogerStoreSelect(BaseModel):
     location_id: str = Field(pattern=r"^[A-Za-z0-9]{1,16}$")
+    zip_code: str | None = Field(default=None, pattern=r"^[0-9]{5}$")
 
 
 class SaleItem(BaseModel):
