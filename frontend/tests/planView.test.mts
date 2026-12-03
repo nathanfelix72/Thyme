@@ -116,3 +116,12 @@ test("the card's badge and reasons", () => {
 test("only the aims the planner can honor are offered", () => {
   assert.deepEqual(AIMS.filter((a) => !a.soon).map((a) => a.label), ["Fit my calendar", "Stay under budget", "Variety", "My favorites", "Quick", "Try a saved recipe"]);
 });
+
+test("an agent plan explains itself with its summary and each meal's reason, not the clock", () => {
+  const p = plan({ planner: "agent", summary: "Kid-friendly dinners that use up the spinach." });
+  p.meals[0] = { ...p.meals[0], why: "Mild and kid-friendly." };
+  const bullets = whyBullets(p);
+  assert.equal(bullets[0], "Kid-friendly dinners that use up the spinach.");
+  assert.ok(bullets.includes("Monday, Lemon Chicken: Mild and kid-friendly."));
+  assert.ok(!bullets.some((b) => b.includes("fits the time")));
+});

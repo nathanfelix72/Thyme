@@ -1096,3 +1096,15 @@ def test_a_skipped_meal_is_left_out_until_the_next_plan_with():
     # Each call replaces the list.
     bench.run("plan_with", {})
     assert [p.day for p in bench.plan] == [1, 2, 3] and not bench.facts.skipped
+
+
+def test_finish_reasons_land_on_the_meals():
+    from app.modules.shop.meal_debate import _Reason, _why, _with_reasons
+    from app.modules.shop.schemas import PlannedMeal
+
+    plan = [PlannedMeal(day=1, meal="dinner", recipe_id="a", title="Tacos"),
+            PlannedMeal(day=2, meal="dinner", recipe_id="b", title="Soup", why="Kept.")]
+    out = _with_reasons(plan, [_Reason(day=1, why="Kid-friendly and uses the spinach."),
+                               _Reason(day=3, why="No such meal.")])
+    assert [p.why for p in out] == ["Kid-friendly and uses the spinach.", "Kept."]
+    assert _why(" - ") == "" and _why(" Quick. ") == "Quick."

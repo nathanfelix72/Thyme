@@ -238,6 +238,8 @@ export type PlannedMeal = PlanMealLike & {
   servings?: number | null;
   source_url?: string | null;
   reason?: string;
+  /** The planner agent's reason for this meal. */
+  why?: string;
 };
 
 export type MealPlan = {
@@ -255,6 +257,9 @@ export type MealPlan = {
   leftover_offers?: LeftoverOffer[];
   planner?: "agent"; // made by the planner agent (changes go back to it by debate_id)
   debate_id?: string;
+  /** The planner agent's own words: how the plan answers what the person asked. */
+  summary?: string;
+  trade_offs?: string[];
 };
 
 export type ChatReply = {
@@ -349,6 +354,7 @@ export function budgetBadge(plan: MealPlan | null): string | null {
 
 /** The short reasons under "Why these meals?". */
 export function whyBullets(plan: MealPlan): string[] {
+  if (plan.planner === "agent") return agentWhy(plan);
   const out: string[] = [];
   for (const m of plan.meals) if (m.status === "busy_day" && m.busy_note) out.push(`${weekdayName(m.date)}: ${m.busy_note}`);
   if (plan.meals.some((m) => m.status === "proposed" && !m.fixed)) out.push("Each recipe fits the time you have that evening.");
@@ -358,6 +364,20 @@ export function whyBullets(plan: MealPlan): string[] {
     if (b.sale_items.length) out.push(`On sale this week: ${joinNames(b.sale_items.slice(0, 3))}.`);
   }
   return [...new Set(out)].slice(0, 4);
+}
+
+/** An agent plan explains itself: its summary, then each night's own reason (what was asked, not just the clock). */
+function agentWhy(plan: MealPlan): string[] {
+  const out: string[] = [];
+  if (plan.summary?.trim()) out.push(plan.summary.trim());
+  for (const m of plan.meals) {
+    const why = m.why?.trim();
+    if (why && m.meal_name) out.push(`${weekdayName(m.date)}, ${m.meal_name}: ${why}`);
+    else if (m.status === "busy_day" && m.busy_note) out.push(`${weekdayName(m.date)}: ${m.busy_note}`);
+  }
+  for (const t of plan.trade_offs ?? []) if (t.trim()) out.push(t.trim());
+  if (plan.budget?.status === "ok" && plan.budget.estimated_total != null) out.push(`Groceries come to about ${budgetBadge(plan)}.`);
+  return [...new Set(out)];
 }
 
 // ---------------------------------------------------------------------------------------- failures

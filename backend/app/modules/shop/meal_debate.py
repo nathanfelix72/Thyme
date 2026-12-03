@@ -455,7 +455,7 @@ def _check(meals: list[_Meal], facts: _Facts) -> tuple[list[PlannedMeal], list[s
                 )
         out[(m.day, m.meal)] = PlannedMeal(
             day=m.day, meal=m.meal, recipe_id=rid, title=candidate.title,
-            leftovers_from_day=m.leftovers_from_day, why=m.why.strip(),
+            leftovers_from_day=m.leftovers_from_day, why=_why(m.why),
         )
     missing = [s for s in facts.slots if s not in out]
     if missing:
@@ -463,6 +463,12 @@ def _check(meals: list[_Meal], facts: _Facts) -> tuple[list[PlannedMeal], list[s
             "Not filled: " + ", ".join(f"{facts.day_label(d)} {m}" for d, m in missing) + "."
         )
     return [out[s] for s in facts.slots if s in out], problems
+
+
+def _why(text: str) -> str:
+    """A meal's reason, or "" for the placeholder a plan_with meal carries."""
+    text = text.strip()
+    return "" if text in {"", "-"} else text
 
 
 def _warnings(plan: list[PlannedMeal], facts: _Facts) -> list[str]:
@@ -606,6 +612,12 @@ class price_plan(BaseModel):
         "this call. Shown to them as your reasoning."))
 
 
+class _Reason(BaseModel):
+    day: int
+    meal: Literal["breakfast", "lunch", "dinner"] = "dinner"
+    why: str = Field(description="One short sentence for the person.")
+
+
 class finish(BaseModel):
     """Finish: submit the working plan. Refused while it breaks a rule
     (and, with a strict budget, while it costs more than the budget)."""
@@ -620,6 +632,12 @@ class finish(BaseModel):
     trade_offs: list[str] = Field(
         default_factory=list, description="The main trade-offs, one line each."
     )
+    reasons: list[_Reason] = Field(default_factory=list, description=(
+        "One per meal in the plan (leftovers too): why it's in this plan, "
+        "in terms of what the person asked for and the week's focus (it's "
+        "kid-friendly, it uses up the spinach, the chicken is on sale, it "
+        "doubles for Thursday's leftovers). Never just that it fits the "
+        "schedule: the app checks time itself."))
 
 
 PLANNER_TOOLS: dict[str, type[BaseModel]] = {
@@ -857,6 +875,14 @@ class _Bench:
         return {"finished": True}
 
 
+def _with_reasons(plan: list[PlannedMeal], reasons: list[_Reason]) -> list[PlannedMeal]:
+    """The finish call's reason for each meal, on the meal (plan_with's
+    meals have none of their own)."""
+    by_slot = {(r.day, r.meal): r.why.strip() for r in reasons if r.why.strip()}
+    return [p.model_copy(update={"why": by_slot[(p.day, p.meal)]}) if (p.day, p.meal) in by_slot else p
+            for p in plan]
+
+
 def batches(plan: list[PlannedMeal], facts: _Facts) -> list[PlannedMeal]:
     """How many times to make each cooked recipe: enough for its meal and
     every meal of leftovers from it, rounded up to a half batch."""
@@ -955,8 +981,9 @@ def _rules() -> str:
         "meals to plan, call search_recipes for more. Then call plan_with with "
         "the ones that fit in prefer (\"more of this\") and the ones that clearly "
         "don't in avoid (\"none of this\"). Check the plan: if a meal still "
-        "doesn't fit the wish, change it. Say in the summary how each meal "
-        "meets the wish.\n"
+        "doesn't fit the wish, change it. In finish, say how the plan meets "
+        "the wishes in the summary, and give each meal its own reason that "
+        "names the wish or goal it serves.\n"
         "Money: when the person mentions cost (cheap, save money, tight week, "
         "a budget), put cost_per_serving in plan_with's focus. When there's a "
         "budget, call price_plan before finish, and if the plan is over it, "
@@ -1614,6 +1641,8 @@ def _graph(job: _Job) -> Any:
             if bench.problems:
                 plan = _fill_gaps(plan, facts)
         summary = bench.finished.summary.strip() if bench.finished else ""
+        if bench.finished is not None:
+            plan = _with_reasons(plan, bench.finished.reasons)
         if facts.skipped:
             notes.append("Not planned: " + ", ".join(
                 f"{facts.day_label(d)} {m} ({why})" for (d, m), why in facts.skipped.items()) + ".")
