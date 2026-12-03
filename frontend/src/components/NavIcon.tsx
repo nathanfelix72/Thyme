@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 
-// Line-only page icons, in the same style as the recipe stickers.
+// Line-only icons (pages and a few small markers), in the same style as the recipe stickers.
 // Colors come from CSS variables so the active nav row can flip them:
 // --ni-fill (white shapes), --ni-accent (citrus), --ni-stroke (outline), --ni-sw (stroke width).
 
@@ -9,7 +9,7 @@ const A = "var(--ni-accent)";
 const K = "var(--ni-stroke)";
 const W = "var(--ni-sw)";
 
-export type NavIconName = "explore" | "library" | "plan" | "shop" | "cart" | "pantry" | "budget" | "admin";
+export type NavIconName = "explore" | "library" | "plan" | "shop" | "cart" | "pantry" | "budget" | "admin" | "leftovers" | "sparkle" | "sprig" | "pencil";
 
 
 const PATHS: Record<NavIconName, ReactElement> = {
@@ -21,6 +21,10 @@ const PATHS: Record<NavIconName, ReactElement> = {
   pantry: <><rect x="20" y="9" width="24" height="9" rx="3" fill={A} stroke={K} strokeWidth={W} strokeLinejoin="round" /><path d="M22 18 H42 C45 18 47 20 47 23 V48 C47 51 45 54 42 54 H22 C19 54 17 51 17 48 V23 C17 20 19 18 22 18 Z" fill={F} stroke={K} strokeWidth={W} strokeLinejoin="round" /><rect x="23" y="29" width="18" height="13" rx="2.5" fill={A} stroke={K} strokeWidth={W} strokeLinejoin="round" /><path d="M27 35.5 H37" fill="none" stroke={K} strokeWidth={W} strokeLinecap="round" strokeLinejoin="round" /></>,
   budget: <><path d="M26 25 L23 15 L32 21" fill={F} stroke={K} strokeWidth={W} strokeLinejoin="round" /><ellipse cx="31" cy="37" rx="19" ry="14" fill={F} stroke={K} strokeWidth={W} strokeLinejoin="round" /><path d="M48 31.5 H53 C54.6 31.5 55.5 32.4 55.5 34 V39.5 C55.5 41.1 54.6 42 53 42 H48.5" fill={F} stroke={K} strokeWidth={W} strokeLinejoin="round" /><path d="M51.5 35.5 V38" fill="none" stroke={K} strokeWidth={W} strokeLinecap="round" strokeLinejoin="round" /><path d="M22 49 V55" fill="none" stroke={K} strokeWidth={W} strokeLinecap="round" strokeLinejoin="round" /><path d="M39 49 V55" fill="none" stroke={K} strokeWidth={W} strokeLinecap="round" strokeLinejoin="round" /><path d="M12.5 35 C8.5 34.5 8.5 29 12 29" fill="none" stroke={K} strokeWidth={W} strokeLinecap="round" strokeLinejoin="round" /><circle cx="43" cy="32" r="1.6" fill={K} /><path d="M26 24.5 H36" fill="none" stroke={K} strokeWidth={W} strokeLinecap="round" strokeLinejoin="round" /><circle cx="31" cy="12" r="6" fill={A} stroke={K} strokeWidth={W} strokeLinejoin="round" /></>,
   admin: <><circle cx="32" cy="21" r="10" fill={F} stroke={K} strokeWidth={W} strokeLinejoin="round" /><path d="M13 54 C13 42 21 35 32 35 C43 35 51 42 51 54 Z" fill={A} stroke={K} strokeWidth={W} strokeLinejoin="round" /></>,
+  leftovers: <><rect x="22" y="10" width="20" height="8" rx="3" fill={A} stroke={K} strokeWidth={W} strokeLinejoin="round" /><rect x="9" y="18" width="46" height="10" rx="4" fill={A} stroke={K} strokeWidth={W} strokeLinejoin="round" /><path d="M13 28 H51 L47.5 49 C47 52.5 45 54 41.5 54 H22.5 C19 54 17 52.5 16.5 49 Z" fill={F} stroke={K} strokeWidth={W} strokeLinejoin="round" /><path d="M24 39 H40" fill="none" stroke={K} strokeWidth={W} strokeLinecap="round" strokeLinejoin="round" /></>,
+  sparkle: <><path d="M28 10 C30 24 36 31 50 34 C36 37 30 44 28 58 C26 44 20 37 6 34 C20 31 26 24 28 10 Z" fill={A} stroke={K} strokeWidth={W} strokeLinejoin="round" /><path d="M49 8 C50 13 52 15 57 16 C52 17 50 19 49 24 C48 19 46 17 41 16 C46 15 48 13 49 8 Z" fill={F} stroke={K} strokeWidth={W} strokeLinejoin="round" /></>,
+  sprig: <><path d="M28 57 C28 44 31 32 37 20" fill="none" stroke={K} strokeWidth={W} strokeLinecap="round" strokeLinejoin="round" /><g transform="translate(30 44) rotate(-55)"><path d="M0 0 C-5 -4 -5 -12 0 -16 C5 -12 5 -4 0 0 Z" fill={A} stroke={K} strokeWidth={W} strokeLinejoin="round" /></g><g transform="translate(33 40) rotate(55)"><path d="M0 0 C-5 -4 -5 -12 0 -16 C5 -12 5 -4 0 0 Z" fill={A} stroke={K} strokeWidth={W} strokeLinejoin="round" /></g><g transform="translate(32 30) rotate(-48)"><path d="M0 0 C-5 -4 -5 -12 0 -16 C5 -12 5 -4 0 0 Z" fill={A} stroke={K} strokeWidth={W} strokeLinejoin="round" /></g><g transform="translate(35 27) rotate(50)"><path d="M0 0 C-5 -4 -5 -12 0 -16 C5 -12 5 -4 0 0 Z" fill={A} stroke={K} strokeWidth={W} strokeLinejoin="round" /></g><g transform="translate(37 20) rotate(8)"><path d="M0 0 C-5 -4 -5 -12 0 -16 C5 -12 5 -4 0 0 Z" fill={A} stroke={K} strokeWidth={W} strokeLinejoin="round" /></g></>,
+  pencil: <><path d="M11 53 L15 39 L41 13 C43 11 46 11 48 13 L51 16 C53 18 53 21 51 23 L25 49 Z" fill={F} stroke={K} strokeWidth={W} strokeLinejoin="round" /><path d="M11 53 L15 39 L25 49 Z" fill={A} stroke={K} strokeWidth={W} strokeLinejoin="round" /><path d="M36 18 L46 28" fill="none" stroke={K} strokeWidth={W} strokeLinecap="round" strokeLinejoin="round" /></>,
 };
 
 export function NavIcon({ name, size = 26 }: { name: NavIconName; size?: number }) {

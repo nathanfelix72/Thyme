@@ -7,6 +7,11 @@
   --leaf: #3f6b45;
   --leaf-deep: #2a4a30;
   --citrus: #c6d96a;
+  /* components/NavIcon.tsx, outside the sidebar (which sets its own). */
+  --ni-fill: #ffffff;
+  --ni-accent: #c6d96a;
+  --ni-stroke: #2a4a30;
+  --ni-sw: 2.4;
   --success: #25562b;
   --success-bg: #dcebd3;
   --warning: #754a00;
@@ -48,6 +53,11 @@
   --leaf: #7faf7f;
   --leaf-deep: #a5c89a;
   --citrus: #c6d96a;
+  /* components/NavIcon.tsx, outside the sidebar (which sets its own). */
+  --ni-fill: #2a3a2a;
+  --ni-accent: #c6d96a;
+  --ni-stroke: #d7e8cf;
+  --ni-sw: 2.4;
   --success: #bfe0b4;
   --success-bg: #22381f;
   --warning: #f2c966;

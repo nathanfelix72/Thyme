@@ -1,3 +1,4 @@
+import { NavIcon } from "../../components/NavIcon";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { apiFetch } from "../../lib/api";
@@ -30,7 +31,7 @@ export function LeftoversStrip() {
       <ul>
         {shown.map((line) => (
           <li key={line.id}>
-            <span aria-hidden="true">♻</span>
+            <span aria-hidden="true"><NavIcon name="leftovers" size={22} /></span>
             <span className="explore-leftover-text">{line.text}</span>
             <Link className="explore-leftover-btn" to="/plan">Plan it</Link>
           </li>

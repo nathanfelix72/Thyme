@@ -1,3 +1,4 @@
+import { NavIcon } from "../components/NavIcon";
 import { Link, Navigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 
@@ -31,7 +32,7 @@ export function Home() {
               <span className="hero-leaf leaf-three" />
               <span className="hero-tomato" />
               <span className="hero-carrot" />
-              <span className="hero-herb">✳</span>
+              <span className="hero-herb"><NavIcon name="sprig" size={56} /></span>
             </div>
             <span className="hero-note hero-note-top">A week that works for you</span>
             <span className="hero-note hero-note-bottom">Plan · cook · enjoy</span>

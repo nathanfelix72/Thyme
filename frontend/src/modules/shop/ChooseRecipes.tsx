@@ -1,3 +1,4 @@
+import { NavIcon } from "../../components/NavIcon";
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { useAuth } from "../../auth/AuthContext";
 import { apiFetch } from "../../lib/api";
@@ -747,7 +748,7 @@ export function Calendar({
                           aria-label={`I'm already making something for ${where}`}
                           onClick={() => set(key, { kind: "making", title: "" })}
                         >
-                          ✎
+                          <NavIcon name="pencil" size={16} />
                         </button>
                       </div>
                     </td>

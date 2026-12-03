@@ -1,3 +1,4 @@
+import { NavIcon } from "../../components/NavIcon";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../../auth/AuthContext";
@@ -105,7 +106,7 @@ export function PantryPage() {
               const today = localToday();
               const stale = item.expired || (item.use_by ?? "9999") < today;
               return <li key={item.id} className={stale ? "is-expired" : item.expected ? "is-expected" : ""}>
-                <div className="pantry-item-icon" aria-hidden="true">♻</div>
+                <div className="pantry-item-icon" aria-hidden="true"><NavIcon name="leftovers" size={22} /></div>
                 <div className="pantry-item-main">
                   <strong>{item.name}</strong>
                   <span className={stale ? "leftover-expired" : ""}>{item.servings} {item.servings === 1 ? "serving" : "servings"} · {expiryLabel(item, today)}</span>
@@ -129,7 +130,7 @@ export function PantryPage() {
         </div>
         {filtered.length ? <ul className="pantry-list">
           {filtered.map((item) => <li key={item.id}>
-            <div className="pantry-item-icon" aria-hidden="true">✦</div>
+            <div className="pantry-item-icon" aria-hidden="true"><NavIcon name="sparkle" size={20} /></div>
             <div className="pantry-item-main"><strong>{item.name}</strong><span>{item.quantity || "On hand"}</span></div>
             <button type="button" className="text-btn pantry-remove" disabled={busy} onClick={() => void removeItem(item)} aria-label={`Remove ${item.name}`}>Remove</button>
           </li>)}
