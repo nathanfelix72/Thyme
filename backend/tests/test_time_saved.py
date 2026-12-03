@@ -51,7 +51,7 @@ def test_new_session_records_everything_for_the_log():
                               first_meal_date=date(2030, 3, 6), approved_on=date(2030, 3, 2))
     assert (s.meals_planned, s.seconds_taken, s.priced, s.baseline_minutes, s.minutes_saved) == (5, 240.0, True, 70, 66)
     assert s.minutes_planned == 4.0
-    assert s.week_start == "2030-03-03"  # the Sunday before Wednesday 6 March 2030
+    assert s.week_start == "2030-03-04"  # the Monday before Wednesday 6 March 2030
     assert s.approved_on == "2030-03-02"
 
 
@@ -156,9 +156,17 @@ def test_nothing_is_reported_without_an_approved_plan(client):
 
 
 def test_the_week_view_reports_the_plan_approved_for_that_week(client):
-    client.post("/api/budget/planning-sessions", json=body())  # first meal Tue 5 Mar -> week of Sun 3 Mar
-    week = client.get("/api/budget/week?start=2030-03-03").json()
+    client.post("/api/budget/planning-sessions", json=body())  # first meal Tue 5 Mar -> week of Mon 4 Mar
+    week = client.get("/api/budget/week?start=2030-03-04").json()
     assert week["time_saved"]["sessions"] == 1 and week["time_saved"]["minutes_planned"] == 4.0
     assert week["time_saved"]["minutes_saved"] == 66
-    other = client.get("/api/budget/week?start=2030-03-10").json()
+    other = client.get("/api/budget/week?start=2030-03-11").json()
     assert other["time_saved"] is None
+
+
+def test_a_record_saved_under_the_old_sunday_week_still_counts(client):
+    old = session("old-plan").model_copy(update={"week_start": "2030-03-03"})
+    store = timesaved.get_planning_session_store()
+    store.add("u", old)
+    assert timesaved.week_summary("u", "2030-03-04", store)["sessions"] == 1
+    assert timesaved.week_summary("u", "2030-03-11", store) is None

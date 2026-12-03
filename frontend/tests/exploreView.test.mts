@@ -12,11 +12,11 @@ test("greeting uses the first name when there is one", () => {
   assert.equal(firstName(undefined), null);
 });
 
-test("weeks start on Sunday, like the Plan and Budget pages", () => {
-  assert.equal(weekStart(new Date(2030, 2, 6)), "2030-03-03");  // Wednesday
-  assert.equal(weekStart(new Date(2030, 2, 3)), "2030-03-03");  // Sunday itself
-  assert.equal(weekStart(new Date(2030, 2, 9)), "2030-03-03");  // Saturday
-  assert.equal(weekStart(new Date(2030, 0, 1)), "2029-12-30");  // across a year
+test("weeks start on Monday, like the Plan and Budget pages", () => {
+  assert.equal(weekStart(new Date(2030, 2, 6)), "2030-03-04");  // Wednesday
+  assert.equal(weekStart(new Date(2030, 2, 4)), "2030-03-04");  // Monday itself
+  assert.equal(weekStart(new Date(2030, 2, 10)), "2030-03-04");  // Sunday ends the week
+  assert.equal(weekStart(new Date(2030, 0, 1)), "2029-12-31");  // across a year
 });
 
 const week = (n: number, budget?: object | null) => ({ events: Array.from({ length: n }, () => ({})), budget });

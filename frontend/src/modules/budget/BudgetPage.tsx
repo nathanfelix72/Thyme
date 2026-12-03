@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../auth/AuthContext";
-import { draftKey, parseDraft } from "../plan/planDraft.ts";
+import { draftKey, moveSundayDrafts, parseDraft } from "../plan/planDraft.ts";
+import { mondayOf } from "../plan/planView.ts";
 import { apiFetch } from "../../lib/api";
 import { AuthGate } from "../rag/AuthGate";
 import { BudgetHero, BudgetTiles } from "./BudgetHero";
@@ -24,16 +25,11 @@ function parseDate(value: string) {
   const [y, m, d] = value.split("-").map(Number);
   return new Date(y, m - 1, d);
 }
-/** The Sunday on or before `d` (the Plan page's weeks start on Sunday). */
-function sundayOf(d: Date) {
-  const out = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  out.setDate(out.getDate() - out.getDay());
-  return out;
-}
 /** The unconfirmed plan for that week (saved by the Plan page), so its ingredients can be ordered too. */
 function draftBudget(user: string, week: string): PlanBudget | null {
   try {
     const today = isoDate(new Date());
+    moveSundayDrafts(window.localStorage, user);
     return parseDraft(window.localStorage.getItem(draftKey(user, week)), today)?.run.plan?.budget ?? null;
   } catch {
     return null;
@@ -47,7 +43,7 @@ export function BudgetPage() {
   const { hash } = useLocation();
   const [weekStart, setWeekStart] = useState(() => {
     const asked = query.get("week");
-    return isoDate(sundayOf(asked && /^\d{4}-\d{2}-\d{2}$/.test(asked) ? parseDate(asked) : new Date()));
+    return isoDate(mondayOf(asked && /^\d{4}-\d{2}-\d{2}$/.test(asked) ? parseDate(asked) : new Date()));
   });
   const [week, setWeek] = useState<Week | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -125,7 +121,7 @@ export function BudgetPage() {
     await Promise.all([loadWeek(weekStart), loadSpent(weekStart)]);
   }
 
-  const thisWeek = isoDate(sundayOf(new Date()));
+  const thisWeek = isoDate(mondayOf(new Date()));
   // Until the shown week's numbers arrive, show nothing rather than the last week's.
   const shown = week?.week_start === weekStart ? week : null;
   const spent = spentData?.week_start === weekStart ? spentData : null;

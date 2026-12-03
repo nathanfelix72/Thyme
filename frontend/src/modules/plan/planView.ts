@@ -54,9 +54,10 @@ export function addDays(iso: string, n: number): string {
   return isoDate(d);
 }
 
-export function sundayOf(d: Date): Date {
+/** The Monday on or before `d`: weeks run Monday to Sunday. */
+export function mondayOf(d: Date): Date {
   const copy = new Date(d);
-  copy.setDate(copy.getDate() - copy.getDay());
+  copy.setDate(copy.getDate() - ((copy.getDay() + 6) % 7));
   copy.setHours(0, 0, 0, 0);
   return copy;
 }

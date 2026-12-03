@@ -2,11 +2,11 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { apiFetch } from "../../lib/api";
 import type { PlanBudget } from "../budget/budgetView";
-import { isoDate, listLine, parseDate, sundayOf } from "./planView.ts";
+import { isoDate, listLine, parseDate, mondayOf } from "./planView.ts";
 
 /** After "Add to calendar": the grocery list for the week's confirmed dinners, the same one the Budget page shows. */
 export function ShoppingCard({ date, timezone }: { date: string; timezone: string }) {
-  const week = isoDate(sundayOf(parseDate(date)));
+  const week = isoDate(mondayOf(parseDate(date)));
   const [budget, setBudget] = useState<PlanBudget | null>(null);
   const [loaded, setLoaded] = useState(false);
 

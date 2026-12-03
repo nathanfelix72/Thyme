@@ -2,7 +2,7 @@
 // the summary numbers and the headings. Free of React so `npm test` covers it.
 import { isPostable, optionTitle } from "../calendar/busyDays.ts";
 import type { PlanBudget } from "../budget/budgetView.ts";
-import { addDays, joinNames, money, parseDate, shortDate, sundayOf, isoDate, weekdayName, weekdayShort } from "./planView.ts";
+import { addDays, joinNames, money, parseDate, shortDate, mondayOf, isoDate, weekdayName, weekdayShort } from "./planView.ts";
 import type { DayLabel, MealPlan, PlannedMeal, WeekDay } from "./planView.ts";
 
 export type CardMeal = {
@@ -99,10 +99,10 @@ export function buildCards(input: {
   start: string; days: WeekDay[]; plan: MealPlan | null; added: Set<string>; budget: BudgetWeek | null; today: string; timezone: string;
 }): DayCard[] {
   const { start, days, plan, added, budget, today, timezone } = input;
-  // A draft can run past Saturday ("today through Sunday"): those nights get cards too, never hidden.
+  // A draft can hold nights outside the week: those get cards too, never hidden.
   const week = Array.from({ length: 7 }, (_, i) => addDays(start, i));
-  const beyond = [...new Set((plan?.meals ?? []).map((m) => m.date).filter((d) => d > week[6]))].sort();
-  return [...week, ...beyond].map((date) => {
+  const beyond = [...new Set((plan?.meals ?? []).map((m) => m.date).filter((d) => d > week[6] || d < week[0]))].sort();
+  return [...week, ...beyond].sort().map((date) => {
     const day: WeekDay = days.find((d) => d.date === date) ?? { date, label: "unknown", free_minutes: null };
     const confirmed = confirmedDinner(day, days.find((d) => d.date === addDays(date, -1)), budget, timezone);
     const drafted = plan ? draftDinner(plan.meals.find((m) => m.date === date), plan, added.has(date)) : null;
@@ -119,7 +119,7 @@ export function buildCards(input: {
 
 /** "This week" / "Next week" / "Week of Dec 13". */
 export function weekTitle(start: string, today: string): string {
-  const current = isoDate(sundayOf(parseDate(today)));
+  const current = isoDate(mondayOf(parseDate(today)));
   if (start === current) return "This week";
   if (start === addDays(current, 7)) return "Next week";
   return `Week of ${shortDate(start)}`;

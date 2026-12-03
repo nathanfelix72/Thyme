@@ -18,16 +18,16 @@ export function WeekHeader({ start, today, days, busy, onPrev, onNext, actions }
   const summary = busySummary(days);
   return (
     <header className="week-head">
-      <div>
-        <p className="eyebrow">Plan</p>
+      <p className="eyebrow">Plan</p>
+      <div className="week-head__row">
         <div className="week-head__title">
           <h1>{weekTitle(start, today)}</h1>
           <button type="button" aria-label="Previous week" onClick={onPrev} disabled={busy}>‹</button>
           <button type="button" aria-label="Next week" onClick={onNext} disabled={busy}>›</button>
         </div>
-        <p className="week-head__sub">{dateRange(start)}{summary ? ` · ${summary}` : ""}</p>
+        <div className="week-head__actions">{actions}</div>
       </div>
-      <div className="week-head__actions">{actions}</div>
+      <p className="week-head__sub">{dateRange(start)}{summary ? ` · ${summary}` : ""}</p>
     </header>
   );
 }
@@ -46,9 +46,11 @@ export function SummaryBar({ cards, budget, week, draft, showFull, onToggleFull,
   return (
     <section className="week-summary" aria-label="Week summary">
       <div className="week-summary__row">
-        <strong>{countsLine(cards)}</strong>
-        {spent ? <span>{spent}</span> : null}
-        {saved ? <span>{saved}</span> : null}
+        <span className="week-summary__stats">
+          <strong>{countsLine(cards)}</strong>
+          {spent ? <span>{spent}</span> : null}
+          {saved ? <span>{saved}</span> : null}
+        </span>
         <span className="week-summary__links">
           <Link className="plan-link" to={`/budget?week=${week}#grocery-list`}>
             Shopping list{items ? ` (${items} item${items === 1 ? "" : "s"})` : ""} →
@@ -91,7 +93,7 @@ export function DayCards({ cards, recipes, onOpen, extra, itemProps }: {
   return (
     <ol className="day-cards">
       {cards.map((card) => {
-        const word = labelWord(card.label);
+        const word = card.past ? "Past" : labelWord(card.label);
         return (
           <li key={card.date} data-date={card.date} {...itemProps?.(card)}
             className={`day-card${card.today ? " is-today" : ""}${card.past ? " is-past" : ""}${card.dinner ? (card.dinner.draft ? " is-draft" : " is-solid") : ""}`}>
@@ -102,7 +104,7 @@ export function DayCards({ cards, recipes, onOpen, extra, itemProps }: {
             {word ? <span className={`day-pill is-${card.label}`}>{word}</span> : null}
             {card.dinner ? (
               <MealTile meal={card.dinner} recipes={recipes} onOpen={onOpen} />
-            ) : (
+            ) : card.past ? null : (
               <p className="day-card__none">None planned{card.label === "eating_out" ? <span>Eating out</span> : null}</p>
             )}
             {card.lunch ? <p className={`day-card__lunch${card.lunch.draft ? " is-draft" : ""}`}>Lunch: {card.lunch.title}</p> : null}

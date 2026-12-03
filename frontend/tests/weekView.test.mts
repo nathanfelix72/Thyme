@@ -39,9 +39,9 @@ test("cards show what's on the calendar, leftovers of a double batch, prep steps
 test("headings and the summary numbers", () => {
   assert.equal(countsLine(cards), "4 dinners planned, 1 open");
   assert.equal(busySummary(days), "Tuesday and Wednesday are busy");
-  assert.equal(weekTitle("2030-03-03", "2030-03-04"), "This week");
-  assert.equal(weekTitle("2030-03-10", "2030-03-04"), "Next week");
-  assert.equal(weekTitle("2030-03-17", "2030-03-04"), "Week of Mar 17");
+  assert.equal(weekTitle("2030-03-04", "2030-03-10"), "This week"); // Sunday still belongs to Monday's week
+  assert.equal(weekTitle("2030-03-11", "2030-03-04"), "Next week");
+  assert.equal(weekTitle("2030-03-18", "2030-03-04"), "Week of Mar 18");
   assert.equal(spentLine(null), null);
 });
 

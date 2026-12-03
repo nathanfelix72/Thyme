@@ -57,7 +57,27 @@ export function writeDraft(store: DraftStore, key: string, draft: Draft | null):
   }
 }
 
-/** Weeks (their Sunday) with a plan waiting, or being made right now, soonest first. */
+/** Weeks used to start on Sunday: move a draft saved under one to the Monday after, where most of it is. */
+export function moveSundayDrafts(store: DraftStore, user: string): void {
+  const prefix = draftKey(user, "");
+  try {
+    const keys = Array.from({ length: store.length }, (_, i) => store.key(i) ?? "").filter((k) => k.startsWith(prefix));
+    for (const key of keys) {
+      const [y, m, d] = key.slice(prefix.length).split("-").map(Number);
+      const week = new Date(y, m - 1, d);
+      const raw = store.getItem(key);
+      if (week.getDay() !== 0 || !raw) continue;
+      week.setDate(week.getDate() + 1);
+      const monday = `${week.getFullYear()}-${String(week.getMonth() + 1).padStart(2, "0")}-${String(week.getDate()).padStart(2, "0")}`;
+      if (!store.getItem(draftKey(user, monday))) store.setItem(draftKey(user, monday), raw);
+      store.removeItem(key);
+    }
+  } catch {
+    /* storage blocked: there is nothing to move */
+  }
+}
+
+/** Weeks (their Monday) with a plan waiting, or being made right now, soonest first. */
 export function draftWeeks(store: DraftStore, user: string, today: string, inFlight: (key: string) => boolean = () => false): string[] {
   const prefix = draftKey(user, "");
   const weeks: string[] = [];

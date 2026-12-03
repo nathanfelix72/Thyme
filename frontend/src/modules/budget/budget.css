@@ -9,6 +9,7 @@
 
 .budget-header { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 1rem; }
 .budget-header .eyebrow, .budget-header h1 { margin: 0; }
+.budget-header h1 { font-size: clamp(1.6rem, 4vw, 2.3rem); }
 .budget-header__title { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; }
 .budget-header__title button { width: 2.2rem; height: 2.2rem; border: 1px solid var(--bg-line); border-radius: var(--radius-pill); background: var(--bg-card); color: var(--ink); font-size: 1.3rem; line-height: 1; cursor: pointer; }
 .budget-header__sub { margin: .3rem 0 0; color: var(--muted); }

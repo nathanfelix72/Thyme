@@ -17,10 +17,10 @@ export function isoDate(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-/** The Sunday on or before `d`: the Plan and Budget pages' weeks start on Sunday. */
+/** The Monday on or before `d`: the Plan and Budget pages' weeks run Monday to Sunday. */
 export function weekStart(d: Date = new Date()): string {
   const out = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  out.setDate(out.getDate() - out.getDay());
+  out.setDate(out.getDate() - ((out.getDay() + 6) % 7));
   return isoDate(out);
 }
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { draftKey, draftWeeks, parseDraft, writeDraft } from "../src/modules/plan/planDraft.ts";
+import { moveSundayDrafts, draftKey, draftWeeks, parseDraft, writeDraft } from "../src/modules/plan/planDraft.ts";
 import type { Draft, DraftStore } from "../src/modules/plan/planDraft.ts";
 
 function memory(): DraftStore {
@@ -50,4 +50,14 @@ test("the weeks with a plan waiting are per account, soonest first", () => {
   writeDraft(store, draftKey("u1", "2030-03-24"), pending);
   assert.deepEqual(draftWeeks(store, "u1", "2030-03-12"), []);
   assert.deepEqual(draftWeeks(store, "u1", "2030-03-12", (k) => k === draftKey("u1", "2030-03-24")), ["2030-03-24"]);
+});
+
+test("a draft saved under an old Sunday week moves to the Monday after", () => {
+  const held = new Map([[draftKey("u", "2030-03-03"), "a"], [draftKey("u", "2030-03-11"), "b"], [draftKey("other", "2030-03-03"), "c"]]);
+  const store = {
+    get length() { return held.size; }, key: (i: number) => [...held.keys()][i] ?? null, getItem: (k: string) => held.get(k) ?? null,
+    setItem: (k: string, v: string) => void held.set(k, v), removeItem: (k: string) => void held.delete(k),
+  };
+  moveSundayDrafts(store, "u");
+  assert.deepEqual([held.get(draftKey("u", "2030-03-04")), held.has(draftKey("u", "2030-03-03")), held.get(draftKey("u", "2030-03-11")), held.get(draftKey("other", "2030-03-03"))], ["a", false, "b", "c"]);
 });

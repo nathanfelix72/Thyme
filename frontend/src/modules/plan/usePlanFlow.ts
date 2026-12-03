@@ -11,7 +11,7 @@ import { addEvents, noEventLine } from "./addEvents.ts";
 import { getBudgetWeek, getWeek, listRecipes, sendChat, warmUp } from "./planApi";
 import type { BudgetWeek } from "./weekView.ts";
 import type { PlanRecipe } from "./planApi";
-import { draftKey, draftWeeks, parseDraft, writeDraft } from "./planDraft.ts";
+import { draftKey, draftWeeks, moveSundayDrafts, parseDraft, writeDraft } from "./planDraft.ts";
 import type { Draft, Run } from "./planDraft.ts";
 import { addedLine, chatHistory, extraMeals, firstReminder, isoDate, parseDate, planFrom, replyNote, swapMessage } from "./planView.ts";
 import type { MealPlan, PlanSettings, PlannedMeal, WeekOverview } from "./planView.ts";
@@ -100,6 +100,8 @@ export function usePlanFlow(weekStart: Date, showWeek: (start: Date) => void) {
   useEffect(() => {
     if (!userId || lookedFor.current === userId) return;
     lookedFor.current = userId;
+    moveSundayDrafts(window.localStorage, userId);
+    window.dispatchEvent(new Event(CHANGED));
     const weeks = draftWeeks(window.localStorage, userId, isoDate(new Date()), (k) => working.has(k));
     if (weeks.length && !weeks.includes(start)) showWeek(parseDate(weeks[0]));
   }, [userId, start, showWeek]);

@@ -128,10 +128,9 @@ def fetch_user_email(access_token: str) -> str | None:
 
 
 def week_bounds(start: date | None = None) -> tuple[date, date]:
-    """Return [week_start, week_end) as dates. Week starts Sunday."""
+    """Return [week_start, week_end) as dates. Weeks run Monday to Sunday."""
     anchor = start or date.today()
-    # Python weekday: Mon=0 … Sun=6 → days since Sunday
-    week_start = anchor - timedelta(days=(anchor.weekday() + 1) % 7)
+    week_start = anchor - timedelta(days=anchor.weekday())  # Mon=0
     week_end = week_start + timedelta(days=7)
     return week_start, week_end
 

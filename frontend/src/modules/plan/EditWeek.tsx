@@ -225,9 +225,9 @@ export function EditWeek({ start, days, today, timezone, cards, recipes, onClose
       />
 
       <form className="plan-change" onSubmit={(e) => { e.preventDefault(); void tell(); }}>
-        <label htmlFor="edit-tell">Or tell Thyme: "move the lasagna to Thursday"</label>
+        <label htmlFor="edit-tell">Or tell Thyme a change</label>
         <div>
-          <input id="edit-tell" value={text} maxLength={500} disabled={locked} onChange={(e) => setText(e.target.value)} />
+          <input id="edit-tell" placeholder="Move the lasagna to Thursday" value={text} maxLength={500} disabled={locked} onChange={(e) => setText(e.target.value)} />
           <button type="submit" className="plan-btn plan-btn--quiet" disabled={locked || !text.trim()}>Send</button>
         </div>
         {note ? <p className="plan-quiet" role="status">{note}</p> : null}

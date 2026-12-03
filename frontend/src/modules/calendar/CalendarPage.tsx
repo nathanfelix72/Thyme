@@ -12,7 +12,7 @@ import { PlanWizard } from "../plan/PlanWizard";
 import { toRequest } from "../plan/wizard.ts";
 import { DayCards, EmptyWeek, SummaryBar, WeekHeader } from "../plan/WeekCards";
 import { buildCards, hasPlanned } from "../plan/weekView.ts";
-import { isoDate } from "../plan/planView.ts";
+import { isoDate, mondayOf } from "../plan/planView.ts";
 import { ownerOf } from "../rag/savedView";
 import { RecipeDrawer } from "../rag/RecipeDrawer";
 import type { Recipe } from "../rag/types";
@@ -52,13 +52,6 @@ const DAY_START_HOUR = 6;
 const DAY_END_HOUR = 22;
 const PX_PER_HOUR = 56;
 const HIDDEN_CALS_KEY = "thyme.plan.hiddenCalendars";
-
-function sundayOf(d: Date): Date {
-  const copy = new Date(d);
-  copy.setDate(copy.getDate() - copy.getDay()); // Sun=0
-  copy.setHours(0, 0, 0, 0);
-  return copy;
-}
 
 function readLocalHiddenCalendars(): Set<string> {
   try {
@@ -248,12 +241,12 @@ export function CalendarPage() {
   const initializedCalendar = useRef<HTMLDivElement | null>(null);
   const [status, setStatus] = useState<GoogleStatus | null>(null);
   const [week, setWeek] = useState<WeekPlan | null>(null);
-  const [weekStart, setWeekStart] = useState(() => sundayOf(new Date()));
+  const [weekStart, setWeekStart] = useState(() => mondayOf(new Date()));
   const flow = usePlanFlow(weekStart, setWeekStart);
   const [showFull, setShowFull] = useState(false);
   const [planOpen, setPlanOpen] = useState<HTMLElement | null>(null);
   const [opened, setOpened] = useState<Recipe | null>(null);
-  /** The week being edited (its Sunday), or null. */
+  /** The week being edited (its Monday), or null. */
   const [editing, setEditing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -668,7 +661,7 @@ export function CalendarPage() {
               type="button"
               className="text-btn"
               disabled={busy}
-              onClick={() => setWeekStart(sundayOf(new Date()))}
+              onClick={() => setWeekStart(mondayOf(new Date()))}
             >
               Today
             </button>

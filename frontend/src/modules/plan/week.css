@@ -1,23 +1,27 @@
 /* The Plan page's week view. Colors come from plan.css (.plan-page), so light and dark both work. */
-.week-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; flex-wrap: wrap; }
+.week-head { display: grid; gap: .3rem; }
+.week-head__row { display: flex; justify-content: space-between; align-items: center; gap: .6rem 1rem; flex-wrap: wrap; }
 .week-head .eyebrow { margin: 0; }
 .week-head__title { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
-.week-head__title h1 { margin: 0; }
+.week-head__title h1 { margin: 0; font-size: clamp(1.6rem, 4vw, 2.3rem); }
 .week-head__title button { width: 2.2rem; height: 2.2rem; border: 1px solid var(--plan-line); border-radius: var(--radius-pill); background: var(--plan-card); color: var(--ink); font-size: 1.3rem; line-height: 1; cursor: pointer; }
 .week-head__title button:disabled { opacity: .5; cursor: default; }
-.week-head__sub { margin: .3rem 0 0; color: var(--muted); }
-.week-head__actions { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.week-head__sub { margin: 0; color: var(--muted); }
+.week-head__actions { display: flex; align-items: center; justify-content: flex-end; gap: .6rem; flex-wrap: wrap; margin-left: auto; }
 .plan-btn--big { padding: .85rem 1.7rem; font-size: 1.05rem; }
 
 .week-summary { background: var(--plan-card); border: 1px solid var(--plan-line); border-radius: var(--radius-md); padding: .8rem 1.1rem; display: grid; gap: .8rem; grid-template-columns: minmax(0, 1fr); }
-.week-summary__row { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1.4rem; font-size: .92rem; }
-.week-summary__links { display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; margin-left: auto; }
+.week-summary__row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1.4rem; font-size: .92rem; }
+.week-summary__stats { flex: 1 1 14rem; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: .2rem 1.1rem; }
+.week-summary__stats strong { flex-basis: 100%; }
+.week-summary__links { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem 1.1rem; margin-left: auto; }
 
 .day-cards { list-style: none; margin: 0; padding: 0 0 .4rem; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(6.9rem, 1fr); gap: .6rem; overflow-x: auto; scroll-snap-type: x proximity; }
 .day-card { scroll-snap-align: start; display: flex; flex-direction: column; gap: .45rem; min-width: 0; min-height: 15rem; padding: .55rem; border: 1px solid var(--plan-line); border-radius: var(--radius-md); background: var(--plan-card); }
 .day-card.is-today { border: 2px solid var(--leaf); }
 .day-card.is-draft { border: 2px dashed var(--leaf); }
-.day-card.is-past { opacity: .55; }
+.day-card.is-past { opacity: .55; min-height: 0; align-self: start; }
+.day-card.is-past .day-meal__pic { max-width: 3rem; }
 .day-card__date { margin: 0; display: flex; justify-content: space-between; align-items: center; gap: .3rem; font-size: .85rem; }
 .day-card__date strong { font-size: 1.15rem; }
 .day-card__today { font-size: .72rem; font-weight: 800; color: var(--leaf-deep); text-transform: uppercase; }
@@ -47,7 +51,8 @@ button.day-meal__open { cursor: pointer; }
 .plan-flow--wide, .plan-page .plan-workspace-header { max-width: 1100px; }
 @media (max-width: 640px) {
   .day-cards { grid-auto-columns: 10.5rem; }
-  .week-summary__links { margin-left: 0; }
+  .week-summary__links { margin-left: 0; justify-content: flex-start; }
+  .week-head__actions { margin-left: 0; justify-content: flex-start; }
 }
 
 /* Draft review */

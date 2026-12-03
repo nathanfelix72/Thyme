@@ -203,7 +203,7 @@ def google_disconnect(user_id: str = Depends(get_current_user_id)) -> GoogleStat
 def week_plan(
     start: str | None = Query(
         default=None,
-        description="Week start date YYYY-MM-DD (defaults to Sunday of current week).",
+        description="Week start date YYYY-MM-DD (defaults to Monday of current week).",
     ),
     user_id: str = Depends(get_current_user_id),
 ) -> WeekPlan:

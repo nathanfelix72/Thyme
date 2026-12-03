@@ -17,7 +17,7 @@ so totals can be shown, e.g. "Time saved this month" on the Budget page.
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
@@ -54,7 +54,7 @@ class PlanningSession(BaseModel):
     session_id: str
     created_at: str  # UTC, ISO
     approved_on: str  # the user's local date, YYYY-MM-DD (for "this month")
-    week_start: str  # the Sunday that starts the planned week, YYYY-MM-DD
+    week_start: str  # the Monday that starts the planned week (records from before: the Sunday), YYYY-MM-DD
     meals_planned: int = Field(ge=1)
     seconds_taken: float = Field(ge=0)
     priced: bool = False
@@ -70,7 +70,7 @@ def new_session(
     session_id: str, *, meals_planned: int, seconds_taken: float, priced: bool,
     first_meal_date: date, approved_on: date, now: datetime | None = None,
 ) -> PlanningSession:
-    from app.modules.calendar.google_client import week_bounds  # same Sunday-start weeks as the Plan page
+    from app.modules.calendar.google_client import week_bounds  # same Monday-start weeks as the Plan page
 
     seconds = max(0.0, min(float(seconds_taken), MAX_SECONDS))
     return PlanningSession(
@@ -209,5 +209,7 @@ def month_summary(user_id: str, month: str, store: PlanningSessionStore | None =
 
 def week_summary(user_id: str, week_start: str, store: PlanningSessionStore | None = None) -> dict[str, Any] | None:
     """Planning done for the week starting `week_start`, or None if no plan was approved for it."""
-    sessions = [s for s in (store or get_planning_session_store()).list_for_user(user_id) if s.week_start == week_start]
+    # Weeks used to start on Sunday: a record saved under the day before belongs to this week.
+    starts = {week_start, (date.fromisoformat(week_start) - timedelta(days=1)).isoformat()}
+    sessions = [s for s in (store or get_planning_session_store()).list_for_user(user_id) if s.week_start in starts]
     return {**summarize(sessions), "assumptions": ASSUMPTIONS} if sessions else None
