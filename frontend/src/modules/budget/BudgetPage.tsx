@@ -120,7 +120,7 @@ export function BudgetPage() {
   const spent = spentData?.week_start === weekStart ? spentData : null;
   const budget = shown?.budget ?? null;
   const planned = budget?.status === "ok" ? budget.estimated_total : null;
-  const weekly = spent?.budget ?? budget?.budget ?? null;
+  const weekly = spent?.budget ?? null; // the saved weekly budget, as in the header box
   const hero = shown && spent ? heroSummary({ budget: weekly, planned, spent: spent.spent, inCart: spent.in_cart }) : null;
   const lunches = shown?.events.filter((e) => e.extra === "lunch").length ?? 0;
   const dinners = (shown?.events.length ?? 0) - lunches;
