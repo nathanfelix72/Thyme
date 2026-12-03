@@ -801,7 +801,7 @@ export function CalendarPage() {
               onClose={() => setPlanOpen(null)}
               onSubmit={(choices) => {
                 setPlanOpen(null);
-                const ids = new Map(flow.recipes.map((r) => [(r as { title: string }).title.toLowerCase(), r.recipe_id]));
+                const ids = new Map(flow.recipes.map((r) => [r.title.toLowerCase(), r.recipe_id]));
                 const { settings, message: text, said } = toRequest(choices, flow.days, ids);
                 void flow.planWith(settings, text, said);
               }}

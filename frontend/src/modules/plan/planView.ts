@@ -1,6 +1,6 @@
 // The Plan page's pure logic: reading the prompt, choosing which nights to plan, the conversation sent to the
 // planner (/api/calendar/chat), and every sentence the plan card shows. Free of React so `npm test` covers it.
-import { busyIntent, forChat, isPlanned, isPostable, optionTitle, optionWhen } from "../calendar/busyDays.ts";
+import { busyIntent, forChat, isPostable, optionTitle, optionWhen } from "../calendar/busyDays.ts";
 import type { BusyKind, LeftoverOffer, PlanEvent, PlanMealLike } from "../calendar/busyDays.ts";
 import type { PlanBudget } from "../budget/budgetView.ts";
 
@@ -84,31 +84,6 @@ export function labelWord(label: DayLabel): string {
   return LABEL_WORDS[label];
 }
 
-/** "75 min to cook" / "No evening time" / "Eating out"; nothing when the calendar can't be read. */
-export function freeText(day: WeekDay): string {
-  if (day.label === "eating_out") return "Eating out";
-  if (day.label === "past" || day.free_minutes == null) return "";
-  if (day.free_minutes < 20) return "No evening time";
-  return `${day.free_minutes} min to cook`;
-}
-
-/** The one line under the strip, before a plan exists. */
-export function weekSummary(days: WeekDay[]): string {
-  const live = days.filter((d) => d.label !== "past");
-  const busy = live.filter((d) => d.label === "busy").map((d) => weekdayName(d.date));
-  const out = live.filter((d) => d.label === "eating_out").map((d) => weekdayName(d.date));
-  const parts: string[] = [];
-  if (busy.length) parts.push(`${joinNames(busy)} ${busy.length === 1 ? "is" : "are"} busy.`);
-  if (out.length) parts.push(`You're eating out ${joinNames(out)}.`);
-  if (!parts.length) {
-    if (live.length && live.every((d) => d.label === "unknown")) return "";
-    return live.length ? "Your evenings look open." : "";
-  }
-  return parts.join(" ");
-}
-
-export const DRAFT_NOTE = "Dashed meals are a draft. Nothing is on your calendar yet.";
-
 // ---------------------------------------------------------------------------------------- reading the prompt
 
 export type ParsedPrompt = {
@@ -178,54 +153,6 @@ export function parsePrompt(raw: string): ParsedPrompt {
   };
 }
 
-// ---------------------------------------------------------------------------------------- which nights to plan
-
-export type Cell = { kind: "plan" } | { kind: "making"; title: string };
-
-/** Day n (1-based, day 1 = the strip's first day) -> the meals to plan, from a typed prompt and the calendar.
- *  Dinners on days that are not "Eating out" and not in the past, unless the prompt said otherwise. */
-export function cellsFromPrompt(days: WeekDay[], parsed: ParsedPrompt): Record<string, Cell> {
-  const cells: Record<string, Cell> = {};
-  days.forEach((day, n) => {
-    if (day.label === "past") return;
-    const weekday = parseDate(day.date).getDay();
-    if (parsed.weekdays) {
-      if (!parsed.weekdays.includes(weekday)) return;
-    } else if (day.label === "eating_out") {
-      return;
-    }
-    cells[`${n + 1}-dinner`] = { kind: "plan" };
-  });
-  return cells;
-}
-
-/** The Customize grid starts from the calendar: dinners every evening that isn't eating out. */
-export function defaultCells(days: WeekDay[]): Record<string, Cell> {
-  return cellsFromPrompt(days, { weekdays: null, meals: null, servings: null, budget: null });
-}
-
-/** The dates of the grid's dinners, in order. */
-export function dinnerDates(cells: Record<string, Cell>, start: string): string[] {
-  return Object.keys(cells)
-    .filter((key) => key.endsWith("-dinner"))
-    .map((key) => Number(key.split("-")[0]))
-    .sort((a, b) => a - b)
-    .map((day) => addDays(start, day - 1));
-}
-
-/** Named nights that have already gone by, to say so instead of silently dropping them. */
-export function passedNights(days: WeekDay[], parsed: ParsedPrompt): string[] {
-  if (!parsed.weekdays) return [];
-  return days.filter((d) => d.label === "past" && parsed.weekdays!.includes(parseDate(d.date).getDay())).map((d) => weekdayName(d.date));
-}
-
-export const wantsNextWeek = (prompt: string): boolean => /\bnext week\b/i.test(prompt);
-
-/** Her validation, kept: every "I'm making it" meal needs a recipe picked from the list. */
-export function unpickedCount(cells: Record<string, Cell>, titles: Set<string>): number {
-  return Object.values(cells).filter((c) => c.kind === "making" && !titles.has(c.title.trim().toLowerCase())).length;
-}
-
 // ---------------------------------------------------------------------------------------- aims
 
 export type AimId =
@@ -250,34 +177,6 @@ export const AIMS: Aim[] = [
 ];
 
 export const COMING_SOON = "Coming soon";
-
-/** Pre-selected: the calendar when it's connected and the budget when one is set. */
-export function defaultAims(opts: { calendar: boolean; budget: number | null }): AimId[] {
-  return [...(opts.calendar ? ["calendar" as const] : []), ...(opts.budget ? ["budget" as const] : [])];
-}
-
-/** The Customize panel's choices as the planner takes them. */
-export function customSettings(form: {
-  start: string; cells: Record<string, Cell>; servings: number; budget: string; maxMinutes: string; leftovers: boolean;
-  aims: AimId[]; recipeIds: Map<string, string>;
-}): PlanSettings {
-  const fixed = Object.entries(form.cells).flatMap(([key, cell]) => {
-    if (cell.kind !== "making" || !key.endsWith("-dinner")) return [];
-    const id = form.recipeIds.get(cell.title.trim().toLowerCase());
-    return id ? [{ date: addDays(form.start, Number(key.split("-")[0]) - 1), recipe_id: id }] : [];
-  });
-  const cap = Number(form.budget);
-  const offered = new Set(AIMS.filter((a) => !a.soon).map((a) => a.id));
-  return {
-    dates: dinnerDates(form.cells, form.start),
-    servings: form.servings,
-    ...(cap > 0 ? { budget: cap } : {}),
-    ...(Number(form.maxMinutes) > 0 ? { max_minutes: Number(form.maxMinutes) } : {}),
-    leftovers: form.leftovers,
-    fixed,
-    aims: form.aims.filter((a) => offered.has(a) && (a !== "budget" || cap > 0)),
-  };
-}
 
 // ---------------------------------------------------------------------------------------- the request sent to the planner
 
@@ -370,55 +269,9 @@ export const swapMessage = (meal: Pick<PlannedMeal, "date">): string => `Swap ${
 
 // ---------------------------------------------------------------------------------------- the result card
 
-export type RowKind = "meal" | "busy" | "scheduled" | "empty";
-
-export type Row = {
-  date: string; weekday: string; kind: RowKind; title: string; recipe_id: string | null;
-  note: string; cost: string | null; tag: string | null; meal: PlannedMeal;
-};
-
 export function money(value: number): string {
   const rounded = Math.round(value * 100) / 100;
   return Number.isInteger(rounded) ? `$${rounded.toLocaleString("en-US")}` : `$${rounded.toFixed(2)}`;
-}
-
-function clock(value: string, timezone: string): string {
-  return new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: timezone }).format(new Date(value));
-}
-
-/** "Already scheduled: Chili (5:00 PM–6:00 PM)" -> "Chili". */
-function scheduledTitle(reason: string | undefined): string {
-  return reason?.match(/^Already scheduled: (.+?) \(/)?.[1] ?? "Already planned";
-}
-
-export function buildRows(plan: MealPlan): Row[] {
-  const costs = plan.budget?.status === "ok" ? plan.budget.meals : [];
-  return [...plan.meals]
-    .sort((a, b) => a.date.localeCompare(b.date))
-    .map((meal) => {
-      const base = { date: meal.date, weekday: weekdayName(meal.date), recipe_id: meal.recipe_id ?? null, meal };
-      const found = costs.find((c) => c.date === meal.date)?.cost;
-      const cost = found != null && found > 0 ? money(found) : null;
-      if (meal.status === "proposed") {
-        const note = [meal.duration_minutes ? `${meal.duration_minutes} min` : "", meal.start ? `start ${clock(meal.start, plan.timezone)}` : ""].filter(Boolean).join(" · ");
-        const tag = meal.fixed ? "You're making it" : meal.saved_pick ? "From Saved" : meal.batch === "double" ? "Double batch" : meal.makes_dinners ? `Makes ${meal.makes_dinners} dinners` : null;
-        return { ...base, kind: "meal" as const, title: meal.meal_name ?? "Dinner", note, cost, tag };
-      }
-      if (meal.status === "busy_day") {
-        const option = meal.busy_options?.find((o) => o.id === meal.busy_selected);
-        const skipped = meal.plan_mode === "skip" || !meal.plan_mode;
-        const title = skipped ? "No meal planned" : option ? optionTitle(option) : meal.meal_name ?? "Busy night";
-        const tag = meal.plan_mode === "leftovers" || meal.plan_mode === "pantry_leftovers" ? "Leftovers" : "Busy night";
-        return { ...base, kind: "busy" as const, title, note: option ? optionWhen(option, plan.timezone) : "", cost: skipped ? null : cost, tag };
-      }
-      if (meal.status === "already_scheduled") {
-        return { ...base, kind: "scheduled" as const, title: scheduledTitle(meal.reason), note: "Already on your calendar", cost: null, tag: null };
-      }
-      if (meal.status === "unavailable") {  // no cooking time, and no busy-night way fits either
-        return { ...base, kind: "busy" as const, title: "No dinner yet", note: meal.reason ?? "", cost: null, tag: "Busy night" };
-      }
-      return { ...base, kind: "empty" as const, title: "No dinner", note: meal.reason ?? "", cost: null, tag: null };
-    });
 }
 
 export type NightChoice = {
@@ -454,15 +307,6 @@ export function nightChoices(meal: PlannedMeal, timezone: string): NightChoice[]
   });
 }
 
-/** "5 dinners for 4 · 1 busy night". */
-export function planSubtitle(plan: MealPlan, household: number): string {
-  const count = plan.meals.filter(isPlanned).length;
-  const people = plan.servings ?? household;
-  const parts = [`${count} dinner${count === 1 ? "" : "s"} for ${people}`];
-  if (plan.busy_days) parts.push(`${plan.busy_days} busy night${plan.busy_days === 1 ? "" : "s"}`);
-  return parts.join(" · ");
-}
-
 /** "$96 of $120", or just "$96" without a budget; null when prices are unavailable. */
 export function budgetBadge(plan: MealPlan | null): string | null {
   const b = plan?.budget;
@@ -481,21 +325,6 @@ export function whyBullets(plan: MealPlan): string[] {
     if (b.sale_items.length) out.push(`On sale this week: ${joinNames(b.sale_items.slice(0, 3))}.`);
   }
   return [...new Set(out)].slice(0, 4);
-}
-
-/** date -> the meal shown on the week strip: dashed while a draft, solid once it's on the calendar. */
-export function stripMeals(plan: MealPlan | null, added: Set<string>, days: WeekDay[] = []): Map<string, { title: string; solid: boolean }> {
-  const map = new Map<string, { title: string; solid: boolean }>();
-  const confirm = () => {
-    for (const d of days) if (d.dinner) map.set(d.date, { title: d.dinner, solid: true });
-    return map;
-  };
-  if (!plan) return confirm();
-  for (const row of buildRows(plan)) {
-    if (row.kind === "scheduled") map.set(row.date, { title: row.title, solid: true });
-    else if (row.kind !== "empty" && isPlanned(row.meal)) map.set(row.date, { title: row.title, solid: added.has(row.date) });
-  }
-  return confirm();
 }
 
 // ---------------------------------------------------------------------------------------- failures

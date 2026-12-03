@@ -36,7 +36,7 @@ export function PlanWizard({ days, defaults, recipes, returnTo, onClose, onSubmi
     heading.current?.focus();
   }, [step]);
 
-  const names = recipes.map((r) => ({ recipe_id: r.recipe_id, title: (r as { title: string }).title })).sort((a, b) => a.title.localeCompare(b.title));
+  const names = recipes.map((r) => ({ recipe_id: r.recipe_id, title: r.title })).sort((a, b) => a.title.localeCompare(b.title));
   const known = new Set(names.map((r) => r.title.toLowerCase()));
   const unpicked = Object.entries(choices.making).some(([date, title]) => choices.dates.includes(date) && !known.has(title.trim().toLowerCase()));
   const nothing = choices.dates.length === 0;

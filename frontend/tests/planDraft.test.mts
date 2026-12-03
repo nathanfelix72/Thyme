@@ -3,7 +3,6 @@ import { test } from "node:test";
 
 import { draftKey, draftWeeks, parseDraft, writeDraft } from "../src/modules/plan/planDraft.ts";
 import type { Draft, DraftStore } from "../src/modules/plan/planDraft.ts";
-import { stripMeals } from "../src/modules/plan/planView.ts";
 
 function memory(): DraftStore {
   const map = new Map<string, string>();
@@ -51,10 +50,4 @@ test("the weeks with a plan waiting are per account, soonest first", () => {
   writeDraft(store, draftKey("u1", "2030-03-24"), pending);
   assert.deepEqual(draftWeeks(store, "u1", "2030-03-12"), []);
   assert.deepEqual(draftWeeks(store, "u1", "2030-03-12", (k) => k === draftKey("u1", "2030-03-24")), ["2030-03-24"]);
-});
-
-test("dinners already on the calendar stay on the week strip without a draft", () => {
-  const days = [{ date: "2030-03-04", label: "busy" as const, free_minutes: 0, dinner: "Meatball Subs" }, { date: "2030-03-05", label: "open" as const, free_minutes: 90, dinner: null }];
-  assert.deepEqual([...stripMeals(null, new Set(), days)], [["2030-03-04", { title: "Meatball Subs", solid: true }]]);
-  assert.deepEqual(stripMeals(draft(["2030-03-05"]).run.plan, new Set(), days).get("2030-03-05"), { title: "Tacos", solid: false });
 });

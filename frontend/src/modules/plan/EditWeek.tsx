@@ -40,7 +40,7 @@ export function EditWeek({ start, days, today, timezone, cards, recipes, onClose
   const [pending, setPending] = useState<Change | null>(null);
   const [failed, setFailed] = useState<Failed[]>([]);
 
-  const names = recipes.map((r) => ({ recipe_id: r.recipe_id, title: (r as { title: string }).title })).sort((a, b) => a.title.localeCompare(b.title));
+  const names = recipes.map((r) => ({ recipe_id: r.recipe_id, title: r.title })).sort((a, b) => a.title.localeCompare(b.title));
   const locked = busy || pending !== null;
   const dates = Object.keys(state).sort();
 
