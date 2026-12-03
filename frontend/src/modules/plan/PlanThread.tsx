@@ -161,7 +161,7 @@ function Result({ flow, plan }: { flow: Flow; plan: MealPlan }) {
       )}
       {!added && nothing ? <p className="plan-quiet">Nothing to put on your calendar yet.</p> : null}
       {!flow.locked ? <ChangeBox flow={flow} /> : null}
-      {added ? <ShoppingCard plan={plan} start={flow.start} /> : null}
+      {added ? <ShoppingCard date={run.settings.dates[0]} timezone={plan.timezone} /> : null}
       <p className="plan-card__again"><button type="button" className="plan-link" onClick={flow.startOver} disabled={flow.planning || flow.adding}>Start over</button></p>
     </section>
   );

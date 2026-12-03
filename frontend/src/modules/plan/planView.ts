@@ -454,3 +454,16 @@ export function firstReminder(events: PlanEvent[]): { weekday: string; title: st
   const prep = events.filter((e) => e.event_type === "prep" && e.role !== "finish").sort((a, b) => a.start.localeCompare(b.start))[0];
   return prep ? { weekday: weekdayName(prep.start.slice(0, 10)), title: prep.meal_name } : null;
 }
+
+// ---------------------------------------------------------------------------------------- the shopping list card
+
+/** "12 items · about $86 at Kroger · 2 things you already have are left off". */
+export function listLine(budget: PlanBudget | null): string {
+  if (!budget || budget.status !== "ok") return budget?.message || "Open the Budget page to see this week's list.";
+  const items = budget.grocery.length;
+  const have = budget.in_pantry.length;
+  const parts = [`${items} item${items === 1 ? "" : "s"}`];
+  if (budget.estimated_total != null) parts.push(`about ${money(budget.estimated_total)}${budget.store_name ? ` at ${budget.store_name}` : ""}`);
+  if (have) parts.push(`${have} thing${have === 1 ? "" : "s"} you already have ${have === 1 ? "is" : "are"} left off`);
+  return parts.join(" · ");
+}

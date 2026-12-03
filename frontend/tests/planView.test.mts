@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  AIMS, addedLine, budgetBadge, customSettings, defaultAims, buildRows, cellsFromPrompt, chatHistory, defaultCells, dinnerDates, firstReminder, freeText, parsePrompt,
+  AIMS, addedLine, budgetBadge, customSettings, defaultAims, buildRows, cellsFromPrompt, chatHistory, defaultCells, dinnerDates, firstReminder, freeText, listLine, parsePrompt,
   passedNights, planError, planFrom, planSubtitle, replyNote, stripMeals, swapMessage, unpickedCount, weekSummary, whyBullets,
 } from "../src/modules/plan/planView.ts";
 import type { MealPlan, WeekDay } from "../src/modules/plan/planView.ts";
@@ -156,4 +156,11 @@ test("Customize becomes hard settings: skipped days, meals you're making, time, 
   assert.equal("budget" in open, false);
   assert.equal("max_minutes" in open, false);
   assert.deepEqual(open.aims, ["calendar", "quick"]);
+});
+
+test("the shopping list card line", () => {
+  const budget = { ...plan().budget!, grocery: [{ ingredient_id: "a", name: "a", product: null, size: null, price: 2, regular_price: null, on_sale: false, meals: [] }], in_pantry: [{ name: "oil", meals: [] }] };
+  assert.equal(listLine(budget), "1 item · about $96 at Kroger · 1 thing you already have is left off");
+  assert.equal(listLine({ ...budget, status: "unavailable", message: "Prices unavailable — choose a store" }), "Prices unavailable — choose a store");
+  assert.match(listLine(null), /Budget page/);
 });

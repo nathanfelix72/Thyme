@@ -100,7 +100,7 @@
 .plan-customize__row { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .8rem; align-items: end; }
 .plan-customize__note { margin: 0; color: var(--muted); font-size: .82rem; }
 .plan-money { display: flex; align-items: center; gap: .3rem; }
-.plan-money input { width: 100%; }
+.plan-money input { width: 100%; min-width: 0; padding: .45rem .7rem; border: 1px solid var(--plan-line); border-radius: 10px; background: var(--input-bg); color: var(--ink); font: inherit; }
 
 /* Thread */
 .plan-thread { display: grid; gap: .8rem; }

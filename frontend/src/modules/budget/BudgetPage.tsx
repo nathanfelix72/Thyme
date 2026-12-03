@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../auth/AuthContext";
 import { apiFetch } from "../../lib/api";
 import { AuthGate } from "../rag/AuthGate";
@@ -44,7 +44,13 @@ function dayLabel(value: string) {
 
 export function BudgetPage() {
   const { ready, signedIn } = useAuth();
-  const [weekStart, setWeekStart] = useState(() => isoDate(sundayOf(new Date())));
+  // "?week=2030-03-03#grocery-list" (the Plan page's "See the list") opens that week's list.
+  const [query] = useSearchParams();
+  const { hash } = useLocation();
+  const [weekStart, setWeekStart] = useState(() => {
+    const asked = query.get("week");
+    return isoDate(sundayOf(asked && /^\d{4}-\d{2}-\d{2}$/.test(asked) ? parseDate(asked) : new Date()));
+  });
   const [week, setWeek] = useState<Week | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [month, setMonth] = useState<MonthTotals | null>(null);
@@ -98,6 +104,10 @@ export function BudgetPage() {
     if (!ready || !signedIn) return;
     loadSpent(weekStart).catch((err: Error) => setError(err.message));
   }, [ready, signedIn, weekStart, loadSpent]);
+
+  useEffect(() => {
+    if (week && hash === "#grocery-list") document.getElementById("grocery-list")?.scrollIntoView({ block: "start" });
+  }, [week, hash]);
 
   function shiftWeek(days: number) {
     const d = parseDate(weekStart);
@@ -287,7 +297,7 @@ export function BudgetPage() {
         ) : null}
 
         {budget?.status === "ok" && budget.grocery.length > 0 ? (
-          <div className="budget-card">
+          <div className="budget-card" id="grocery-list">
             <h2>Grocery list{budget.store_name ? ` · ${budget.store_name}` : ""}</h2>
             <ul className="budget-grocery">
               {budget.grocery.map((line) => (
