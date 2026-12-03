@@ -5,7 +5,7 @@ import { useAuth } from "../auth/AuthContext";
 export function Home() {
   const { signedIn } = useAuth();
 
-  if (signedIn) return <Navigate to="/explore" replace />;
+  if (signedIn) return <Navigate to="/plan" replace />;
 
   return (
       <section className="public-home">

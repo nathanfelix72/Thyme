@@ -122,7 +122,7 @@ export function Layout() {
       <div className="atmosphere" aria-hidden="true" />
       <aside className="sidebar" aria-label="Primary">
         <div className="sidebar-top">
-          <NavLink to="/explore" className="brand">
+          <NavLink to="/plan" className="brand">
             <ThymeMark />
             <span className="brand-name">Thyme</span>
           </NavLink>
