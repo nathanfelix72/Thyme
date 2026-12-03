@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../../auth/AuthContext";
 import { apiFetch } from "../../lib/api";
 import { AuthGate } from "../rag/AuthGate";
@@ -34,7 +34,9 @@ async function request<T>(path: string, init: RequestInit, fallback: string): Pr
 
 export function CartPage() {
   const { ready, signedIn } = useAuth();
+  const navigate = useNavigate();
   const [cart, setCart] = useState<Cart | null>(null);
+  const [accessChecked, setAccessChecked] = useState(false);
   // What the person typed. Until they type, the box shows the estimate.
   const [typed, setTyped] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -46,12 +48,32 @@ export function CartPage() {
     notifyCartChanged();
   }, []);
 
+  // The sidebar link already blocks navigation here when Kroger isn't connected,
+  // but that only intercepts clicks — going straight to /cart bypasses it.
   useEffect(() => {
     if (!ready || !signedIn) return;
-    request<Cart>("/api/cart", {}, "Could not load your cart.")
-      .then(setCart)
-      .catch((err: Error) => setError(err.message));
-  }, [ready, signedIn]);
+    let cancelled = false;
+    request<{ connected: boolean }>("/api/shop/kroger/status", {}, "Could not check your Kroger connection.")
+      .then(async (status) => {
+        if (cancelled) return;
+        if (!status.connected) {
+          navigate("/kroger-settings", { replace: true });
+          return;
+        }
+        setAccessChecked(true);
+        const next = await request<Cart>("/api/cart", {}, "Could not load your cart.");
+        if (!cancelled) setCart(next);
+      })
+      .catch((err: Error) => {
+        if (!cancelled) {
+          setError(err.message);
+          setAccessChecked(true);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ready, signedIn, navigate]);
 
   async function run(work: () => Promise<void>) {
     if (busy) return;
@@ -125,6 +147,8 @@ export function CartPage() {
   const actual = typed ?? (cart ? cart.estimated_total.toFixed(2) : "");
 
   const units = items.reduce((sum, line) => sum + line.quantity, 0);
+
+  if (ready && signedIn && !accessChecked) return null;
 
   return (
     <AuthGate eyebrow="Cart" title="Your cart">
