@@ -894,7 +894,7 @@ def edit_existing_plan_basic(user_id, message, timezone_name, history):
         # Keep the original planning window and check live availability again.
         request = AvailabilityRequest(start_date=date.fromisoformat(destination["date"]), timezone_name=timezone_name,
             days=1, cooking_start=time.fromisoformat(prefs.get("cooking_start", "16:00:00")),
-            meal_time=time.fromisoformat(prefs.get("meal_time", "18:00:00")), buffer_minutes=plan["buffer_minutes"])
+            meal_time=time.fromisoformat(prefs.get("meal_time", "18:00:00")), buffer_minutes=plan["buffer_minutes"], flexible=True)
         if request.start_date < datetime.now(ZoneInfo(timezone_name)).date():
             return edit_result("The destination date has passed.")
         if scheduled_meals_by_date(user_id, request):
@@ -998,7 +998,7 @@ def edit_existing_plan(user_id, message, timezone_name, history):
         d = date.fromisoformat(meals[i]["date"])
         if d < today or start >= end:
             raise ValueError("That date or cooking window is not valid. The original plan is unchanged.")
-        request = AvailabilityRequest(start_date=d, timezone_name=timezone_name, days=1, cooking_start=start, meal_time=end, buffer_minutes=plan["buffer_minutes"])
+        request = AvailabilityRequest(start_date=d, timezone_name=timezone_name, days=1, cooking_start=start, meal_time=end, buffer_minutes=plan["buffer_minutes"], flexible=True)
         if meals[i]["status"] == "already_scheduled" or scheduled_meals_by_date(user_id, request):
             raise ValueError("That day already has a scheduled Thyme meal. Change it in Google Calendar first.")
         return get_cooking_availability(user_id, request)["availability"][0]

@@ -614,6 +614,7 @@ def cheaper_alternatives(
         cooking_start=time.fromisoformat(prefs.get("cooking_start", "16:00:00")),
         meal_time=time.fromisoformat(prefs.get("meal_time", "18:00:00")),
         buffer_minutes=plan["buffer_minutes"],
+        flexible=True,
     )
     day = get_cooking_availability(user_id, request)["availability"][0]
     limit_minutes = min(day["longest_available_minutes"], prefs.get("max_time_minutes") or 1440)

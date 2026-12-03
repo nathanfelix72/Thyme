@@ -23,18 +23,21 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 }
 
 /** The week in edit mode. Nothing touches the calendar until Done. */
-export function EditWeek({ start, days, today, timezone, cards, recipes, onClose, onSaved, onCleared }: {
+export function EditWeek({ start, days, today, timezone, cards, recipes, onClose, onSaved, onCleared, onEatingOut, addOn }: {
   start: string; days: WeekDay[]; today: string; timezone: string; cards: DayCard[]; recipes: PlanRecipe[];
   onClose: () => void;
   /** Reread the calendar. */
   onSaved: () => void;
+  onEatingOut: (date: string, eatingOut: boolean) => void;
+  /** Opened from a day's "+ Add a meal": start with that day's picker. */
+  addOn?: string | null;
   /** "Clear this week" ran: drop the week's draft. */
   onCleared: () => void;
 }) {
   const [original] = useState<EditState>(() => editState(start, days, today, new Set(cards.filter((c) => c.dinner?.draft).map((c) => c.date))));
   const [clearing, setClearing] = useState(false);
   const [state, setState] = useState<EditState>(original);
-  const [adding, setAdding] = useState<Record<string, string>>({});
+  const [adding, setAdding] = useState<Record<string, string>>(() => (addOn ? { [addOn]: "" } : {}));
   const [dragged, setDragged] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [note, setNote] = useState<string | null>(null);
@@ -179,6 +182,7 @@ export function EditWeek({ start, days, today, timezone, cards, recipes, onClose
         cards={edited}
         recipes={recipes}
         onOpen={() => undefined}
+        onEatingOut={locked ? undefined : onEatingOut}
         itemProps={(card) => (card.date in state && !locked ? {
           draggable: Boolean(state[card.date]),
           onDragStart: (e) => { setDragged(card.date); e.dataTransfer.setData("text/plain", card.date); },

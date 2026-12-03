@@ -311,9 +311,10 @@ def list_week_events(
 # Unlike retrieving individual events, this does not
 # require appointment titles or descriptions.
 
-def _primary_busy_without_thyme(client: httpx.Client, access_token: str, window: TimeWindow) -> list[TimeWindow]:
-    """What free/busy would report for the primary calendar, minus the events Thyme made. Raises on errors."""
-    found: list[TimeWindow] = []
+def _timed_events(client: httpx.Client, access_token: str, calendar_id: str, window: TimeWindow) -> list[tuple[str, TimeWindow, bool]]:
+    """(title, time, all_day) for what free/busy would count on one calendar, minus the events Thyme made.
+    Raises on errors."""
+    found: list[tuple[str, TimeWindow, bool]] = []
     page = None
     while True:
         params = {
@@ -323,7 +324,7 @@ def _primary_busy_without_thyme(client: httpx.Client, access_token: str, window:
         }
         if page:
             params["pageToken"] = page
-        response = client.get(_events_url("primary"), headers={"Authorization": f"Bearer {access_token}"}, params=params)
+        response = client.get(_events_url(calendar_id), headers={"Authorization": f"Bearer {access_token}"}, params=params)
         if response.status_code >= 400:
             raise RuntimeError(f"Unable to read your calendar ({response.status_code}).")
         data = response.json()
@@ -336,16 +337,38 @@ def _primary_busy_without_thyme(client: httpx.Client, access_token: str, window:
             if any(a.get("self") and a.get("responseStatus") == "declined" for a in item.get("attendees") or []):
                 continue
             ends = []
+            all_day = False
             for edge in (item.get("start") or {}, item.get("end") or {}):
                 if edge.get("dateTime"):
                     ends.append(datetime.fromisoformat(edge["dateTime"].replace("Z", "+00:00")))
                 elif edge.get("date"):  # an all-day event that shows as busy
+                    all_day = True
                     ends.append(datetime.combine(date.fromisoformat(edge["date"]), time.min, tzinfo=zone))
             if len(ends) == 2 and ends[1] > ends[0]:
-                found.append(TimeWindow(ends[0], ends[1]))
+                found.append((str(item.get("summary") or ""), TimeWindow(ends[0], ends[1]), all_day))
         page = data.get("nextPageToken")
         if not page:
             return found
+
+
+def list_event_titles(
+    refresh_token: str, *, start: datetime, end: datetime, inactive_calendar_ids: list[str] | None = None,
+) -> list[tuple[str, TimeWindow]]:
+    """The timed events on the active calendars with their titles (not Thyme's own). A calendar that only
+    shares free/busy is skipped."""
+    window = TimeWindow(start, end)
+    access_token = refresh_access_token(refresh_token)
+    inactive = set(inactive_calendar_ids or [])
+    found: list[tuple[str, TimeWindow]] = []
+    with httpx.Client(timeout=30.0) as client:
+        for calendar in _list_calendars(client, access_token):
+            if calendar["id"] in inactive or calendar["id"].lower().endswith("#holiday@group.v.calendar.google.com"):
+                continue
+            try:
+                found.extend((title, when) for title, when, all_day in _timed_events(client, access_token, calendar["id"], window) if not all_day)
+            except RuntimeError:
+                continue
+    return found
 
 
 def list_busy_windows(
@@ -415,7 +438,7 @@ def list_busy_windows(
             primary_id = fetch_user_email(access_token)
             if primary_id in calendar_ids:
                 calendar_ids.remove(primary_id)
-                busy_windows.extend(_primary_busy_without_thyme(client, access_token, query_window))
+                busy_windows.extend(w for _, w, _ in _timed_events(client, access_token, "primary", query_window))
 
         # Google allows up to 50 calendars per FreeBusy
         # request, so divide larger lists into batches.

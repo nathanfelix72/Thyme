@@ -8,7 +8,7 @@ from datetime import timedelta
 
 import pytest
 
-from test_busy_days import MON, TUE, TZ, USER, cal, hit, meal, save  # noqa: F401  (fixtures + helpers)
+from test_busy_days import MON, TUE, TZ, USER, WED, cal, hhmm, hit, meal, save  # noqa: F401  (fixtures + helpers)
 
 from app.modules.calendar import agent, plan_settings
 from app.modules.calendar.agent import AgentDecision, ChatMessage, _PLAN_MARKER, run_agent
@@ -205,7 +205,7 @@ def test_a_busy_night_button_picks_the_recipe_it_names(cal):
 def test_a_busy_night_can_go_to_skip_and_back_to_leftovers(cal):
     save("a", "Dinner A", minutes=40)
     cal.hits.append(hit("a", "Dinner A"))
-    cal.busy[TUE] = [("06:00", "20:00")]
+    cal.busy[TUE] = [("06:00", "22:00")]  # booked all day: nothing before or after
     plan = run_agent(USER, "Plan my dinners", TZ, [], settings(0, 1))["data"]
     assert meal(plan, TUE)["plan_mode"] == "leftovers" and meal(plan, MON)["batch"] == "double"
     plan = run_agent(USER, "skip Tuesday", TZ, history(plan))["data"]
@@ -301,3 +301,46 @@ def test_a_deleted_events_id_is_brought_back(monkeypatch):
     start = datetime.now(timezone.utc) + timedelta(days=1)
     made = google_client.create_cooking_event("rt", meal_name="Tacos", start=start, end=start + timedelta(hours=1), event_id="abc123")
     assert made == {"id": "abc123"} and calls[0][0].endswith("/abc123") and calls[0][1] == "confirmed"
+
+
+# ---- dinner time is a target, not a block ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("busy, start, end", [
+    (("17:30", "19:00"), "16:35", "17:15"),  # before: 45 minutes early beats 1 hour 55 late
+    (("16:00", "18:15"), "18:30", "19:10"),  # after: the event ends just past dinner time
+])
+def test_an_event_over_dinner_gets_a_slot_before_or_after_it(cal, busy, start, end):
+    save("a", "Dinner A", minutes=40)
+    cal.hits.append(hit("a", "Dinner A"))
+    cal.busy[TUE] = [busy]
+    found = meal(run_agent(USER, "Plan my dinners", TZ, [], settings(1))["data"], TUE)
+    assert found["status"] == "proposed" and (hhmm(found["start"]), hhmm(found["end"])) == (start, end)
+
+
+def test_a_free_evening_still_ends_at_the_usual_dinner_time_and_long_recipes_do_not_stretch_it(cal):
+    save("a", "Dinner A", minutes=40)
+    cal.hits.append(hit("a", "Dinner A"))
+    assert hhmm(meal(run_agent(USER, "Plan my dinners", TZ, [], settings(1))["data"], TUE)["end"]) == "18:00"
+    save("slow", "Slow roast", minutes=200)
+    cal.hits[:] = [hit("slow", "Slow roast", minutes=200)]
+    assert meal(run_agent(USER, "Plan my dinners", TZ, [], settings(2))["data"], WED)["status"] != "proposed"
+
+
+def test_a_fully_booked_evening_gets_a_busy_night_option(cal):
+    save("a", "Dinner A", minutes=40)
+    cal.hits.append(hit("a", "Dinner A"))
+    cal.busy[TUE] = [("14:00", "22:00")]
+    found = meal(run_agent(USER, "Plan my dinners", TZ, [], settings(1))["data"], TUE)
+    assert found["status"] == "busy_day" and found["busy_options"] and found["plan_mode"] != "skip"
+
+
+def test_an_eating_out_night_can_still_be_planned_when_asked(cal, client):
+    save("a", "Dinner A", minutes=40)
+    cal.hits.append(hit("a", "Dinner A"))
+    cal.busy[TUE] = [("17:30", "20:00")]
+    cal.titles[TUE] = [("Dinner at Mom's", "17:30", "20:00")]
+    days = client.get(f"/api/plan/week?start={MON.isoformat()}&timezone_name={TZ}").json()["days"]
+    assert days[1]["label"] == "eating_out" and days[1]["eating_out"] == {"by": "calendar", "title": "Dinner at Mom's"}
+    found = meal(run_agent(USER, "Plan my dinners", TZ, [], settings(1))["data"], TUE)
+    assert found["status"] == "proposed" and hhmm(found["end"]) == "17:15"

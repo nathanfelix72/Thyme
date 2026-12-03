@@ -248,6 +248,7 @@ export function CalendarPage() {
   const [opened, setOpened] = useState<Recipe | null>(null);
   /** The week being edited (its Monday), or null. */
   const [editing, setEditing] = useState<string | null>(null);
+  const [addOn, setAddOn] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -630,7 +631,7 @@ export function CalendarPage() {
             busy={flow.planning || flow.adding}
             onPrev={() => setWeekStart((d) => addDays(d, -7))}
             onNext={() => setWeekStart((d) => addDays(d, 7))}
-            actions={<>{settingsMenu}{canEdit ? <button type="button" className="plan-btn plan-btn--quiet" onClick={() => setEditing(flow.start)}>Edit week</button> : null}{inEdit ? null : planButton}</>}
+            actions={<>{settingsMenu}{canEdit ? <button type="button" className="plan-btn plan-btn--quiet" onClick={() => { setAddOn(null); setEditing(flow.start); }}>Edit week</button> : null}{inEdit ? null : planButton}</>}
           />
           {unread ? <p className="plan-notice" role="alert">Thyme couldn't read the meals on your calendar, so this week may look empty and editing is off. Reload to try again.</p> : null}
           <SummaryBar cards={cards} budget={flow.budgetWeek} week={flow.start} draft={draft?.budget ?? null} showFull={showFull} onToggleFull={() => setShowFull(!showFull)}>
@@ -773,15 +774,18 @@ export function CalendarPage() {
           ) : null}
           </SummaryBar>
           {empty && !inEdit ? (
-            <EmptyWeek actions={<>{planButton}{connected && !unread ? <p className="week-empty__yourself"><button type="button" className="plan-link" onClick={() => setEditing(flow.start)}>or add meals yourself</button></p> : null}</>} />
+            <EmptyWeek actions={<>{planButton}{connected && !unread ? <p className="week-empty__yourself"><button type="button" className="plan-link" onClick={() => { setAddOn(null); setEditing(flow.start); }}>or add meals yourself</button></p> : null}</>} />
           ) : null}
           {inEdit ? (
             <EditWeek key={flow.start} start={flow.start} days={flow.days} today={today} timezone={flow.timezone} cards={cards} recipes={flow.recipes}
-              onClose={() => setEditing(null)} onSaved={() => { flow.reread(); void load(); }} onCleared={flow.startOver} />
+              onClose={() => setEditing(null)} onSaved={() => { flow.reread(); void load(); }} onCleared={flow.startOver}
+              onEatingOut={(date, out) => void flow.markEatingOut(date, out)} addOn={addOn} />
           ) : (<>
           {flow.run && !draft ? <Progress /> : null}
           {draft ? <DraftBar flow={flow} plan={draft} /> : null}
           <DayCards cards={cards} recipes={flow.recipes} onOpen={(id) => void openRecipe(id)}
+            onEatingOut={!flow.days.length || flow.planning || flow.adding ? undefined : (date, out) => void flow.markEatingOut(date, out)}
+            onAdd={connected && !unread && !flow.planning && !flow.adding ? (date) => { setAddOn(date); setEditing(flow.start); } : undefined}
             extra={draft ? (card) => <DraftCardActions flow={flow} plan={draft} date={card.date} /> : undefined} />
           {draft ? <DraftNotes flow={flow} plan={draft} /> : null}
           </>)}

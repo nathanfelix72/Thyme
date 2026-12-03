@@ -8,7 +8,7 @@ import pytest
 
 from test_busy_days import MON, USER, cal  # noqa: F401  (fixtures + helpers)
 
-from app.modules.calendar import google_client, week_plan
+from app.modules.calendar import eating_out, google_client, week_plan
 from app.modules.settings.store import get_store
 
 SUN = MON - timedelta(days=1)  # the week starts on Sunday: day 1
@@ -28,7 +28,7 @@ def week(client):
 # ---- the week strip ---------------------------------------------------------------------------------------------
 
 
-def test_each_evening_is_open_some_busy_or_eating_out(client, cal):
+def test_each_evening_is_open_some_busy_and_an_event_alone_is_not_eating_out(client, cal):
     cal.busy[day_of(2)] = [("16:00", "17:20")]  # Tuesday: 16:00-17:20 busy, 25 minutes free before dinner
     cal.busy[day_of(3)] = [("16:00", "17:45")]  # Wednesday: nothing left once the buffer is counted
     cal.busy[day_of(4)] = [("15:00", "21:00")]  # Thursday: an event covers the whole evening
@@ -37,7 +37,9 @@ def test_each_evening_is_open_some_busy_or_eating_out(client, cal):
     assert (sunday["label"], sunday["free_minutes"]) == ("open", 120)  # 4-6 PM, nothing on
     assert days[day_of(2).isoformat()]["label"] == "some" and days[day_of(2).isoformat()]["free_minutes"] == 25
     assert days[day_of(3).isoformat()]["label"] == "busy" and days[day_of(3).isoformat()]["free_minutes"] == 0
-    assert days[day_of(4).isoformat()]["label"] == "eating_out"
+    assert days[day_of(4).isoformat()]["label"] == "busy" and days[day_of(4).isoformat()]["eating_out"] is None
+    assert [(t["start"][11:16], t["end"][11:16]) for t in days[day_of(4).isoformat()]["busy_times"]] == [("15:00", "21:00")]
+    assert sunday["busy_times"] == []
     assert monday["label"] == "open" and len(days) == 7
 
 
@@ -139,3 +141,35 @@ def test_meals_that_cannot_be_read_are_not_reported_as_none(client, cal, monkeyp
 
     monkeypatch.setattr(google_client, "list_thyme_cooking_events", down)
     assert week(client)["events_loaded"] is False
+
+
+@pytest.mark.parametrize("title, out", [
+    ("Dinner at Mom's", True), ("Sunday Dinner", True), ("DATE NIGHT!!!!!!!", True), ("Ward potluck", True),
+    ("Birthday party", True), ("ETHAN CLASS", False), ("Cook dinner for the neighbors", False), ("Dinner prep", False),
+])
+def test_only_a_clear_meal_out_title_means_eating_out(title, out):
+    assert eating_out.is_meal_out(title) is out
+
+
+def test_marking_and_undoing_eating_out(client, cal):
+    on = day_of(2).isoformat()
+    day = lambda: week(client)["days"][2]  # noqa: E731
+    assert day()["label"] == "open"
+    assert client.post("/api/plan/eating-out", json={"date": on, "eating_out": True}).status_code == 200
+    assert day()["label"] == "eating_out" and day()["eating_out"] == {"by": "you", "title": None}
+    client.post("/api/plan/eating-out", json={"date": on, "eating_out": False})
+    assert day()["label"] == "open" and day()["eating_out"] is None
+
+
+def test_undo_also_overrides_what_the_calendar_suggests(client, cal):
+    cal.busy[day_of(2)] = [("17:00", "19:00")]
+    cal.titles[day_of(2)] = [("Birthday party", "17:00", "19:00")]
+    assert week(client)["days"][2]["label"] == "eating_out"
+    client.post("/api/plan/eating-out", json={"date": day_of(2).isoformat(), "eating_out": False})
+    assert week(client)["days"][2]["label"] != "eating_out"
+
+
+def test_an_event_over_dinner_time_reads_busy_even_with_time_to_cook_first(client, cal):
+    cal.busy[day_of(2)] = [("18:00", "19:00")]
+    day = week(client)["days"][2]
+    assert (day["label"], day["free_minutes"] >= 60, day["room_near_dinner"], len(day["busy_times"])) == ("busy", True, True, 1)

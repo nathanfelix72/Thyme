@@ -1,5 +1,5 @@
 // "Plan my week": the popup's choices, their defaults, and what they become for the planner. Free of React.
-import { money, parseDate, parsePrompt, weekdayName, weekdayShort, PLAIN_REQUEST } from "./planView.ts";
+import { busyNote, money, parseDate, parsePrompt, weekdayName, weekdayShort, PLAIN_REQUEST } from "./planView.ts";
 import type { AimId, PlanSettings, WeekDay } from "./planView.ts";
 
 export type BusyStyle = "auto" | "slow_make_ahead" | "leftovers" | "quick";
@@ -119,6 +119,8 @@ export function dayNote(day: WeekDay): string {
   if (day.label === "past") return "Past";
   if (hasMeal(day)) return "Planned";
   if (day.label === "eating_out") return "Eating out";
+  const taken = busyNote(day);
+  if (taken) return taken;
   if (day.label === "busy") return day.free_minutes ? `Busy · ${day.free_minutes} min` : "Busy";
   if (day.label === "some") return `${day.free_minutes} min free`;
   return day.label === "open" ? "Open" : "";

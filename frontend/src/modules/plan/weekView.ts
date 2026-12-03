@@ -2,7 +2,7 @@
 // the summary numbers and the headings. Free of React so `npm test` covers it.
 import { isPostable, optionTitle } from "../calendar/busyDays.ts";
 import type { PlanBudget } from "../budget/budgetView.ts";
-import { addDays, joinNames, money, parseDate, shortDate, mondayOf, isoDate, weekdayName, weekdayShort } from "./planView.ts";
+import { addDays, busyNote, joinNames, money, parseDate, shortDate, mondayOf, isoDate, weekdayName, weekdayShort } from "./planView.ts";
 import type { DayLabel, MealPlan, PlannedMeal, WeekDay } from "./planView.ts";
 
 export type CardMeal = {
@@ -26,6 +26,9 @@ export type DayCard = {
   lunch: CardMeal | null;
   /** The plan says no dinner that night. */
   skipped?: boolean;
+  /** When the evening is taken, and what that means for dinner. */
+  note?: string | null;
+  eatingOut?: WeekDay["eating_out"];
 };
 
 export type BudgetWeek = {
@@ -112,6 +115,8 @@ export function buildCards(input: {
     return {
       date, weekday: weekdayShort(date), day: String(parseDate(date).getDate()), today: date === today, past: date < today,
       label: date < today ? "past" : day.label, dinner: confirmed ?? drafted, lunch,
+      note: date < today ? null : busyNote(day, timezone),
+      eatingOut: date < today ? null : day.eating_out ?? null,
       skipped: plan?.meals.some((m) => m.date === date && (m.status === "removed" || (m.status === "busy_day" && m.plan_mode === "skip"))) ?? false,
     };
   });

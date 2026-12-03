@@ -53,6 +53,8 @@ class AvailabilityRequest(BaseModel):
     timezone_name: str
     cooking_start: time = time(16, 0)
     meal_time: time = time(18, 0)
+    # Dinner time is a target: also look later (and a bit earlier) for the free slot nearest to it.
+    flexible: bool = False
     days: int = Field(default=7, ge=1, le=31)
     buffer_minutes: int = Field(default=15, ge=0, le=120)
     minimum_minutes: int = Field(default=1, ge=1, le=1440)

@@ -26,7 +26,7 @@ def slot(user_id: str, on: date, timezone_name: str, *, recipe_id: str | None = 
     start_of_window = time(min(16, max(dinner.hour - 2, 0)), 0)
     day = agent_tools.get_cooking_availability(user_id, AvailabilityRequest(
         start_date=on, timezone_name=timezone_name, days=1, cooking_start=start_of_window, meal_time=dinner,
-        buffer_minutes=15))["availability"][0]
+        buffer_minutes=15, flexible=True))["availability"][0]
     if recipe_id is None:
         recipe_id = _suggest(user_id, day, set(exclude or []))
     meal = preferences.fixed_meal(user_id, day, recipe_id, dinner, timezone_name)

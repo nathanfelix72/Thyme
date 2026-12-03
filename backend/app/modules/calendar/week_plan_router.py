@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from app.modules.calendar import extras, slots, upcoming, warmup, week_plan
+from app.modules.calendar import eating_out, extras, slots, upcoming, warmup, week_plan
 from app.modules.shared.auth import get_current_user_id
 
 router = APIRouter(prefix="/api/plan", tags=["plan"])
@@ -117,3 +117,15 @@ def post_extras(body: ExtrasBody, user_id: str = Depends(get_current_user_id)) -
     """Lunches and no-cook dinners of an accepted plan: kept by Thyme, not put on the calendar."""
     extras.save(user_id, [item.model_dump(mode="json") for item in body.items])
     return {"saved": len(body.items)}
+
+
+class EatingOutBody(BaseModel):
+    date: date
+    eating_out: bool
+
+
+@router.post("/eating-out")
+def post_eating_out(body: EatingOutBody, user_id: str = Depends(get_current_user_id)) -> dict:
+    """"Mark as eating out" / "Undo" on a day card. Kept by Thyme; nothing goes on the calendar."""
+    eating_out.mark(user_id, body.date, body.eating_out)
+    return {"date": body.date.isoformat(), "eating_out": body.eating_out}

@@ -39,6 +39,8 @@ button.day-meal__open { cursor: pointer; }
 .day-meal__tags { display: flex; flex-wrap: wrap; gap: .25rem; }
 .day-card__none { margin: 0; flex: 1; display: grid; place-content: center; gap: .3rem; text-align: center; border: 1px dashed var(--plan-line); border-radius: var(--radius-sm); color: var(--muted); font-size: .8rem; min-height: 5rem; }
 .day-card__none span { font-weight: 700; }
+.day-card__out { display: grid; justify-items: center; gap: .35rem; margin-top: auto; }
+.day-card__out .plan-link { font-size: .74rem; font-weight: 600; }
 .day-card__lunch { margin: auto 0 0; padding: .3rem .45rem; border-radius: var(--radius-sm); background: var(--plan-some); color: var(--plan-tile-ink); font-size: .76rem; font-weight: 600; overflow-wrap: anywhere; }
 .day-card__lunch.is-draft { border: 1px dashed var(--leaf); }
 

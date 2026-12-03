@@ -11,6 +11,12 @@ export type DayLabel = "open" | "some" | "busy" | "eating_out" | "unknown" | "pa
 
 export type WeekDay = {
   date: string; label: DayLabel; free_minutes: number | null; longest_minutes?: number | null;
+  /** Other events around the usual dinner time. */
+  busy_times?: { start: string; end: string }[];
+  /** false: nothing is free near dinner, before or after. */
+  room_near_dinner?: boolean | null;
+  /** Set when the night is a meal out: an event says so, or you marked it. */
+  eating_out?: { by: "you" | "calendar"; title: string | null } | null;
   /** The Thyme dinner already on the calendar that night. */
   dinner?: string | null;
   /** The Thyme events for that night. */
@@ -85,6 +91,17 @@ const LABEL_WORDS: Record<DayLabel, string> = {
 
 export function labelWord(label: DayLabel): string {
   return LABEL_WORDS[label];
+}
+
+/** "Busy 4:30–8:30 · dinner before or after"; null when nothing is in dinner's way. */
+export function busyNote(day: Pick<WeekDay, "busy_times" | "room_near_dinner">, timezone?: string): string | null {
+  if (!day.busy_times?.length) return null;
+  // Evening times need no "pm"; a block that starts in the morning says so.
+  const clock = (value: string) =>
+    new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: timezone }).format(new Date(value))
+      .replace(/\s*PM$/i, "").replace(/\s*AM$/i, " am");
+  const times = day.busy_times.map((t) => `${clock(t.start)}–${clock(t.end)}`).join(", ");
+  return `Busy ${times} · ${day.room_near_dinner === false ? "busy-night ideas" : "dinner before or after"}`;
 }
 
 // ---------------------------------------------------------------------------------------- reading the prompt

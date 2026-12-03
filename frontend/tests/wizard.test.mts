@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { budgetHint, dayNote, defaultChoices, skipStep, summaryLine, toRequest } from "../src/modules/plan/wizard.ts";
+import { budgetHint, dayNote, defaultChoices, defaultDates, skipStep, summaryLine, toRequest } from "../src/modules/plan/wizard.ts";
 import type { WeekDay } from "../src/modules/plan/planView.ts";
 
 // Sunday 2030-03-03 .. Saturday 2030-03-09
@@ -53,4 +53,15 @@ test("skipping a step goes back to the saved settings", () => {
 test("the step-4 line follows what was typed", () => {
   const choices = { ...defaultChoices(days, defaults), text: "for the remaining days this week, I have no time to cook. lunch and dinner for under $30." };
   assert.equal(summaryLine(choices), "Planning: dinners today through Sunday · lunches from leftovers · no time to cook · 4 people · $30");
+});
+
+test("taken evenings are on by default; an eating-out night is off but can be chosen", () => {
+  const days = [
+    { date: "2030-03-04", label: "busy" as const, free_minutes: 0, busy_times: [{ start: "2030-03-04T17:00:00", end: "2030-03-04T19:00:00" }] },
+    { date: "2030-03-05", label: "eating_out" as const, free_minutes: 0, eating_out: { by: "calendar" as const, title: "Dinner at Mom's" } },
+  ];
+  assert.deepEqual(defaultDates(days), ["2030-03-04"]);
+  assert.equal(dayNote(days[0]), "Busy 5:00–7:00 · dinner before or after");
+  const choices = { ...defaultChoices(days, { household: 4, weeklyBudget: null, spent: 0, calendar: true }), dates: ["2030-03-04", "2030-03-05"] };
+  assert.deepEqual(toRequest(choices, days, new Map()).settings.dates, ["2030-03-04", "2030-03-05"]);
 });

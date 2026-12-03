@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { buildCards, busySummary, countsLine, spentLine, weekTitle } from "../src/modules/plan/weekView.ts";
+import { busyNote } from "../src/modules/plan/planView.ts";
 import type { MealPlan, WeekDay } from "../src/modules/plan/planView.ts";
 
 const TZ = "America/Boise";
@@ -58,4 +59,15 @@ test("open nights are the coming ones with no dinner that aren't skipped or eate
   const card = (over: object) => ({ date: "", weekday: "", day: "", today: false, past: false, label: "open" as const, dinner: null, lunch: null, ...over });
   const dinner = { title: "Soup", recipeId: null, note: "", cost: null, tags: [], draft: false };
   assert.equal(countsLine([card({ past: true }), card({ dinner }), card({ skipped: true }), card({ label: "eating_out" }), card({})]), "1 dinner planned, 1 open");
+});
+
+test("a taken evening says when, and that dinner moves around it", () => {
+  const busy_times = [{ start: "2030-03-05T16:30:00-07:00", end: "2030-03-05T20:30:00-07:00" }];
+  assert.equal(busyNote({ busy_times }, TZ), "Busy 4:30–8:30 · dinner before or after");
+  assert.equal(busyNote({ busy_times, room_near_dinner: false }, TZ), "Busy 4:30–8:30 · busy-night ideas");
+  assert.equal(busyNote({ busy_times: [] }, TZ), null);
+});
+
+test("a busy block that starts in the morning says am", () => {
+  assert.equal(busyNote({ busy_times: [{ start: "2030-03-05T06:00:00-07:00", end: "2030-03-05T17:30:00-07:00" }] }, TZ), "Busy 6:00 am–5:30 · dinner before or after");
 });

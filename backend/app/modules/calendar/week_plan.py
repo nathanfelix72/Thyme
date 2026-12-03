@@ -1,5 +1,5 @@
-"""The Plan page's week strip: what each evening looks like on the calendar (Open / Some time / Busy / Eating
-out) and the settings the page defaults from. Planning itself is the conversational planner (calendar/agent.py,
+"""The Plan page's week strip: what each evening looks like on the calendar (Open / Some time / Busy, or Eating
+out when an event or the person says it's a meal out) and the settings the page defaults from. Planning itself is the conversational planner (calendar/agent.py,
 /api/calendar/chat); nothing here writes to the calendar.
 """
 
@@ -12,8 +12,9 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from app.modules.budget import planning
-from app.modules.calendar import extras, google_client
-from app.modules.calendar.availability import TimeWindow, weekly_availability
+from app.modules.calendar import eating_out, extras, google_client
+from app.modules.calendar.agent_tools import EARLY, LATE, LATEST
+from app.modules.calendar.availability import TimeWindow, find_free_windows, weekly_availability
 from app.modules.calendar.dinner_time import usual_dinner_time
 from app.modules.settings.store import get_store
 
@@ -23,6 +24,9 @@ WINDOW_START = time(16, 0)  # the evening cooking window runs from here to the u
 BUFFER_MINUTES = 15
 OPEN_MINUTES = 60  # at least this much free: "Open"
 SOME_MINUTES = 20  # at least this much: "Some time"; less is "Busy"
+# An event inside this stretch around dinner time overlaps dinner: the evening reads "Busy", with its times.
+BEFORE_DINNER, AFTER_DINNER = timedelta(minutes=30), timedelta(minutes=30)
+MEAL_OUT_BEFORE, MEAL_OUT_AFTER = timedelta(minutes=60), timedelta(minutes=90)  # where a meal out counts
 
 
 # ---- the week --------------------------------------------------------------------------------------------
@@ -30,11 +34,23 @@ SOME_MINUTES = 20  # at least this much: "Some time"; less is "Busy"
 
 @dataclass
 class Evenings:
-    """Free cooking windows per local date, and which evenings an event covers completely."""
+    """Per local date: free cooking time before dinner, the busy times around dinner, and a meal-out event's title."""
 
     windows: dict[date, list[TimeWindow]]
-    all_evening: set[date]
+    busy: dict[date, list[tuple[datetime, datetime]]]
+    meals_out: dict[date, str]
     dinner: time
+    room: dict[date, bool]  # a gap of half an hour or more somewhere near dinner, before or after
+
+
+def _merged(spans: list[tuple[datetime, datetime]]) -> list[tuple[datetime, datetime]]:
+    out: list[tuple[datetime, datetime]] = []
+    for start, end in sorted(spans):
+        if out and start <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], end))
+        else:
+            out.append((start, end))
+    return out
 
 
 def evenings(user_id: str, first: date, days: int, timezone_name: str) -> Evenings | None:
@@ -44,12 +60,12 @@ def evenings(user_id: str, first: date, days: int, timezone_name: str) -> Evenin
         return None
     dinner = usual_dinner_time(user_id)
     zone = ZoneInfo(timezone_name)
-    buffer = timedelta(minutes=BUFFER_MINUTES)
-    start = datetime.combine(first, WINDOW_START, tzinfo=zone).astimezone(timezone.utc) - buffer
-    end = datetime.combine(first + timedelta(days=days - 1), dinner, tzinfo=zone).astimezone(timezone.utc) + buffer
+    last = first + timedelta(days=days - 1)
+    start = datetime.combine(first, time(12, 0), tzinfo=zone)  # wide enough to give busy times their real ends
+    end = datetime.combine(last, time(23, 0), tzinfo=zone)
     try:
         busy = google_client.list_busy_windows(
-            settings.google_refresh_token, start=start, end=end,
+            settings.google_refresh_token, start=start.astimezone(timezone.utc), end=end.astimezone(timezone.utc),
             inactive_calendar_ids=settings.inactive_calendar_ids, include_primary=True,
             ignore_thyme=True,  # a planned dinner doesn't make its own evening "busy"
         )
@@ -59,23 +75,51 @@ def evenings(user_id: str, first: date, days: int, timezone_name: str) -> Evenin
         return None
     now = datetime.now(timezone.utc)
     windows: dict[date, list[TimeWindow]] = {}
-    covered: set[date] = set()
+    around: dict[date, list[tuple[datetime, datetime]]] = {}
+    room: dict[date, bool] = {}
     for day, found in free.items():
-        clipped = [TimeWindow(max(w.start.astimezone(timezone.utc), now).astimezone(w.start.tzinfo), w.end)
-                   for w in found if w.end.astimezone(timezone.utc) > now + timedelta(minutes=1)]
-        windows[day] = clipped
-        span_start = datetime.combine(day, WINDOW_START, tzinfo=zone)
-        span_end = datetime.combine(day, dinner, tzinfo=zone)
-        if any(b.start <= span_start and b.end >= span_end for b in busy):  # one event spans the whole evening
-            covered.add(day)
-    return Evenings(windows, covered, dinner)
+        windows[day] = [TimeWindow(max(w.start.astimezone(timezone.utc), now).astimezone(w.start.tzinfo), w.end)
+                        for w in found if w.end.astimezone(timezone.utc) > now + timedelta(minutes=1)]
+        at = datetime.combine(day, dinner, tzinfo=zone)
+        spans = _merged([(b.start.astimezone(zone), b.end.astimezone(zone)) for b in busy if b.start.astimezone(zone).date() == day])
+        around[day] = [(a, b) for a, b in spans if a < at + AFTER_DINNER and b > at - BEFORE_DINNER]
+        near = TimeWindow(at - EARLY, min(at + LATE, datetime.combine(day, LATEST, tzinfo=zone)))
+        room[day] = bool(find_free_windows(near, busy, BUFFER_MINUTES, 30))
+    return Evenings(windows, around, _meals_out(settings, first, days, zone, dinner, busy), dinner, room)
 
 
-def day_label(free_minutes: int | None, all_evening: bool) -> str:
-    if all_evening:
+def _meals_out(settings, first: date, days: int, zone: ZoneInfo, dinner: time, busy: list[TimeWindow]) -> dict[date, str]:
+    """Titles are only read when something sits around some evening's dinner."""
+    def stretch(day: date) -> tuple[datetime, datetime]:
+        at = datetime.combine(day, dinner, tzinfo=zone)
+        return at - MEAL_OUT_BEFORE, at + MEAL_OUT_AFTER
+
+    dates = [first + timedelta(days=i) for i in range(days)]
+    taken = [d for d in dates if any(b.start < stretch(d)[1] and b.end > stretch(d)[0] for b in busy)]
+    if not taken:
+        return {}
+    try:
+        events = google_client.list_event_titles(
+            settings.google_refresh_token, start=stretch(taken[0])[0], end=stretch(taken[-1])[1],
+            inactive_calendar_ids=settings.inactive_calendar_ids)
+    except Exception as exc:  # noqa: BLE001 - without titles the evening is just busy
+        log.info("event titles not readable: %s", exc)
+        return {}
+    found: dict[date, str] = {}
+    for title, when in events:
+        for d in taken:
+            if when.start < stretch(d)[1] and when.end > stretch(d)[0] and eating_out.is_meal_out(title):
+                found.setdefault(d, title)
+    return found
+
+
+def day_label(free_minutes: int | None, out: bool = False, over_dinner: bool = False) -> str:
+    if out:
         return "eating_out"
     if free_minutes is None:
         return "unknown"
+    if over_dinner:
+        return "busy"
     return "open" if free_minutes >= OPEN_MINUTES else "some" if free_minutes >= SOME_MINUTES else "busy"
 
 
@@ -120,6 +164,7 @@ def week_overview(user_id: str, first: date, timezone_name: str) -> dict[str, An
             "kept_dinner": {"title": dinner["title"], "recipe_id": dinner.get("recipe_id"), "leftovers": dinner.get("leftovers", False)} if dinner else None,
         }
 
+    marked = eating_out.marks(user_id)
     days = []
     for i in range(7):
         d = first + timedelta(days=i)
@@ -127,9 +172,16 @@ def week_overview(user_id: str, first: date, timezone_name: str) -> dict[str, An
             days.append({"date": d.isoformat(), "label": "past", "free_minutes": None, "dinner": dinners.get(d), "events": events.get(d, []), **off_calendar(d)})
             continue
         free = sum(w.duration_minutes for w in ev.windows.get(d, [])) if ev else None
+        mine = marked.get(d.isoformat())
+        title = ev.meals_out.get(d) if ev else None
+        out = mine if mine is not None else title is not None
         days.append({
-            "date": d.isoformat(), "label": day_label(free, bool(ev and d in ev.all_evening)),
-            "free_minutes": free, "dinner": dinners.get(d), "events": events.get(d, []), **off_calendar(d), "longest_minutes": max((w.duration_minutes for w in ev.windows.get(d, [])), default=0) if ev else None,
+            "date": d.isoformat(), "label": day_label(free, out, bool(ev and ev.busy.get(d))),
+            "free_minutes": free, "dinner": dinners.get(d), "events": events.get(d, []), **off_calendar(d),
+            "longest_minutes": max((w.duration_minutes for w in ev.windows.get(d, [])), default=0) if ev else None,
+            "room_near_dinner": ev.room.get(d) if ev else None,
+            "busy_times": [{"start": a.isoformat(), "end": b.isoformat()} for a, b in ev.busy.get(d, [])] if ev else [],
+            "eating_out": ({"by": "you" if mine else "calendar", "title": None if mine else title} if out else None),
         })
     settings = get_store().get(user_id)
     from app.modules.budget.store import get_budget_store

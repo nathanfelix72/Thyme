@@ -85,8 +85,12 @@ export function MealTile({ meal, recipes, onOpen }: { meal: CardMeal; recipes: P
 }
 
 /** Seven day cards. `extra` adds the draft's or the editor's controls under a card. */
-export function DayCards({ cards, recipes, onOpen, extra, itemProps }: {
+export function DayCards({ cards, recipes, onOpen, extra, itemProps, onEatingOut, onAdd }: {
   cards: DayCard[]; recipes: PlanRecipe[]; onOpen: (recipeId: string) => void; extra?: (card: DayCard) => ReactNode;
+  /** "Mark as eating out" / "Undo" on coming days. */
+  onEatingOut?: (date: string, eatingOut: boolean) => void;
+  /** "+ Add a meal" on an eating-out day, outside edit mode. */
+  onAdd?: (date: string) => void;
   /** Drag and drop, in edit mode. */
   itemProps?: (card: DayCard) => LiHTMLAttributes<HTMLLIElement>;
 }) {
@@ -101,14 +105,28 @@ export function DayCards({ cards, recipes, onOpen, extra, itemProps }: {
               <span>{card.weekday} <strong>{card.day}</strong></span>
               {card.today ? <span className="day-card__today">Today</span> : null}
             </p>
-            {word ? <span className={`day-pill is-${card.label}`}>{word}</span> : null}
+            {word ? <span className={`day-pill is-${card.label}`} title={card.note ?? undefined}>{word}</span> : null}
             {card.dinner ? (
               <MealTile meal={card.dinner} recipes={recipes} onOpen={onOpen} />
             ) : card.past ? null : (
-              <p className="day-card__none">None planned{card.label === "eating_out" ? <span>Eating out</span> : null}</p>
+              <p className="day-card__none">None planned{card.eatingOut?.title ? <span>{card.eatingOut.title}</span> : null}</p>
             )}
+            {card.note && !card.dinner ? <p className="day-card__why">{card.note}</p> : null}
             {card.lunch ? <p className={`day-card__lunch${card.lunch.draft ? " is-draft" : ""}`}>Lunch: {card.lunch.title}</p> : null}
             {extra?.(card)}
+            {!card.past && (card.label === "eating_out" || (!card.dinner && onEatingOut)) ? (
+              <div className="day-card__out">
+                {card.label === "eating_out" && !card.dinner && onAdd ? (
+                  <button type="button" className="plan-btn plan-btn--quiet plan-btn--small" onClick={() => onAdd(card.date)}>+ Add a meal</button>
+                ) : null}
+                {onEatingOut ? (
+                  <button type="button" className="plan-link" aria-label={card.label === "eating_out" ? `Undo eating out on ${card.weekday}` : `Mark ${card.weekday} as eating out`}
+                    onClick={() => onEatingOut(card.date, card.label !== "eating_out")}>
+                    {card.label === "eating_out" ? "Undo" : "Mark as eating out"}
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
           </li>
         );
       })}

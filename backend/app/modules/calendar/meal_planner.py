@@ -24,7 +24,9 @@ def match_recipe_to_day(recipe: dict[str, Any], day: dict[str, Any]) -> dict[str
     if not isinstance(duration, int) or duration <= 0:
         return None
     windows = [TimeWindow(start=datetime.fromisoformat(w['start']), end=datetime.fromisoformat(w['end'])) for w in day.get('available_windows', [])]
-    slot = choose_cooking_slot(windows, duration)
+    if day.get('max_minutes') and duration > day['max_minutes']:
+        return None
+    slot = choose_cooking_slot(windows, duration, datetime.fromisoformat(day['target']) if day.get('target') else None)
     if slot is None:
         return None
     return {
@@ -103,7 +105,8 @@ def generate_meal_plan(user_id: str, request: AvailabilityRequest, query: str = 
         for kept in extras.all_for(user_id):
             if kept['slot'] == 'dinner' and kept['date'] in only_dates and kept['date'] not in scheduled:
                 scheduled[kept['date']] = [{'meal_name': kept['title'], 'start': f"{kept['date']}T{request.meal_time.isoformat()}", 'end': f"{kept['date']}T{request.meal_time.isoformat()}"}]
-    calendar = get_cooking_availability(user_id, request)
+    # The Plan page names its days: dinner time is a target there, not a block.
+    calendar = get_cooking_availability(user_id, request if only_dates is None else request.model_copy(update={'flexible': True}))
     from app.modules.calendar import preferences
     aims = {'calendar', 'budget'} if aims is None else aims
     wanted = [d for d in calendar['availability'] if only_dates is None or d['date'] in only_dates]

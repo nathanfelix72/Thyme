@@ -11,7 +11,7 @@ retrieve real data and perform deterministic calculations.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from app.modules.calendar import google_client
@@ -24,6 +24,22 @@ from app.modules.rag.schemas import SearchRequest
 from app.modules.rag.service import search
 from app.modules.recipes.service import get_recipe
 from app.modules.settings.store import get_store
+
+
+EARLY = timedelta(hours=3)  # a flexible dinner can be ready this long before the usual time...
+LATE = timedelta(hours=3, minutes=30)  # ...or this long after it
+LATEST = time(22, 0)
+
+
+def flexible_window(request: AvailabilityRequest) -> tuple[time, time] | None:
+    """The wider evening to search, or None. Only for the default cooking window: times a person asked for hold."""
+    meal = datetime.combine(request.start_date, request.meal_time)
+    usual = {time(16, 0), time(max(request.meal_time.hour - 2, 0), request.meal_time.minute), time(min(16, max(request.meal_time.hour - 2, 0)), 0)}
+    if not request.flexible or request.cooking_start not in usual:
+        return None
+    first = max(meal - EARLY, datetime.combine(request.start_date, time(0, 0)))
+    last = min(meal + LATE, datetime.combine(request.start_date, LATEST))
+    return min(request.cooking_start, first.time()), max(request.meal_time, last.time())
 
 
 # ==================================================
@@ -62,16 +78,22 @@ def get_cooking_availability(
 
     buffer = timedelta(minutes=request.buffer_minutes)
 
+    wide = flexible_window(request)
+    search_start, search_end = wide or (request.cooking_start, request.meal_time)
+    # A recipe is never longer than the usual window allows, however wide the search.
+    usual_minutes = int((datetime.combine(request.start_date, request.meal_time)
+                         - datetime.combine(request.start_date, request.cooking_start)).total_seconds() // 60)
+
     # Determine the period to retrieve from Google.
     query_start = datetime.combine(
         request.start_date,
-        request.cooking_start,
+        search_start,
         tzinfo=zone,
     ).astimezone(timezone.utc) - buffer
 
     query_end = datetime.combine(
         end_date,
-        request.meal_time,
+        search_end,
         tzinfo=zone,
     ).astimezone(timezone.utc) + buffer
 
@@ -88,8 +110,8 @@ def get_cooking_availability(
         start_date=request.start_date,
         busy_windows=busy_windows,
         timezone_name=request.timezone_name,
-        cooking_start=request.cooking_start,
-        meal_time=request.meal_time,
+        cooking_start=search_start,
+        meal_time=search_end,
         days=request.days,
         buffer_minutes=request.buffer_minutes,
         minimum_minutes=request.minimum_minutes,
@@ -133,12 +155,17 @@ def get_cooking_availability(
             default=0,
         )
 
+        target = datetime.combine(day, request.meal_time, tzinfo=zone) if wide else None
+        if wide:
+            longest = min(longest, usual_minutes)
+
         suggested_slot = None
 
-        if request.recipe_duration_minutes is not None:
+        if request.recipe_duration_minutes is not None and not (wide and request.recipe_duration_minutes > usual_minutes):
             slot = choose_cooking_slot(
                 future_windows,
                 request.recipe_duration_minutes,
+                target,
             )
 
             if slot:
@@ -165,6 +192,7 @@ def get_cooking_availability(
                 for window in future_windows
             ],
             "suggested_slot": suggested_slot,
+            **({"target": target.isoformat(), "max_minutes": usual_minutes} if target else {}),
         })
 
     return {

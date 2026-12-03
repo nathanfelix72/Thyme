@@ -189,6 +189,13 @@ export function usePlanFlow(weekStart: Date, showWeek: (start: Date) => void) {
 
   const reread = () => setRefresh((n) => n + 1);
 
+  /** "Mark as eating out" / "Undo": kept by Thyme for that date. */
+  async function markEatingOut(date: string, eatingOut: boolean) {
+    const res = await apiFetch("/api/plan/eating-out", { method: "POST", body: JSON.stringify({ date, eating_out: eatingOut }) }).catch(() => null);
+    if (!res?.ok) setFailure("Couldn't save that. Try again.");
+    reread();
+  }
+
   /** The plan is on the calendar: leftovers nights use up their pantry item; recipes that make extra add leftovers. */
   async function settleLeftovers(current: MealPlan, planId: string) {
     if (settledPlans.has(planId)) return;
@@ -287,6 +294,6 @@ export function usePlanFlow(weekStart: Date, showWeek: (start: Date) => void) {
   return {
     timezone, start, week, recipes, days, budgetWeek,
     run, failure, planning, adding, added, locked, scheduled, failedEvents, overGuard, setOverGuard,
-    planWith, revise, swap, cheaper, startOver, addToCalendar, reread,
+    planWith, revise, swap, cheaper, startOver, addToCalendar, reread, markEatingOut,
   };
 }
