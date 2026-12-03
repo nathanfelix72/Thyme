@@ -29,8 +29,8 @@ export function UploadPage() {
               review before anything joins your library.
             </p>
           </div>
-          <Link to="/find" className="text-btn">
-            Find more recipes →
+          <Link to="/explore" className="text-btn">
+            Explore more recipes →
           </Link>
         </div>
         <AddRecipes googleReturn={googleReturn} googleDetail={googleDetail} />

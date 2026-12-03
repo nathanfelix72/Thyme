@@ -285,8 +285,8 @@ export function LibraryPage() {
             </p>
           </div>
           <div className="page-header-links">
-            <Link to="/find" className="text-btn">
-              Find
+            <Link to="/explore" className="text-btn">
+              Explore
             </Link>
             <Link to="/upload" className="primary-link-btn">
               ＋ Add recipes
@@ -340,7 +340,7 @@ export function LibraryPage() {
             <p>
               No recipe cards yet.{" "}
               <Link to="/upload">Add recipes</Link> from files, links or pasted text, search with{" "}
-              <Link to="/find">Find</Link>, or browse the{" "}
+              <Link to="/explore">Explore</Link>, or browse the{" "}
               <button type="button" className="text-btn" onClick={() => setTab("thyme")}>
                 Thyme library
               </button>

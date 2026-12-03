@@ -6,7 +6,7 @@ import { AuthGate } from "../rag/AuthGate";
 import { useIngredientOptions } from "../rag/IngredientTypeahead";
 import { RecipeIngredientSelect } from "../rag/RecipeIngredientSelect";
 
-import { localToday, splitPantry, useByLabel } from "./leftovers";
+import { localToday, splitPantry, expiryLabel } from "./leftovers";
 import type { PantryEntry as PantryItem } from "./leftovers";
 
 export function PantryPage() {
@@ -86,7 +86,7 @@ export function PantryPage() {
             <h1>Your ingredients</h1>
             <p className="lede">Keep track of what you have. Thyme can update this list when you share pantry changes in chat.</p>
           </div>
-          <Link className="text-btn" to="/find">Find recipes →</Link>
+          <Link className="text-btn" to="/explore">Explore recipes →</Link>
         </div>
         {error && <p className="inline-notice kind-error" role="alert">{error}</p>}
         <form className="pantry-add-form" onSubmit={(event) => void addItem(event)}>
@@ -108,7 +108,7 @@ export function PantryPage() {
                 <div className="pantry-item-icon" aria-hidden="true">♻</div>
                 <div className="pantry-item-main">
                   <strong>{item.name}</strong>
-                  <span className={stale ? "leftover-expired" : ""}>{item.servings} {item.servings === 1 ? "serving" : "servings"} · {useByLabel(item, today)}</span>
+                  <span className={stale ? "leftover-expired" : ""}>{item.servings} {item.servings === 1 ? "serving" : "servings"} · {expiryLabel(item, today)}</span>
                 </div>
                 <label className="leftover-field">Servings
                   <input type="number" min={1} max={99} defaultValue={item.servings ?? 1} disabled={busy} key={`s-${item.id}-${item.servings}`}

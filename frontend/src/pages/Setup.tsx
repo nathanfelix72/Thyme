@@ -219,7 +219,7 @@ function SetupWizard() {
 
   function finish() {
     sessionStorage.removeItem(STORAGE_KEY);
-    navigate(areas.find ? "/find" : "/");
+    navigate(areas.find ? "/explore" : "/");
   }
 
   function advance() {

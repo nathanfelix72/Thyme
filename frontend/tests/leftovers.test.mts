@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { addDays, defaultLeftoverServings, defaultUseBy, localToday, splitPantry, useByLabel } from "../src/modules/pantry/leftovers.ts";
+import { addDays, defaultLeftoverServings, defaultUseBy, localToday, splitPantry, expiryLabel } from "../src/modules/pantry/leftovers.ts";
 import type { PantryEntry } from "../src/modules/pantry/leftovers.ts";
 
 test("the servings default is what's left after the household eats, when positive", () => {
@@ -33,10 +33,10 @@ test("leftovers get their own group, soonest use-by first; ingredients stay as t
 });
 
 test("use-by wording, with expired and not-yet-made ones called out", () => {
-  assert.equal(useByLabel(item({}), "2030-03-06"), "Use by Fri, Mar 8 (2 days left)");
-  assert.equal(useByLabel(item({}), "2030-03-07"), "Use by Fri, Mar 8 (1 day left)");
-  assert.equal(useByLabel(item({}), "2030-03-08"), "Use by Fri, Mar 8 (today)");
-  assert.equal(useByLabel(item({ expired: true }), "2030-03-10"), "Expired Fri, Mar 8");
-  assert.equal(useByLabel(item({}), "2030-03-10"), "Expired Fri, Mar 8");  // even if the server's flag is stale
-  assert.equal(useByLabel(item({ expected: true, available_on: "2030-03-05" }), "2030-03-02"), "Ready Tue, Mar 5");
+  assert.equal(expiryLabel(item({}), "2030-03-06"), "Use by Fri, Mar 8 (2 days left)");
+  assert.equal(expiryLabel(item({}), "2030-03-07"), "Use by Fri, Mar 8 (1 day left)");
+  assert.equal(expiryLabel(item({}), "2030-03-08"), "Use by Fri, Mar 8 (today)");
+  assert.equal(expiryLabel(item({ expired: true }), "2030-03-10"), "Expired Fri, Mar 8");
+  assert.equal(expiryLabel(item({}), "2030-03-10"), "Expired Fri, Mar 8");  // even if the server's flag is stale
+  assert.equal(expiryLabel(item({ expected: true, available_on: "2030-03-05" }), "2030-03-02"), "Ready Tue, Mar 5");
 });

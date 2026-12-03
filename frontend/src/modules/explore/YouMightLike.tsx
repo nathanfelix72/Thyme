@@ -4,7 +4,7 @@ import { errorDetail } from "../rag/helpers";
 import { RecipeDrawer } from "../rag/RecipeDrawer";
 import { RecipeImage } from "../rag/RecipeImage";
 import type { Recipe, RecipeSummary } from "../rag/types";
-import "./home.css";
+import "./explore-picks.css";
 
 export type Pick = RecipeSummary & {
   recipe_owner: "shared";
@@ -20,9 +20,9 @@ export type Recommendations = {
 };
 
 /**
- * Home's picks: Thyme library recipes similar to what you rated 4-5 stars ("Because you liked …"),
- * or the library's popular recipes with a nudge to rate more. Cards use the same sticker-on-the-left
- * layout as Find's results; clicking one opens the recipe drawer.
+ * Explore's picks: Thyme library recipes similar to what you rated 4-5 stars ("Because you liked …"), or the
+ * library's popular recipes with a nudge to rate more. One row of cards that scrolls sideways; each has the
+ * recipe's illustration on the left. Clicking one opens the recipe drawer.
  */
 export function YouMightLike() {
   const [data, setData] = useState<Recommendations | null>(null);
@@ -85,27 +85,26 @@ export function YouMightLike() {
 
   if (!data && !error) return <p className="lede">Finding picks for you…</p>;
   return (
-    <section className="home-picks" aria-labelledby="home-picks-title">
-      <h2 id="home-picks-title">{data?.heading ?? "You might like"}</h2>
-      {data?.nudge ? <p className="home-picks-nudge">{data.nudge}</p> : null}
+    <section className="explore-picks" aria-labelledby="explore-picks-title">
+      <h2 id="explore-picks-title">{data?.heading ?? "You might like"}</h2>
+      {data?.nudge ? <p className="explore-picks-nudge">{data.nudge}</p> : null}
       {error ? <p className="assist-error" role="alert">{error}</p> : null}
       {data && data.picks.length === 0 ? (
-        <p className="home-picks-empty">No picks yet. Rate a few recipes in the Thyme library and they'll show up here.</p>
+        <p className="explore-picks-empty">No picks yet. Rate a few recipes in the Thyme library and they'll show up here.</p>
       ) : null}
-      <ul className="home-picks-grid">
+      <ul className="explore-picks-row" aria-label={data?.heading ?? "You might like"}>
         {data?.picks.map((pick) => (
           <li key={pick.recipe_id}>
-            <button type="button" className="recommendation-card" onClick={() => void open(pick)}>
+            <button type="button" className="explore-pick" onClick={() => void open(pick)}>
               <RecipeImage recipe={pick} variant="thumb" />
-              <span className="recommendation-text">
-                <span className="recipe-card-top"><strong>{pick.title}</strong></span>
-                <span className="recipe-meta">
-                  {pick.total_time_minutes ? `${pick.total_time_minutes} min` : "Time varies"}
-                  {pick.cuisine ? ` · ${pick.cuisine}` : ""}
-                  {pick.community_avg && pick.community_count ? ` · ${pick.community_avg.toFixed(1)}★ (${pick.community_count})` : ""}
+              <span className="explore-pick-text">
+                <strong>{pick.title}</strong>
+                <span className="explore-pick-reason">{pick.reason}</span>
+                <span className="explore-pick-meta">
+                  {pick.community_avg && pick.community_count ? <span className="explore-stars" title={`${pick.community_count} ratings`}>★ {pick.community_avg.toFixed(1)}</span> : null}
+                  <span>{pick.total_time_minutes ? `${pick.total_time_minutes} min` : "Time varies"}</span>
                 </span>
-                <span className="recipe-preview">{pick.preview}</span>
-                <span className="recipe-reason">{pick.reason}</span>
+                <span className="source-badge source-local">Thyme library</span>
               </span>
             </button>
           </li>

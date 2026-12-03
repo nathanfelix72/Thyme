@@ -8,7 +8,7 @@ import { watchSystemTheme } from "../lib/theme";
 const STORAGE_KEY = "thyme-sidebar-collapsed";
 
 const mainLinks = [
-  { to: "/find", label: "Find", icon: "◎" },
+  { to: "/explore", label: "Explore", icon: "◎" },
   { to: "/library", label: "Library", icon: "▤" },
   { to: "/plan", label: "Plan", icon: "▦" },
   { to: "/shop", label: "Shop", icon: "▣" },
@@ -91,7 +91,7 @@ export function Layout() {
       <div className="atmosphere" aria-hidden="true" />
       <aside className="sidebar" aria-label="Primary">
         <div className="sidebar-top">
-          <NavLink to="/" className="brand" end>
+          <NavLink to="/explore" className="brand">
             <ThymeMark />
             <span className="brand-name">Thyme</span>
           </NavLink>

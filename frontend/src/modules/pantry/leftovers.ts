@@ -58,7 +58,7 @@ function short(date: string): string {
 }
 
 /** "Use by Fri, Mar 8 (2 days left)", "Expired Mar 2", "Ready Tue, Mar 5". */
-export function useByLabel(item: PantryEntry, today: string): string {
+export function expiryLabel(item: PantryEntry, today: string): string {
   if (item.expected && item.available_on) return `Ready ${short(item.available_on)}`;
   if (!item.use_by) return "";
   if (item.expired || item.use_by < today) return `Expired ${short(item.use_by)}`;

@@ -2,7 +2,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { Layout } from "./components/Layout";
 import { BudgetPage } from "./modules/budget/BudgetPage";
 import { CalendarPage } from "./modules/calendar/CalendarPage";
-import { FindPage } from "./modules/rag/FindPage";
+import { ExplorePage } from "./modules/explore/ExplorePage";
 import { LibraryPage } from "./modules/rag/LibraryPage";
 import { UploadPage } from "./modules/rag/UploadPage";
 import { ShopPage } from "./modules/shop/ShopPage";
@@ -20,9 +20,10 @@ export default function App() {
     <Routes>
       <Route element={<Layout />}>
         <Route path="/" element={<Home />} />
-        <Route path="/find" element={<FindPage />} />
-        <Route path="/search" element={<Navigate to="/find" replace />} />
-        <Route path="/understand" element={<Navigate to="/find" replace />} />
+        <Route path="/explore" element={<ExplorePage />} />
+        <Route path="/find" element={<Navigate to="/explore" replace />} />
+        <Route path="/search" element={<Navigate to="/explore" replace />} />
+        <Route path="/understand" element={<Navigate to="/explore" replace />} />
         <Route path="/library" element={<LibraryPage />} />
         <Route path="/upload" element={<UploadPage />} />
         <Route path="/plan" element={<CalendarPage />} />

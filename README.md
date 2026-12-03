@@ -40,9 +40,9 @@ npm run web
 
 Open <http://localhost:5173>. API health check: <http://127.0.0.1:8765/api/health>.
 
-**5. Starter data loads itself** — nothing to click. On first start the API imports the bundled starter recipes (about 300) **once** into the shared **Thyme library**, resolving their ingredients against the shared `ingredients.json` table (see [Ingredients & AI resolution](#ingredients--ai-resolution) below). It runs in the background, takes roughly 10–30 seconds, and is skipped on later starts. Browse it under **Library → Thyme library**; Find searches it automatically. Rate a recipe 4+ and it also shows up in **My library**, and **Make it my own** copies one into your own library to edit. Admins can re-import it from the **Admin** page (**Reseed Thyme library**). To skip the automatic import (for example in tests), set `THYME_SEED_SHARED_LIBRARY=false`. If you previously copied the starter set into your own library, use **Profile → System → Remove my copied starter recipes** (it shows what will be removed and asks first).
+**5. Starter data loads itself** — nothing to click. On first start the API imports the bundled starter recipes (about 300) **once** into the shared **Thyme library**, resolving their ingredients against the shared `ingredients.json` table (see [Ingredients & AI resolution](#ingredients--ai-resolution) below). It runs in the background, takes roughly 10–30 seconds, and is skipped on later starts. Browse it under **Library → Thyme library**; Explore searches it automatically. Rate a recipe 4+ and it also shows up in **My library**, and **Make it my own** copies one into your own library to edit. Admins can re-import it from the **Admin** page (**Reseed Thyme library**). To skip the automatic import (for example in tests), set `THYME_SEED_SHARED_LIBRARY=false`. If you previously copied the starter set into your own library, use **Profile → System → Remove my copied starter recipes** (it shows what will be removed and asks first).
 
-Most of the app (Find, recipes, search) requires signing in via Cognito. For anonymous local testing only, set `THYME_ALLOW_ANON=true` in `.env`.
+Most of the app (Explore, recipes, search) requires signing in via Cognito. For anonymous local testing only, set `THYME_ALLOW_ANON=true` in `.env`.
 
 ### Backfilling Thyme library instructions
 
@@ -143,7 +143,7 @@ To resolve those automatically, use **Library → Resolve ingredient gaps**, opt
 
 The ingredients table lives in Mongo once you're running it, auto-seeded from `backend/app/modules/recipes/data/ingredients.json` on first use. If you clean it up, write the current table back to that same file and commit it, so teammates get the improved version instead of re-seeding from scratch.
 
-Add ingredients you have on hand under **Pantry**. In Find, **Advanced filters** can require a recipe to use at least one pantry item; pantry matches also receive a small ranking boost. The Pantry page is the shared source for manual entries and chat updates.
+Add ingredients you have on hand under **Pantry**. In Explore's **Ask Thyme** chat, the filter chips (and **More filters**) can require a recipe to use at least one pantry item; pantry matches also receive a small ranking boost. The Pantry page is the shared source for manual entries and chat updates.
 
 ## Tests
 
@@ -157,7 +157,8 @@ pytest backend/tests
 | Area | Backend | Frontend |
 |------|---------|----------|
 | Recipes / ingredients | `recipes`, `ingredients` | `pages/Profile.tsx`, `modules/rag/LibraryPage.tsx` |
-| RAG / Find / Search | `rag` | `modules/rag` |
+| RAG / Search | `rag` | `modules/rag` |
+| Explore (home page: picks, this week, Ask Thyme chat) | `explore` | `modules/explore` |
 | Plan | `calendar` | `calendar` |
 | Shop | `shop` | `shop` |
 | Budget | `budget` | `budget` |
