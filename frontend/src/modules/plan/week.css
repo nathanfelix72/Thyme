@@ -49,3 +49,25 @@ button.day-meal__open { cursor: pointer; }
   .day-cards { grid-auto-columns: 10.5rem; }
   .week-summary__links { margin-left: 0; }
 }
+
+/* Draft review */
+.draft-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .7rem 1.2rem; padding: .9rem 1.1rem; border-radius: 16px; background: var(--plan-some); color: var(--plan-tile-ink); border: 1px solid color-mix(in srgb, #c9a227 60%, transparent); }
+.draft-bar__text { flex: 1 1 18rem; min-width: 0; }
+.draft-bar h2 { margin: 0 0 .2rem; font-size: 1.15rem; }
+.draft-bar p { margin: .1rem 0 0; font-size: .9rem; }
+.draft-bar__note { font-weight: 700; }
+.draft-bar__actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.draft-bar .plan-btn--quiet { color: var(--plan-tile-ink); border-color: var(--plan-tile-ink); }
+.draft-bar > .plan-guard, .draft-bar > .plan-notice { flex-basis: 100%; box-sizing: border-box; }
+.draft-notes { display: grid; gap: .8rem; }
+.draft-notes:empty { display: none; }
+.day-card__draft { display: grid; gap: .4rem; margin-top: auto; }
+.day-card__buttons { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; }
+.day-card .bookmark-btn.is-small { width: 1.7rem; height: 1.7rem; }
+.day-card .bookmark-btn.is-small svg { width: 15px; height: 15px; }
+.day-card__why { margin: 0; font-size: .75rem; color: var(--muted); }
+.day-card .busy-day-title { font-size: .74rem; }
+.day-card .busy-option { gap: .3rem; padding: .3rem .4rem; }
+.day-card .busy-option-icon, .day-card .busy-option-when, .day-card .busy-option-check { display: none; }
+.day-card .busy-option-text strong { font-size: .72rem; line-height: 1.2; }
+.day-card .busy-option-text strong { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

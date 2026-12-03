@@ -528,3 +528,9 @@ export function listLine(budget: PlanBudget | null): string {
   if (have) parts.push(`${have} thing${have === 1 ? "" : "s"} you already have ${have === 1 ? "is" : "are"} left off`);
   return parts.join(" · ");
 }
+
+/** "Draft total $38 of $46". */
+export function draftTotal(plan: MealPlan): string | null {
+  const badge = budgetBadge(plan);
+  return badge ? `Draft total ${badge}` : null;
+}

@@ -6,7 +6,7 @@ import { AuthGate } from "../rag/AuthGate";
 
 import { GoogleSetupGuide } from "./GoogleSetupGuide";
 import { eventsFor, isPostable } from "./busyDays";
-import { PlanThread } from "../plan/PlanThread";
+import { DraftBar, DraftCardActions, DraftNotes, Progress } from "../plan/DraftReview";
 import { ClearPlans } from "../plan/ClearPlans";
 import { PlanWizard } from "../plan/PlanWizard";
 import { toRequest } from "../plan/wizard.ts";
@@ -578,6 +578,7 @@ export function CalendarPage() {
   );
 
   const today = isoDate(new Date());
+  const draft = flow.run?.plan ?? null;
   const cards = buildCards({ start: flow.start, days: flow.days, plan: flow.run?.plan ?? null, added: flow.scheduled, budget: flow.budgetWeek, today, timezone: flow.timezone });
   const empty = flow.days.length > 0 && !hasPlanned(cards) && !flow.run;
   const planButton = (
@@ -772,9 +773,12 @@ export function CalendarPage() {
           ) : null}
           </SummaryBar>
           {empty ? <EmptyWeek actions={planButton} /> : null}
-          <DayCards cards={cards} recipes={flow.recipes} onOpen={(id) => void openRecipe(id)} />
+          {flow.run && !draft ? <Progress /> : null}
+          {draft ? <DraftBar flow={flow} plan={draft} /> : null}
+          <DayCards cards={cards} recipes={flow.recipes} onOpen={(id) => void openRecipe(id)}
+            extra={draft ? (card) => <DraftCardActions flow={flow} plan={draft} date={card.date} /> : undefined} />
+          {draft ? <DraftNotes flow={flow} plan={draft} /> : null}
           {flow.failure && !flow.run ? <p className="plan-notice" role="alert">{flow.failure}</p> : null}
-          {flow.run ? <PlanThread flow={flow} /> : null}
           {planOpen && flow.days.length ? (
             <PlanWizard
               days={flow.days}
