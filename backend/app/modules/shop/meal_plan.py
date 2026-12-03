@@ -61,7 +61,7 @@ PRIORITIES: list[Priority] = [
         ("lighter", "Lighter meals", "Health", False),
         ("variety", "Variety (no repeated protein or cuisine)", "Enjoyment", True),
         ("perishables_early", "Cook perishables early in the week", "Enjoyment", True),
-        ("favorites", "Favorites I've rated highly", "Enjoyment", False),
+        ("favorites", "Favorites I've rated highly", "Enjoyment", True),
         ("try_new", "Try something new", "Enjoyment", False),
         ("kid_friendly", "Kid-friendly", "Enjoyment", False),
     ]
@@ -198,6 +198,7 @@ def _perishables(keys: list[str]) -> list[str]:
 # Picks per priority, by its place in the person's order; then random ones.
 NOMINATIONS = (10, 10, 6, 4)
 RANDOM_PICKS = 5
+FAVORITE_PICKS = 3  # top-rated recipes per meal always on the shortlist
 REQUEST_PICKS = 5  # recipes per meal picked for the person's request, at most
 
 # How each priority scores a recipe (higher is better). None: the recipe
@@ -206,6 +207,7 @@ _SCORES: dict[str, Callable[[MealCandidate], float | None]] = {
     "fridge": lambda c: len(c.fridge) or None,
     "pantry": lambda c: sum(1 for x in c.pantry if x not in c.fridge) or None,
     "sale": lambda c: c.sale_savings or None,
+    "favorites": lambda c: c.rating if (c.rating or 0) >= 4 else None,
     "quick": lambda c: -c.total_time_minutes if c.total_time_minutes else None,
     "share": lambda c: len(c.shared) or None,
     # Perishables the recipe measures: the ones a plan can finish whole
@@ -348,6 +350,7 @@ def shortlist(
 
     fridge = [str(i.get("name", "")).strip() for i in pantry_items
               if str(i.get("name", "")).strip() and is_perishable(str(i.get("name", "")))]
+    ratings = _ratings(user_id)
 
     def make(recipe: Recipe, copies: int, types: list[str], was_guessed: bool) -> MealCandidate:
         keys = _ingredient_keys(recipe)
@@ -369,6 +372,7 @@ def shortlist(
             amounts=_amounts(recipe),
             packages=_package_uses(recipe),
             copies=copies,
+            rating=ratings.get(recipe.recipe_id) or None,
         )
 
     out = MealShortlist(store=store, slots={m: n for m, n in req.meals.items() if n > 0},
@@ -388,6 +392,9 @@ def shortlist(
         wanted = [m for m in types if m in out.slots]
         if not wanted and not any(m in PLANNED_MEALS for m in types):
             continue  # desserts, sides, snacks: never a meal
+        if ratings.get(recipe.recipe_id) == 0:
+            left_out += 1  # rated "not for me"
+            continue
         if reject_reason(
             recipe, [], excludes, req.max_minutes, allergies=settings.allergies or []
         ):
@@ -426,6 +433,13 @@ def shortlist(
         asked = [fit[rid].model_copy(update={"picked_for": "request"})
                  for rid in ranked if rid in fit][:REQUEST_PICKS]
         taken = {c.recipe_id for c in asked}
+        # A few of the person's favorites, so the planner can make them
+        # when the request asks for them.
+        loved = [c.model_copy(update={"picked_for": "favorites"})
+                 for c in _ranked(found, "favorites", rng or random.Random())
+                 if c.recipe_id not in taken][:FAVORITE_PICKS]
+        asked += loved
+        taken |= {c.recipe_id for c in loved}
         # The person's priorities pick the rest; the cap keeps the
         # planner's input (and cost) small.
         out.candidates[meal] = asked + nominate(
@@ -461,7 +475,7 @@ def shortlist(
             "so leftovers can't be counted for them."
         )
     if left_out:
-        notes.append(f"{left_out} left out for allergies, excluded ingredients or time.")
+        notes.append(f"{left_out} left out for allergies, excluded ingredients, time or a \"not for me\" rating.")
     if savings is None and "sale" in req.priorities:
         notes.append("Sale savings are still loading. Try again in a minute.")
     out.notes = notes
@@ -637,6 +651,29 @@ def _sale(s: _Scoring) -> _Measure:
     return 100 * saved / best, f"${saved:.2f} saved"
 
 
+def _favorites(s: _Scoring) -> _Measure:
+    """Recipes the person rated: 5 stars counts most, 3 the least."""
+    def value(c: MealCandidate) -> float:
+        return max(0, (c.rating or 0) - 2)
+
+    best = s.best_sum(value)
+    if best <= 0:
+        return None, "no recipes rated 3 stars or more"
+    loved = sum(1 for c in s.cooked if (c.rating or 0) >= 4)
+    return 100 * sum(value(c) for c in s.cooked) / best, f"{loved} rated 4+ stars"
+
+
+def _ratings(user_id: str) -> dict[str, int | None]:
+    """The person's star ratings by recipe id; none if they can't be read."""
+    from app.modules.recipes import marks
+
+    try:
+        return marks.ratings_for_user(user_id)
+    except Exception:  # noqa: BLE001 - plan without ratings
+        logger.info("recipe ratings not readable", exc_info=True)
+        return {}
+
+
 def _quick(s: _Scoring) -> _Measure:
     times = [c.total_time_minutes for c in s.cooked if c.total_time_minutes is not None]
     pool = sorted(c.total_time_minutes for c in s.pool if c.total_time_minutes is not None)
@@ -771,6 +808,7 @@ def _variety(s: _Scoring) -> _Measure:
 # aren't measured by code.
 MEASURES: dict[str, Callable[[_Scoring], _Measure]] = {
     "sale": _sale,
+    "favorites": _favorites,
     "quick": _quick,
     "fridge": _fridge,
     "pantry": _pantry,
@@ -780,6 +818,10 @@ MEASURES: dict[str, Callable[[_Scoring], _Measure]] = {
     "perishables_early": _perishables_early,
     "variety": _variety,
 }
+
+
+# The goals the planner can focus a plan on: the ones code measures.
+FOCUS = [p.id for p in PRIORITIES if p.id in MEASURES]
 
 
 def _priority_label(pid: str) -> str:

@@ -124,7 +124,7 @@ def test_options_mark_coming_soon(library):
     body = library.get("/api/shop/plan/options", headers=ME).json()
     by_id = {p["id"]: p for p in body["priorities"]}
     assert by_id["sale"]["available"] and "leftovers" not in by_id
-    assert not by_id["favorites"]["available"]
+    assert by_id["favorites"]["available"] and not by_id["kid_friendly"]["available"]
     assert body["default_servings"] == 4
 
 
@@ -336,3 +336,17 @@ def test_recipes_for_other_meals_can_still_be_found(library):
     _, _, short = meal_plan._saved[body["shortlist_id"]]
     pooled = {c.title for found in short.pool.values() for c in found}
     assert "Pancakes" in pooled and "Cloud Cookies" not in pooled
+
+
+def test_ratings_reach_the_shortlist(library, monkeypatch):
+    """5 stars: always on the shortlist, marked a favorite. "Not for me"
+    (0 stars): never planned."""
+    from app.modules.shop import meal_plan
+
+    monkeypatch.setattr(meal_plan, "_ratings", lambda _uid: {"taco-soup": 5, "shepherds-pie": 0})
+    body = _shortlist(library).json()
+    dinners = {c["recipe_id"]: c for c in body["candidates"]["dinner"]}
+    assert "shepherds-pie" not in dinners
+    assert dinners["taco-soup"]["rating"] == 5
+    assert dinners["taco-soup"]["picked_for"] == "favorites"
+    assert any("left out" in n for n in body["notes"])

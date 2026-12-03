@@ -323,6 +323,7 @@ class MealCandidate(BaseModel):
     pantry: list[str] = Field(default_factory=list)  # pantry items it uses
     fridge: list[str] = Field(default_factory=list)  # of those, the perishable ones
     sale_savings: float | None = None  # None: the ad isn't matched yet
+    rating: int | None = None  # the person's stars, 1-5 (unrated: None)
     # Its ingredients on sale: (ingredient, the ad item, dollars saved or None).
     sale_items: list[tuple[str, str, float | None]] = Field(default_factory=list)
     perishables: list[str] = Field(default_factory=list)

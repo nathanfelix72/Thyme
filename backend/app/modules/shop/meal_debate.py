@@ -92,6 +92,8 @@ GUIDES = {
     "feels different day to day.",
     "perishables_early": "Recipes with perishable ingredients (fish, ground "
     "meat, fresh herbs, berries) on early days, longer-keeping ones later.",
+    "favorites": "Recipes the person rated highly (the 'rated' fact): 5 stars "
+    "most.",
 }
 
 
@@ -146,6 +148,9 @@ class _Facts:
         # cook in, in minutes, which code holds every cooked dinner to.
         self.calendar: list[str] = []
         self.minutes: dict[tuple[int, str], int] = {}
+        # The goals code optimizes, most important first: the request's
+        # defaults until the planner sets a focus (plan_with).
+        self.priorities: list[str] = list(req.priorities)
         self.notes: list[str] = list(short.notes)
 
     def add(self, c: MealCandidate, meal: str) -> str:
@@ -206,6 +211,8 @@ def _candidate_line(c: MealCandidate) -> str:
                      + "/".join(c.meal_types))
     if c.picked_for == "request":
         parts.append("matches the person's request")
+    if c.rating:
+        parts.append(f"rated {c.rating} stars")
     if meal_plan.keeps_badly(c.title):
         parts.append("doesn't keep as leftovers")
     if c.sale_savings:
@@ -423,6 +430,11 @@ class plan_with(BaseModel):
     only: list[_Only] = Field(
         default_factory=list,
         description="Limit a meal (one day, or every day) to these recipe ids.")
+    focus: list[str] = Field(
+        default_factory=list, max_length=4,
+        description="The goals the app optimizes, most important first (ids "
+        "from the goals list), chosen from what the person asked for. Empty: "
+        "keep the current focus.")
 
     why: str = Field(default="", description=(
         "One short sentence for the person, in plain words: why you're making "
@@ -518,7 +530,7 @@ class _Bench:
         return None if self.problems else self.score()
 
     def score(self) -> PlanScore:
-        return meal_plan.score_plan(self.plan, self.facts.short, self.facts.req.priorities)
+        return meal_plan.score_plan(self.plan, self.facts.short, self.facts.priorities)
 
     def _card(self) -> dict[str, Any]:
         card = self.score()
@@ -592,6 +604,11 @@ class _Bench:
         if chained:
             errors.append("leftovers: a meal that is leftovers can't feed another meal; "
                           "link both to the cooked one.")
+        focus = list(dict.fromkeys(f.strip() for f in call.focus if f.strip()))
+        unknown = [f for f in focus if f not in meal_plan.FOCUS]
+        if unknown:
+            errors.append(f"focus: {', '.join(unknown)} isn't a goal; use ids from "
+                          f"the goals list ({', '.join(meal_plan.FOCUS)}).")
         avoid = {r for x in call.avoid if (r := recipe(x, "avoid"))}
         prefer = {r for x in call.prefer if (r := recipe(x, "prefer"))}
         choose_from: dict[tuple[int, str], set[str]] = {}
@@ -605,8 +622,10 @@ class _Bench:
                     "problems": errors}
 
         facts.avoid = avoid
+        if focus:
+            facts.priorities = focus
         plan = meal_plan.optimize(
-            facts.slots, facts.short, facts.req.priorities, fixed=fixed, links=links,
+            facts.slots, facts.short, facts.priorities, fixed=fixed, links=links,
             avoid=avoid, prefer=prefer, choose_from=choose_from, minutes=facts.minutes,
         )
         self.instructions = call.model_dump(exclude={"why"})
@@ -766,17 +785,25 @@ def _have(facts: _Facts, name: str) -> str:
 
 def _prefix(facts: _Facts) -> str:
     """The start of every request, the same each time so it can be cached."""
-    priorities = "\n".join(
-        f"{n}. {_label(p)}" + (f": {GUIDES[p]}" if p in GUIDES else "")
-        for n, p in enumerate(facts.req.priorities, 1)
+    goals = "\n".join(
+        f"- {p}: {_label(p)}" + (f". {GUIDES[p]}" if p in GUIDES else "")
+        for p in meal_plan.FOCUS
     )
+    start = ", ".join(facts.req.priorities)
     fridge = ", ".join(
         name + (f" ({_have(facts, name)})" if _have(facts, name) else "")
         for name in facts.short.fridge
     )
     return (
         "You are helping plan a household's meals from their own recipes.\n\n"
-        f"Their priorities, most important first:\n{priorities}\n\n"
+        "Goals the app can optimize a plan for (id: what it means):\n"
+        f"{goals}\n\n"
+        f"The focus starts as: {start} (most important first; the first two "
+        "count most). Set plan_with's focus from what the person asks for: "
+        "\"use what's on sale\" puts sale first, \"use up my pantry\" puts "
+        "pantry or fridge first, \"make my favorites\" puts favorites first, "
+        "\"quick meals\" puts quick first. Keep the goals they didn't ask about "
+        "after theirs, and keep the starting focus when they don't say.\n\n"
         + (f"Perishables in their pantry now: {fridge}.\n\n" if fridge else "")
         + "The facts below were worked out from the recipes. Trust them and "
         "don't assume facts that aren't listed.\n\n"
@@ -1106,6 +1133,9 @@ def _step_text(name: str, args: dict[str, Any], result: dict[str, Any], facts: _
             return "Tried instructions the app couldn't use: " + " ".join(result["problems"])
         said = []
         titles = {(p.day, p.meal): p.title for p in plan or []}
+        if args.get("focus"):
+            said.append("the focus on " + ", ".join(
+                _label(f)[:1].lower() + _label(f)[1:] for f in args["focus"]))
         if args.get("leftovers"):
             packed = []
             for link in args["leftovers"]:
@@ -1373,7 +1403,7 @@ def _graph(job: _Job) -> Any:
         notes = facts.notes
         if not plan:
             # The planner never planned: the app's own best plan instead.
-            plan = meal_plan.optimize(facts.slots, facts.short, facts.req.priorities,
+            plan = meal_plan.optimize(facts.slots, facts.short, facts.priorities,
                                       fixed=facts.fixed, minutes=facts.minutes)
             bench.problems = []
         job.instructions = bench.instructions
@@ -1396,7 +1426,7 @@ def _graph(job: _Job) -> Any:
             trade_offs=[x.strip() for x in (bench.finished.trade_offs if bench.finished else [])
                         if x.strip()],
             draft_score=draft or bench.draft,
-            score=meal_plan.score_plan(plan, facts.short, facts.req.priorities),
+            score=meal_plan.score_plan(plan, facts.short, facts.priorities),
             packages=meal_plan.shopping(plan, facts.short),
             groceries=meal_plan.groceries(plan, facts.short),
             notes=notes, chat=chat, cost=job.cost(),

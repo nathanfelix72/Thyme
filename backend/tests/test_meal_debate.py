@@ -229,7 +229,8 @@ def test_the_agent_plans_with_its_tools(app, monkeypatch):
 
     # The facts and the task open every turn; every tool call got a reply.
     first = fake.seen[0][0].content
-    assert "1. Variety (no repeated protein or cuisine)" in first[0]["text"]
+    assert "- variety: Variety (no repeated protein or cuisine)" in first[0]["text"]
+    assert "The focus starts as: variety, quick, pantry" in first[0]["text"]
     assert "r2 | Chicken Picatta" in first[0]["text"]
     # The agent goes first: no plan yet, just the job.
     assert "Plan the meals on the calendar" in first[1]["text"]
@@ -930,3 +931,61 @@ def test_optimize_cooks_a_dish_that_keeps_for_leftovers():
                     links={(2, "dinner"): (1, "dinner")})
     assert [(p.day, p.recipe_id, p.leftovers_from_day) for p in plan] == [
         (1, "chili", None), (2, "chili", 1)]
+
+
+# --- the planner sets the focus; favorites ---
+
+
+def test_plan_with_focus_changes_what_code_optimizes():
+    bench = _bench(priorities=("quick", "variety", "pantry"), meals={"dinner": 2})
+    # Rate the slowest recipe 5 stars: "make my favorites" should cook it.
+    pie = next(sid for sid, c in bench.facts.ids.items() if c.title == "Shepherds Pie")
+    for found in bench.facts.short.candidates.values():
+        found[:] = [c.model_copy(update={"rating": 5}) if c.title == "Shepherds Pie" else c
+                    for c in found]
+    bench.facts.ids[pie] = bench.facts.ids[pie].model_copy(update={"rating": 5})
+    out = bench.run("plan_with", {})
+    assert [p["priority"] for p in out["score"]["priorities"]] == [
+        "Quick to make", "Variety (no repeated protein or cuisine)",
+        "Use ingredients I already have"]
+    assert "Shepherds Pie" not in {p.title for p in bench.plan}  # 90 minutes: not quick
+
+    out = bench.run("plan_with", {"focus": ["favorites", "quick"]})
+    assert bench.facts.priorities == ["favorites", "quick"]
+    assert [(p["priority"], p["weight"]) for p in out["score"]["priorities"]] == [
+        ("Favorites I've rated highly", 3), ("Quick to make", 3)]
+    assert "Shepherds Pie" in {p.title for p in bench.plan}
+    # Later calls without a focus keep it.
+    bench.run("plan_with", {"avoid": []})
+    assert bench.facts.priorities == ["favorites", "quick"]
+
+
+def test_a_focus_must_be_a_goal_code_measures():
+    bench = _bench()
+    out = bench.run("plan_with", {"focus": ["sale", "kid_friendly"]})
+    assert out["error"] == "Fix these instructions and call plan_with again."
+    assert out["problems"][0].startswith("focus: kid_friendly isn't a goal")
+    assert bench.facts.priorities == ["quick", "variety", "pantry"]  # unchanged
+
+
+def test_the_favorites_goal_counts_stars():
+    from app.modules.shop.meal_plan import score_plan
+    from app.modules.shop.schemas import MealCandidate, MealShortlist, PlannedMeal
+
+    def c(rid, rating):
+        return MealCandidate(recipe_id=rid, title=rid, meal_types=["dinner"],
+                             meal_types_guessed=False, rating=rating)
+
+    pool = [c("five", 5), c("four", 4), c("three", 3), c("plain", None)]
+    short = MealShortlist(slots={"dinner": 2}, candidates={"dinner": pool})
+
+    def plan(*rids):
+        return [PlannedMeal(day=n, meal="dinner", recipe_id=r, title=r) for n, r in enumerate(rids, 1)]
+
+    best = score_plan(plan("five", "four"), short, ["favorites"]).priorities[0]
+    assert (best.score, best.detail) == (100.0, "2 rated 4+ stars")
+    some = score_plan(plan("three", "plain"), short, ["favorites"]).priorities[0]
+    assert some.score == 20.0  # 1 of the best 5 points
+    # Nothing rated: not measured, so it doesn't count in the total.
+    unrated = MealShortlist(slots={"dinner": 2}, candidates={"dinner": [c("a", None), c("b", None)]})
+    assert score_plan(plan("a", "b"), unrated, ["favorites"]).priorities[0].score is None
