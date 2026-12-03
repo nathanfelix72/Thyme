@@ -31,7 +31,7 @@ cd frontend
 npm install
 ```
 
-**4. Start both**, each in its own terminal (repo root, venv active for the API):
+**4. Start both**, each in its own terminal, both from the **repo root** (not from `frontend/` — `npm run web` only exists in the root `package.json`):
 
 ```bash
 python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8765 --reload
