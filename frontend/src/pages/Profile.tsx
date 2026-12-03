@@ -5,6 +5,7 @@ import { useAuth } from "../auth/AuthContext";
 import { apiFetch, PROFILE_UPDATED_EVENT } from "../lib/api";
 import { DEFAULT_DINNER_TIME, dinnerTimeOptions } from "../lib/dinnerTime";
 import { AllergenChecklist } from "../components/AllergenChecklist";
+import { IngredientTypeahead, useIngredientOptions } from "../modules/rag/IngredientTypeahead";
 import { StarterCopyCleanup } from "../components/StarterCopyCleanup";
 import { SettingsTabs } from "../components/SettingsTabs";
 import {
@@ -71,9 +72,9 @@ function ProfileSettings() {
   const [searchParams] = useSearchParams();
   const activeTab = searchParams.get("tab") === "preferences" ? "preferences" : "system";
   const [profile, setProfile] = useState<ProfileState>(empty);
-  const [alwaysExclude, setAlwaysExclude] = useState("");
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const ingredientOptions = useIngredientOptions();
 
   async function load() {
     const res = await apiFetch("/api/settings");
@@ -90,7 +91,6 @@ function ProfileSettings() {
       dinner_time: data.dinner_time || DEFAULT_DINNER_TIME,
     };
     setProfile(next);
-    setAlwaysExclude(next.always_exclude_ingredients.join(", "));
     applyTheme(next.theme);
   }
 
@@ -113,10 +113,7 @@ function ProfileSettings() {
           allergies: profile.allergies,
           shopping_preference: profile.shopping_preference,
           dinner_time: profile.dinner_time,
-          always_exclude_ingredients: alwaysExclude
-            .split(/[,;\n]+/)
-            .map((s) => s.trim())
-            .filter(Boolean),
+          always_exclude_ingredients: profile.always_exclude_ingredients,
         }),
       });
       if (!res.ok) throw new Error(await res.text());
@@ -132,7 +129,6 @@ function ProfileSettings() {
         dinner_time: data.dinner_time || DEFAULT_DINNER_TIME,
       };
       setProfile(next);
-      setAlwaysExclude(next.always_exclude_ingredients.join(", "));
       applyTheme(next.theme);
       window.dispatchEvent(
         new CustomEvent(PROFILE_UPDATED_EVENT, {
@@ -255,13 +251,17 @@ function ProfileSettings() {
 
             <label>
               Other ingredients to always exclude
-              <input
-                value={alwaysExclude}
-                onChange={(e) => setAlwaysExclude(e.target.value)}
-                placeholder="cilantro, mushrooms"
+              <IngredientTypeahead
+                options={ingredientOptions}
+                selected={profile.always_exclude_ingredients}
+                onChange={(ids) =>
+                  setProfile((prev) => ({ ...prev, always_exclude_ingredients: ids }))
+                }
+                placeholder="Find an ingredient…"
+                valueMode="id"
               />
               <span className="field-hint">
-                Anything else to keep out of every recipe search. Comma-separated.
+                Anything else to keep out of every recipe search.
               </span>
             </label>
 
