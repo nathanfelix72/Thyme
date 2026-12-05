@@ -86,12 +86,31 @@ def test_swap_for_something_different_never_returns_the_same_meal(cal):
         seen.add(new)
 
 
-def test_the_chat_endpoint_accepts_settings(client, cal):
-    library(cal)
-    res = client.post("/api/calendar/chat", json={"message": "Plan my dinners", "timezone_name": TZ, "history": [],
-                                                  "settings": {"dates": [MON.isoformat()], "servings": 2}})
+def test_the_chat_endpoint_sends_the_plan_page_to_the_planner_agent(client, monkeypatch):
+    from app.modules.calendar import agent_plan
+
+    seen = []
+
+    def handle(user_id, message, tz, current, settings):
+        seen.append((user_id, message, tz, current, settings.servings))
+        return {"message": "Done.", "action": "generate_plan", "decision": {"action": "generate_plan"},
+                "data": {"meals": [], "servings": settings.servings}}
+
+    monkeypatch.setattr(agent_plan, "handle", handle)
+    body = {"message": "Plan my dinners", "timezone_name": TZ, "history": [],
+            "settings": {"dates": [MON.isoformat()], "servings": 2}}
+    res = client.post("/api/calendar/chat", json=body)
     assert res.status_code == 200, res.text
-    assert res.json()["data"]["servings"] == 2 and len(res.json()["data"]["meals"]) == 1
+    assert res.json()["data"]["servings"] == 2
+    assert seen == [(USER, "Plan my dinners", TZ, None, 2)]
+
+    def fails(*args):
+        raise agent_plan.PlanFailed("The planner is taking too long. Try again in a minute.")
+
+    monkeypatch.setattr(agent_plan, "handle", fails)
+    res = client.post("/api/calendar/chat", json=body)
+    assert res.status_code == 200 and res.json()["action"] == "respond"
+    assert res.json()["message"] == "The planner is taking too long. Try again in a minute."
 
 
 def test_opening_the_page_warms_the_planner_up(client, monkeypatch):

@@ -229,7 +229,9 @@ def test_the_agent_plans_with_its_tools(app, monkeypatch):
 
     # The facts and the task open every turn; every tool call got a reply.
     first = fake.seen[0][0].content
-    assert "1. Variety (no repeated protein or cuisine)" in first[0]["text"]
+    assert "- pantry: Use ingredients I already have" in first[0]["text"]
+    assert "- variety:" not in first[0]["text"]  # judgment: the agent handles it with prefer/avoid
+    assert "The focus starts as: variety, quick, pantry" in first[0]["text"]
     assert "r2 | Chicken Picatta" in first[0]["text"]
     # The agent goes first: no plan yet, just the job.
     assert "Plan the meals on the calendar" in first[1]["text"]
@@ -478,7 +480,8 @@ def test_claude_caches_the_whole_conversation(monkeypatch):
     monkeypatch.setattr(meal_debate, "_planner_model", lambda _uid: (claude, name))
     meal_debate._graph(meal_debate._Job("alice", meal_debate.MealDebate(debate_id="x"),
                                         _facts()))
-    assert built["tools"] == ["plan_with", "search_recipes", "set_plan", "recipe_details", "finish"]
+    assert built["tools"] == ["plan_with", "search_recipes", "set_plan", "recipe_details",
+                              "price_plan", "finish"]
     assert any(isinstance(m, AnthropicPromptCachingMiddleware) for m in built["middleware"])
 
 
@@ -930,3 +933,178 @@ def test_optimize_cooks_a_dish_that_keeps_for_leftovers():
                     links={(2, "dinner"): (1, "dinner")})
     assert [(p.day, p.recipe_id, p.leftovers_from_day) for p in plan] == [
         (1, "chili", None), (2, "chili", 1)]
+
+
+# --- the planner sets the focus; favorites ---
+
+
+def test_plan_with_focus_changes_what_code_optimizes():
+    bench = _bench(priorities=("quick", "variety", "pantry"), meals={"dinner": 2})
+    # Rate the slowest recipe 5 stars: "make my favorites" should cook it.
+    pie = next(sid for sid, c in bench.facts.ids.items() if c.title == "Shepherds Pie")
+    for found in bench.facts.short.candidates.values():
+        found[:] = [c.model_copy(update={"rating": 5}) if c.title == "Shepherds Pie" else c
+                    for c in found]
+    bench.facts.ids[pie] = bench.facts.ids[pie].model_copy(update={"rating": 5})
+    out = bench.run("plan_with", {})
+    assert [p["priority"] for p in out["score"]["priorities"]] == [
+        "Quick to make", "Variety (no repeated protein or cuisine)",
+        "Use ingredients I already have"]
+    assert "Shepherds Pie" not in {p.title for p in bench.plan}  # 90 minutes: not quick
+
+    # Favorites are a wish, not a goal code counts: the agent prefers them.
+    assert bench.run("plan_with", {"focus": ["favorites"]})["problems"][0].startswith(
+        "focus: favorites isn't a goal")
+    out = bench.run("plan_with", {"focus": ["pantry", "use_up"], "prefer": [pie]})
+    assert bench.facts.priorities == ["pantry", "use_up"]
+    assert [(p["priority"], p["weight"]) for p in out["score"]["priorities"]] == [
+        ("Use ingredients I already have", 3), ("Use up what I buy (whole packages)", 3)]
+    assert "Shepherds Pie" in {p.title for p in bench.plan}
+    # Later calls without a focus keep it.
+    bench.run("plan_with", {"avoid": []})
+    assert bench.facts.priorities == ["pantry", "use_up"]
+
+
+def test_a_focus_must_be_a_goal_code_measures():
+    bench = _bench()
+    out = bench.run("plan_with", {"focus": ["sale", "kid_friendly"]})
+    assert out["error"] == "Fix these instructions and call plan_with again."
+    assert out["problems"][0].startswith("focus: kid_friendly isn't a goal")
+    assert bench.facts.priorities == ["quick", "variety", "pantry"]  # unchanged
+
+
+def test_the_favorites_goal_counts_stars():
+    from app.modules.shop.meal_plan import score_plan
+    from app.modules.shop.schemas import MealCandidate, MealShortlist, PlannedMeal
+
+    def c(rid, rating):
+        return MealCandidate(recipe_id=rid, title=rid, meal_types=["dinner"],
+                             meal_types_guessed=False, rating=rating)
+
+    pool = [c("five", 5), c("four", 4), c("three", 3), c("plain", None)]
+    short = MealShortlist(slots={"dinner": 2}, candidates={"dinner": pool})
+
+    def plan(*rids):
+        return [PlannedMeal(day=n, meal="dinner", recipe_id=r, title=r) for n, r in enumerate(rids, 1)]
+
+    best = score_plan(plan("five", "four"), short, ["favorites"]).priorities[0]
+    assert (best.score, best.detail) == (100.0, "2 rated 4+ stars")
+    some = score_plan(plan("three", "plain"), short, ["favorites"]).priorities[0]
+    assert some.score == 20.0  # 1 of the best 5 points
+    # Nothing rated: not measured, so it doesn't count in the total.
+    unrated = MealShortlist(slots={"dinner": 2}, candidates={"dinner": [c("a", None), c("b", None)]})
+    assert score_plan(plan("a", "b"), unrated, ["favorites"]).priorities[0].score is None
+
+
+# --- what it costs ---
+
+
+class _FakePricing:
+    """PlanCost without Kroger: each recipe's cost by title."""
+
+    available = True
+
+    def __init__(self, facts, costs, budget=None):
+        self.budget = budget
+        by_title = {c.title: c.recipe_id for c in facts.ids.values()}
+        self.costs = {by_title[t]: v for t, v in costs.items()}
+
+    def wait(self, seconds=0):
+        return True
+
+    def recipe_cost(self, rid):
+        return self.costs.get(rid)
+
+    def plan_cost(self, plan, labels):
+        total = round(sum(self.costs.get(p.recipe_id, 0) for p in plan
+                          if p.leftovers_from_day is None), 2)
+        over = round(total - self.budget, 2) if self.budget and total > self.budget else None
+        return {"status": "ok", "estimated_total": total, "budget": self.budget,
+                "over_by": over, "remaining": None if over else (self.budget or 0) - total,
+                "store_name": "Smith's", "unpriced": [],
+                "meals": [{"meal_name": f"{labels[(p.day, p.meal)]}: {p.title}",
+                           "cost": self.costs.get(p.recipe_id), "marginal_cost": None}
+                          for p in plan]}
+
+
+def _priced_bench(costs, budget=None, strict=False, priorities=("quick", "variety", "pantry")):
+    bench = _bench(priorities=priorities, meals={"dinner": 2})
+    bench.facts.req = bench.facts.req.model_copy(update={"strict_budget": strict, "budget": budget})
+    bench.facts.pricing = _FakePricing(bench.facts, costs, budget)
+    return bench
+
+
+def test_focusing_on_cost_cooks_the_cheapest_meals():
+    bench = _priced_bench({"Taco Soup": 9.0, "Shepherds Pie": 4.0, "Chicken Picatta": 20.0})
+    out = bench.run("plan_with", {"focus": ["cost_per_serving"]})
+    assert {p.title for p in bench.plan} == {"Taco Soup", "Shepherds Pie"}
+    [goal] = out["score"]["priorities"]
+    assert (goal["priority"], goal["score"], goal["measure"]) == (
+        "Lowest cost", 100.0, "about $6.50 a meal")
+
+
+def test_price_plan_reports_the_total_and_each_meal():
+    bench = _priced_bench({"Taco Soup": 9.0, "Shepherds Pie": 4.0, "Chicken Picatta": 20.0},
+                          budget=20.0)
+    assert bench.run("price_plan", {})["error"].startswith("There's no plan to price yet")
+    bench.run("plan_with", {"focus": ["cost_per_serving"]})
+    out = bench.run("price_plan", {})
+    assert out["cost"] == "About $13.00 at Smith's, $7.00 under the $20.00 budget."
+    assert out["meals"] == ["Day 1 dinner: Shepherds Pie: $4.00", "Day 2 dinner: Taco Soup: $9.00"] or \
+        out["meals"] == ["Day 1 dinner: Taco Soup: $9.00", "Day 2 dinner: Shepherds Pie: $4.00"]
+    assert "Budget for these meals: $20.00 (a guide" in bench.facts.text()
+
+
+def test_a_strict_budget_refuses_a_plan_over_it_until_cost_comes_first():
+    bench = _priced_bench({"Taco Soup": 9.0, "Shepherds Pie": 4.0, "Chicken Picatta": 20.0},
+                          budget=10.0, strict=True, priorities=("quick",))
+    bench.run("plan_with", {})  # quickest: Taco Soup (40) and Chicken Picatta (45) = $29
+    out = bench.run("finish", {"summary": "Done."})
+    assert not out["finished"]
+    assert out["problems"][0].startswith("The plan costs about $29.00, $19.00 over the "
+                                         "person's strict $10.00 budget.")
+    # The cheapest plan it can make ($13) is still over: submitted, with a note.
+    bench.run("plan_with", {"focus": ["cost_per_serving"]})
+    assert bench.run("finish", {"summary": "Cheapest week."}) == {"finished": True}
+    from app.modules.shop.meal_debate import _final_cost
+
+    priced = _final_cost(bench.facts, bench.plan)
+    assert priced["over_by"] == 3.0 and "grocery" not in priced
+    assert bench.facts.notes[-1] == ("This plan is about $3.00 over the $10.00 budget, and it's "
+                                     "the cheapest one the planner could make.")
+
+
+def test_without_a_store_there_are_no_prices():
+    bench = _bench()
+    bench.run("plan_with", {})
+    assert bench.run("price_plan", {})["error"].startswith("Prices can't be looked up")
+    assert bench.run("finish", {"summary": "Done."}) == {"finished": True}
+
+
+def test_a_skipped_meal_is_left_out_until_the_next_plan_with():
+    bench = _bench(meals={"dinner": 3})
+    out = bench.run("plan_with", {"skip": [{"day": 2, "meal": "dinner", "reason": "eating out"}]})
+    assert out["problems"] == []
+    assert [p.day for p in bench.plan] == [1, 3]
+    assert bench.facts.skipped == {(2, "dinner"): "eating out"}
+    # A hand-written plan needs only the meals left.
+    meals = [{"day": p.day, "meal": p.meal, "recipe": bench.facts.short_id(p.recipe_id),
+              "why": "."} for p in bench.plan]
+    assert bench.run("set_plan", {"meals": meals})["problems"] == []
+    assert bench.run("plan_with", {"skip": [{"day": 9, "meal": "dinner", "reason": "x"}]})[
+        "problems"] == ["skip: day 9 dinner isn't a meal to plan."]
+    # Each call replaces the list.
+    bench.run("plan_with", {})
+    assert [p.day for p in bench.plan] == [1, 2, 3] and not bench.facts.skipped
+
+
+def test_finish_reasons_land_on_the_meals():
+    from app.modules.shop.meal_debate import _Reason, _why, _with_reasons
+    from app.modules.shop.schemas import PlannedMeal
+
+    plan = [PlannedMeal(day=1, meal="dinner", recipe_id="a", title="Tacos"),
+            PlannedMeal(day=2, meal="dinner", recipe_id="b", title="Soup", why="Kept.")]
+    out = _with_reasons(plan, [_Reason(day=1, why="Kid-friendly and uses the spinach."),
+                               _Reason(day=3, why="No such meal.")])
+    assert [p.why for p in out] == ["Kid-friendly and uses the spinach.", "Kept."]
+    assert _why(" - ") == "" and _why(" Quick. ") == "Quick."

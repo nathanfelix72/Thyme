@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { budgetHint, dayNote, defaultChoices, defaultDates, skipStep, summaryLine, toRequest } from "../src/modules/plan/wizard.ts";
+import { dayNote, defaultChoices, defaultDates, summaryLine, toRequest } from "../src/modules/plan/wizard.ts";
 import type { WeekDay } from "../src/modules/plan/planView.ts";
 
 // Sunday 2030-03-03 .. Saturday 2030-03-09
@@ -19,8 +19,9 @@ const defaults = { household: 4, weeklyBudget: 120, spent: 56, calendar: true };
 test("days start from the calendar: not past, not already planned, not eating out", () => {
   const choices = defaultChoices(days, defaults);
   assert.deepEqual(choices.dates, ["2030-03-05", "2030-03-07", "2030-03-08", "2030-03-09"]);
-  assert.equal(choices.budget, "64");
-  assert.equal(budgetHint(defaults), "$120 a week, $56 already planned");
+  // No budget by default: it slows planning down. The saved one is only suggested.
+  assert.equal(choices.budget, "");
+  assert.deepEqual(choices.aims, ["calendar"]);
   assert.deepEqual(days.map(dayNote).slice(0, 4), ["Past", "Planned", "Busy · 20 min", "Eating out"]);
 });
 
@@ -28,26 +29,27 @@ test("the request carries the choices as hard settings, and never a night that a
   const choices = { ...defaultChoices(days, defaults), dates: ["2030-03-04", "2030-03-07"], people: 6, maxMinutes: 45, lunches: true, making: { "2030-03-07": "Chili" } };
   const { settings, message } = toRequest(choices, days, new Map([["chili", "r-chili"]]));
   assert.deepEqual(settings.dates, ["2030-03-07"]);
-  assert.deepEqual([settings.servings, settings.max_minutes, settings.budget, settings.lunches, settings.busy_style], [6, 45, 64, true, "auto"]);
+  assert.deepEqual([settings.servings, settings.max_minutes, settings.budget, settings.lunches, settings.busy_style], [6, 45, undefined, true, "auto"]);
   assert.deepEqual(settings.fixed, [{ date: "2030-03-07", recipe_id: "r-chili" }]);
   assert.equal(message, "Plan my dinners");
-  assert.equal(summaryLine(choices), "Planning: dinners Mon, Thu · lunches from leftovers · 6 people · up to 45 min · $64");
+  assert.equal(summaryLine(choices), "Planning: dinners Mon, Thu · lunches from leftovers · 6 people · up to 45 min");
+  assert.equal(toRequest({ ...choices, budget: "64" }, days, new Map()).settings.budget, 64);
 });
 
 test("typed words override the defaults: budget, people and named days", () => {
   const typed = { ...defaultChoices(days, defaults), text: "Dinners Thursday and Friday for 2, under $30" };
   const { settings, message } = toRequest(typed, days, new Map());
   assert.deepEqual(settings.dates, ["2030-03-07", "2030-03-08"]);
-  assert.deepEqual([settings.servings, settings.budget], [2, 30]);
+  assert.deepEqual([settings.servings, settings.budget, settings.strict_budget], [2, 30, true]);
   assert.equal(message, typed.text);
 });
 
-test("skipping a step goes back to the saved settings", () => {
-  const fresh = defaultChoices(days, defaults);
-  const changed = { ...fresh, people: 9, maxMinutes: 20, busyStyle: "quick" as const, budget: "5" };
-  assert.equal(skipStep(1, changed, fresh).people, 4);
-  assert.equal(skipStep(1, changed, fresh).budget, "5");
-  assert.equal(skipStep(2, changed, fresh).budget, "64");
+test("one box: a typed time limit holds for every dinner, and no money means no budget", () => {
+  const typed = { ...defaultChoices(days, defaults), text: "Nothing over 30 minutes. No fish." };
+  const { settings } = toRequest(typed, days, new Map());
+  assert.equal(settings.max_minutes, 30);
+  assert.equal(settings.budget, undefined);
+  assert.equal(summaryLine(typed), "Planning: dinners Tue, Thu, Fri, Sat · 4 people · up to 30 min");
 });
 
 test("the step-4 line follows what was typed", () => {

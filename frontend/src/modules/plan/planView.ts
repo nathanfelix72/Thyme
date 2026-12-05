@@ -112,6 +112,8 @@ export type ParsedPrompt = {
   meals: Meal[] | null;
   servings: number | null;
   budget: number | null;
+  /** "nothing over 30 minutes": the most time to cook a dinner. */
+  minutes: number | null;
 };
 
 const DAY_INDEX: Record<string, number> = {
@@ -165,11 +167,16 @@ export function parsePrompt(raw: string): ParsedPrompt {
   const money = text.match(/\$\s?(\d{1,5}(?:\.\d{1,2})?)/) ?? text.match(/\b(\d{2,5})\s*(?:dollars|bucks)\b/);
   const budget = money ? Number(money[1]) : null;
 
+  const limit = text.match(/\b(?:under|within|in|no more than|at most|max(?:imum)?|less than|nothing over|not over|up to)\s+(\d{1,3})\s*(?:minutes?|mins?)\b/)
+    ?? text.match(/\b(\d{1,3})[- ]?(?:minute|min)\s+(?:meals?|dinners?|recipes?)\b/);
+  const minutes = limit ? Number(limit[1]) : null;
+
   return {
     weekdays,
     meals: meals.length ? meals : null,
     servings: servings && servings >= 1 && servings <= 24 ? servings : null,
     budget: budget && budget > 0 ? budget : null,
+    minutes: minutes && minutes >= 5 && minutes <= 240 ? minutes : null,
   };
 }
 
@@ -209,6 +216,8 @@ export type PlanSettings = {
   dates: string[];
   servings?: number;
   budget?: number;
+  /** A budget the person typed: code holds the plan to it. */
+  strict_budget?: boolean;
   max_minutes?: number;
   leftovers?: boolean;
   /** Recipes the person is making on a given night. */
@@ -229,6 +238,8 @@ export type PlannedMeal = PlanMealLike & {
   servings?: number | null;
   source_url?: string | null;
   reason?: string;
+  /** The planner agent's reason for this meal. */
+  why?: string;
 };
 
 export type MealPlan = {
@@ -244,6 +255,11 @@ export type MealPlan = {
   lunches?: PlannedLunch[];
   cheapest_total?: number;
   leftover_offers?: LeftoverOffer[];
+  planner?: "agent"; // made by the planner agent (changes go back to it by debate_id)
+  debate_id?: string;
+  /** The planner agent's own words: how the plan answers what the person asked. */
+  summary?: string;
+  trade_offs?: string[];
 };
 
 export type ChatReply = {
@@ -264,7 +280,9 @@ export function planFrom(reply: ChatReply): MealPlan | null {
 /** The line Thyme says about a reply: edits and answers in its own words; a fresh plan needs none, except a
  *  pantry change. */
 export function replyNote(reply: ChatReply): string | null {
-  if (planFrom(reply) && reply.decision?.action !== "edit_plan" && !reply.pantry_updates?.length) return null;
+  const plan = planFrom(reply);
+  if (plan?.planner === "agent") return reply.message.trim() || null; // the planner agent's summary, always worth reading
+  if (plan && reply.decision?.action !== "edit_plan" && !reply.pantry_updates?.length) return null;
   return reply.message.replace(/ Nothing has been scheduled\./g, "").replace(/\bReview the proposed plan below\.\s*/g, "").trim() || null;
 }
 
@@ -336,6 +354,7 @@ export function budgetBadge(plan: MealPlan | null): string | null {
 
 /** The short reasons under "Why these meals?". */
 export function whyBullets(plan: MealPlan): string[] {
+  if (plan.planner === "agent") return agentWhy(plan);
   const out: string[] = [];
   for (const m of plan.meals) if (m.status === "busy_day" && m.busy_note) out.push(`${weekdayName(m.date)}: ${m.busy_note}`);
   if (plan.meals.some((m) => m.status === "proposed" && !m.fixed)) out.push("Each recipe fits the time you have that evening.");
@@ -345,6 +364,20 @@ export function whyBullets(plan: MealPlan): string[] {
     if (b.sale_items.length) out.push(`On sale this week: ${joinNames(b.sale_items.slice(0, 3))}.`);
   }
   return [...new Set(out)].slice(0, 4);
+}
+
+/** An agent plan explains itself: its summary, then each night's own reason (what was asked, not just the clock). */
+function agentWhy(plan: MealPlan): string[] {
+  const out: string[] = [];
+  if (plan.summary?.trim()) out.push(plan.summary.trim());
+  for (const m of plan.meals) {
+    const why = m.why?.trim();
+    if (why && m.meal_name) out.push(`${weekdayName(m.date)}, ${m.meal_name}: ${why}`);
+    else if (m.status === "busy_day" && m.busy_note) out.push(`${weekdayName(m.date)}: ${m.busy_note}`);
+  }
+  for (const t of plan.trade_offs ?? []) if (t.trim()) out.push(t.trim());
+  if (plan.budget?.status === "ok" && plan.budget.estimated_total != null) out.push(`Groceries come to about ${budgetBadge(plan)}.`);
+  return [...new Set(out)];
 }
 
 // ---------------------------------------------------------------------------------------- failures
