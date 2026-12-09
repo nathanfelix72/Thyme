@@ -16,6 +16,8 @@ $secretMap = [ordered]@{
   "GOOGLE_CLIENT_ID"     = "/thyme/google_client_id"
   "GOOGLE_CLIENT_SECRET" = "/thyme/google_client_secret"
   "LANGSMITH_API_KEY"    = "/thyme/langsmith_api_key"
+  "KROGER_CLIENT_ID"     = "/thyme/kroger_client_id"
+  "KROGER_CLIENT_SECRET" = "/thyme/kroger_client_secret"
 }
 
 if (-not (Test-Path $envFile)) {
@@ -76,4 +78,4 @@ foreach ($key in $secretMap.Keys) {
 Write-Host ""
 Write-Host "Uploaded $uploaded shared secret(s), skipped $skipped."
 Write-Host "OpenAI / Anthropic / Tavily: set per user in AI settings (not SSM)."
-Write-Host "Next: npm run deploy:api:env  (if HF/Google/LangSmith changed)"
+Write-Host "Next: npm run deploy:api:env  (if HF/Google/LangSmith/Kroger changed)"

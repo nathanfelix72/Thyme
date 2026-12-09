@@ -28,6 +28,8 @@ $ssmToEnv = @{
   "google_client_id"     = "GOOGLE_CLIENT_ID"
   "google_client_secret" = "GOOGLE_CLIENT_SECRET"
   "langsmith_api_key"    = "LANGSMITH_API_KEY"
+  "kroger_client_id"     = "KROGER_CLIENT_ID"
+  "kroger_client_secret" = "KROGER_CLIENT_SECRET"
 }
 
 function Invoke-Ssh([string]$HostSpec, [string]$RemoteCmd) {
@@ -77,17 +79,39 @@ if (-not (Test-Path $pem)) {
 icacls $pem /inheritance:r | Out-Null
 icacls $pem /grant:r "${env:USERNAME}:(R)" | Out-Null
 
-Push-Location $infraDir
-try {
-  $ip = terraform output -raw ec2_api_ip
-  $region = terraform output -raw aws_region
-  $cfUrl = terraform output -raw cloudfront_url
-  $imagesBucket = terraform output -raw recipe_images_bucket
-} finally {
-  Pop-Location
+$ip = $null
+$region = $null
+$cfUrl = $null
+$imagesBucket = $null
+if (Get-Command terraform -ErrorAction SilentlyContinue) {
+  Push-Location $infraDir
+  try {
+    $prevEa = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    $ip = terraform output -raw ec2_api_ip 2>$null
+    $region = terraform output -raw aws_region 2>$null
+    $cfUrl = terraform output -raw cloudfront_url 2>$null
+    $imagesBucket = terraform output -raw recipe_images_bucket 2>$null
+    $ErrorActionPreference = $prevEa
+  } finally {
+    Pop-Location
+  }
 }
 
-if (-not $ip) { throw "ec2_api_ip is empty - enable_ec2_api and apply." }
+# New machines may not have local terraform state; fall back to known live values / AWS.
+if (-not $ip -or $ip -eq "None") {
+  $ip = (aws ec2 describe-instances --region us-west-1 `
+    --filters "Name=tag:Name,Values=thyme-api" "Name=instance-state-name,Values=running" `
+    --query "Reservations[0].Instances[0].PublicIpAddress" --output text 2>$null)
+}
+if (-not $region) { $region = "us-west-1" }
+if (-not $cfUrl) { $cfUrl = "https://dv5md9hmzm76i.cloudfront.net" }
+if (-not $imagesBucket -or $imagesBucket -eq "None") {
+  $imagesBucket = "thyme-recipe-images-110c07cf"
+}
+
+if (-not $ip -or $ip -eq "None") { throw "ec2_api_ip is empty - enable_ec2_api and apply." }
+Write-Host "Deploy target: ubuntu@${ip}  ($cfUrl)"
 
 Write-Host "Fetching /thyme/* secrets from SSM..."
 $secrets = Get-SsmThymeSecrets $region
@@ -105,15 +129,24 @@ $lines = @(
   "AWS_DEFAULT_REGION=$region",
   "USER_SECRETS_TABLE=thyme-user-secrets",
   "RECIPES_TABLE=thyme-recipes",
+  "BUDGET_TABLE=thyme-budget-settings",
+  "RECIPE_MARKS_TABLE=thyme-recipe-marks",
+  "PLANNING_SESSIONS_TABLE=thyme-planning-sessions",
+  "RECIPE_COMMENTS_TABLE=thyme-recipe-comments",
+  "GOOGLE_DRIVE_TABLE=thyme-google-drive",
   "COGNITO_USER_POOL_ID=us-west-1_Oqxx0Qvpk",
   "COGNITO_APP_CLIENT_ID=3aj94humt4rjn2gu9uklv9sd5j",
   "THYME_SECRETS_KEY=$fernet",
   "RECIPE_IMAGES_BUCKET=$imagesBucket",
   "CHROMA_DIR=/data/chroma",
-  "FRONTEND_ORIGIN=$cfUrl"
+  "FRONTEND_ORIGIN=$cfUrl",
+  "GOOGLE_REDIRECT_URI=$cfUrl/api/calendar/google/callback",
+  # Shop/Profile OAuth return; must match the URI registered at developer.kroger.com.
+  "KROGER_REDIRECT_URI=$cfUrl/profile"
 )
 foreach ($k in @(
-    "HF_TOKEN", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "LANGSMITH_API_KEY"
+    "HF_TOKEN", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "LANGSMITH_API_KEY",
+    "KROGER_CLIENT_ID", "KROGER_CLIENT_SECRET"
   )) {
   if ($secrets.ContainsKey($k) -and $secrets[$k]) {
     $lines += "$k=$($secrets[$k])"
@@ -163,7 +196,11 @@ if ($EnvOnly) {
   Write-Host "Recreating container with new env (no image rebuild)..."
   Invoke-Ssh $hostSpec "cd /opt/thyme && sudo docker compose up -d --force-recreate --no-build"
 } else {
-  Invoke-Scp @((Join-Path $deployDir "remote-up.sh")) "${hostSpec}:/opt/thyme/"
+  # Avoid CRLF breaking `set -o pipefail` under bash on the box.
+  $remoteUpSrc = Join-Path $deployDir "remote-up.sh"
+  $remoteUpServer = Join-Path $env:TEMP "thyme-remote-up.sh"
+  [System.IO.File]::WriteAllText($remoteUpServer, ([System.IO.File]::ReadAllText($remoteUpSrc) -replace "`r`n", "`n" -replace "`r", "`n"))
+  Invoke-Scp @($remoteUpServer) "${hostSpec}:/opt/thyme/remote-up.sh"
 
   Write-Host "Syncing backend/ for image build..."
   Invoke-Scp @(
@@ -180,7 +217,7 @@ if ($EnvOnly) {
   $ErrorActionPreference = $prev
 
   Write-Host "Building and starting containers (first build can take several minutes)..."
-  Invoke-Ssh $hostSpec "bash /opt/thyme/remote-up.sh"
+  Invoke-Ssh $hostSpec "sed -i 's/\r$//' /opt/thyme/remote-up.sh && bash /opt/thyme/remote-up.sh"
 }
 
 Write-Host ""

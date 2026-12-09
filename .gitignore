@@ -11,6 +11,8 @@ infra/*.tfstate.*
 infra/*.tfvars
 !infra/*.tfvars.example
 infra/thyme-api.pem
+infra/thyme-api
+infra/thyme-api.pub
 infra/tfplan*
 
 # Deploy secrets on the API host (generated locally)
